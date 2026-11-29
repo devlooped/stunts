@@ -38,6 +38,15 @@
     </Compile>
   </ItemGroup>
 
+  <!-- Stunts.dll needs System.ComponentModel.Annotations: StuntGeneratorAttribute is a ValidationAttribute.
+       The .NET compiler has it in its runtime. The .NET Framework compiler has not, and resolves what an
+       analyzer needs among the analyzer references only, so the analyzers of analyzers\dotnet and the
+       generator all fail to load (CS8032) without it. An SDK that does not set RoslynCompilerType
+       (.NET 8) and a project without the .NET SDK use the compiler of the MSBuild that runs them. -->
+  <ItemGroup Condition="'$(RoslynCompilerType)' == 'Framework' OR '$(RoslynCompilerType)' == 'FrameworkPackage' OR ('$(RoslynCompilerType)' == '' AND '$(MSBuildRuntimeType)' == 'Full')">
+    <Analyzer Include="$([MSBuild]::NormalizePath($(MSBuildThisFileDirectory)..\..\tools\5.0\System.ComponentModel.Annotations.dll))" NuGetPackageId="Stunts" NuGetPackageVersion="$(StuntsVersion)" />
+  </ItemGroup>
+
   <Target Name="ResolveCompileTimeStunts" BeforeTargets="CoreCompile;GenerateMSBuildEditorConfigFileShouldRun"
           Condition="'$(EnableCompileTimeStunts)' == 'true' AND '$(SkipCompilerExecution)' != 'true' AND '$(DesignTimeBuild)' != 'true'">
 
