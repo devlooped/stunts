@@ -32,7 +32,7 @@ jobs:
     name: ${{ github.event.inputs.combineBranchName }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/github-script@v6
+      - uses: actions/github-script@v9
         with:
           github-token: ${{secrets.GITHUB_TOKEN}}
           script: |
