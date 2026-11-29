@@ -20,6 +20,8 @@ namespace Stunts
         {
             if (stunt == null)
                 throw new ArgumentNullException(nameof(stunt));
+            if (behavior == null)
+                throw new ArgumentNullException(nameof(behavior));
 
             stunt.Behaviors.Add(new AnonymousBehavior(behavior, appliesTo, name));
             return stunt;
@@ -35,6 +37,8 @@ namespace Stunts
         {
             if (stunt == null)
                 throw new ArgumentNullException(nameof(stunt));
+            if (behavior == null)
+                throw new ArgumentNullException(nameof(behavior));
 
             stunt.Behaviors.Add(behavior);
             return stunt;
@@ -79,6 +83,8 @@ namespace Stunts
         {
             if (stunt == null)
                 throw new ArgumentNullException(nameof(stunt));
+            if (behavior == null)
+                throw new ArgumentNullException(nameof(behavior));
 
             stunt.Behaviors.Insert(index, new AnonymousBehavior(behavior, appliesTo, name));
             return stunt;
@@ -96,6 +102,8 @@ namespace Stunts
         {
             if (stunt == null)
                 throw new ArgumentNullException(nameof(stunt));
+            if (behavior == null)
+                throw new ArgumentNullException(nameof(behavior));
 
             stunt.Behaviors.Insert(index, behavior);
             return stunt;

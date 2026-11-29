@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 using Castle.DynamicProxy;
 
 namespace Stunts
@@ -18,12 +20,14 @@ namespace Stunts
 
         internal DynamicStuntInterceptor(bool notImplemented) => this.notImplemented = notImplemented;
 
-        public IList<IStuntBehavior> Behaviors => pipeline!.Behaviors;
+        public IList<IStuntBehavior> Behaviors => Volatile.Read(ref pipeline)!.Behaviors;
 
         public virtual void Intercept(IInvocation invocation)
         {
-            if (pipeline == null)
-                pipeline = createPipelineFactories.GetOrAdd(invocation.Proxy.GetType(), type =>
+            var current = Volatile.Read(ref pipeline);
+            if (current == null)
+            {
+                var created = createPipelineFactories.GetOrAdd(invocation.Proxy.GetType(), type =>
                 {
                     var expression = (Expression<Func<BehaviorPipeline>>)expressionFactory
                         .MakeGenericMethod(type)
@@ -31,10 +35,12 @@ namespace Stunts
 
                     return expression.Compile();
                 }).Invoke();
+                current = Interlocked.CompareExchange(ref pipeline, created, null) ?? created;
+            }
 
             if (invocation.Method.DeclaringType == typeof(IStunt))
             {
-                invocation.ReturnValue = Behaviors;
+                invocation.ReturnValue = current.Behaviors;
                 return;
             }
 
@@ -67,11 +73,11 @@ namespace Stunts
                 new ArgumentCollection(invocation.Method.GetParameters().Select((p, i) =>
                     new ObjectArgument(p, invocation.GetArgumentValue(i))).ToArray()));
 
-            var returns = pipeline.Invoke(input);
+            var returns = current.Invoke(input);
             var exception = returns.Exception;
 
             if (exception != null)
-                throw exception;
+                ExceptionDispatchInfo.Capture(exception).Throw();
 
             invocation.ReturnValue = returns.ReturnValue;
             var indexed = input.Arguments.Select((p, i) => (p.Parameter.Name, i)).ToDictionary(x => x.Name, x => x.i);

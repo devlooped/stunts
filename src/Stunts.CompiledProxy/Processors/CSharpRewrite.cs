@@ -171,11 +171,16 @@ namespace Stunts.Processors
             {
                 // Turn event fields into event declarations.
                 var events = node.ChildNodes().OfType<EventFieldDeclarationSyntax>().ToArray();
+                if (events.Length == 0)
+                    return node;
+
                 node = node.RemoveNodes(events, SyntaxRemoveOptions.KeepNoTrivia)!;
 
                 return (TDeclaration)node.AddMembers(events
-                    .Select(x => EventDeclaration(x.Declaration.Type, x.Declaration.Variables.First().Identifier)
-                        .WithModifiers(x.Modifiers))
+                    .SelectMany(x => x.Declaration.Variables.Select(variable =>
+                        EventDeclaration(x.Declaration.Type, variable.Identifier)
+                            .WithAttributeLists(x.AttributeLists)
+                            .WithModifiers(x.Modifiers)))
                     .ToArray());
             }
 

@@ -49,16 +49,17 @@ namespace Stunts.Processors
             if (model.GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol symbol)
                 return syntax;
 
+            var languageVersion = (context.ParseOptions as CSharpParseOptions)?.LanguageVersion ?? LanguageVersion.Default;
             var original = declaration;
             if (ProxiedType(declaration, model) is INamedTypeSymbol proxied)
             {
-                var copied = AttributeReplication.Replicate(proxied, AttributeTargets.Class, symbol.ContainingAssembly, includeInherited: false);
+                var copied = AttributeReplication.Replicate(proxied, AttributeTargets.Class, symbol.ContainingAssembly, includeInherited: proxied.TypeKind == TypeKind.Interface);
                 if (copied.Count > 0)
                     declaration = declaration.WithAttributeLists(declaration.AttributeLists.AddRange(copied));
             }
 
             var members = new List<MemberDeclarationSyntax>();
-            members.AddRange(Constructors(symbol));
+            members.AddRange(Constructors(symbol, languageVersion));
 
             var generated = new Dictionary<string, ISymbol>();
             foreach (var member in symbol.GetOverridableMembers(context.CancellationToken))
@@ -67,19 +68,19 @@ namespace Stunts.Processors
                 if (generated.ContainsKey(key))
                     continue;
                 generated.Add(key, member);
-                members.Add(Stub(member, isOverride: true, explicitInterface: null, stunt: symbol, assembly: symbol.ContainingAssembly));
+                members.Add(Stub(member, isOverride: true, explicitInterface: null, stunt: symbol, assembly: symbol.ContainingAssembly, languageVersion: languageVersion));
             }
 
-            members.AddRange(InterfaceStubs(symbol, generated, context.CancellationToken));
+            members.AddRange(InterfaceStubs(symbol, generated, context.CancellationToken, languageVersion));
 
             foreach (var (member, provider) in symbol.GetDefaultImplementedInterfaceMembers(context.CancellationToken))
             {
                 context.DefaultImplementations.Add(provider);
                 var instance = DefaultInstance(context, provider, member.ContainingType);
-                members.Add(Stub(member, false, Collides(member, generated), instance, symbol, symbol.ContainingAssembly));
+                members.Add(Stub(member, false, Collides(member, generated), instance, symbol, symbol.ContainingAssembly, languageVersion));
             }
 
-            members.AddRange(DelegateScaffold.Members(declaration, model));
+            members.AddRange(DelegateScaffold.Members(declaration, model, languageVersion));
 
             return syntax.ReplaceNode(original, declaration.AddMembers(members.ToArray()));
         }
@@ -97,11 +98,11 @@ namespace Stunts.Processors
         /// Members of the interfaces the <paramref name="symbol"/> has not implemented yet, 
         /// throwing <see cref="System.NotImplementedException"/>.
         /// </summary>
-        internal static IEnumerable<MemberDeclarationSyntax> InterfaceStubs(INamedTypeSymbol symbol, Dictionary<string, ISymbol> generated, CancellationToken cancellationToken)
+        internal static IEnumerable<MemberDeclarationSyntax> InterfaceStubs(INamedTypeSymbol symbol, Dictionary<string, ISymbol> generated, CancellationToken cancellationToken, LanguageVersion languageVersion = LanguageVersion.Default)
         {
             var assembly = symbol.ContainingAssembly;
             foreach (var member in symbol.GetUnimplementedInterfaceMembers(cancellationToken))
-                yield return Stub(member, isOverride: false, explicitInterface: Collides(member, generated), assembly: assembly);
+                yield return Stub(member, isOverride: false, explicitInterface: Collides(member, generated), assembly: assembly, languageVersion: languageVersion);
         }
 
         // Same parameters, different return type: IEnumerable.GetEnumerator vs IEnumerable<T>.GetEnumerator.
@@ -137,7 +138,7 @@ namespace Stunts.Processors
             return ParenthesizedExpression(CastExpression(TypeName(iface), instance));
         }
 
-        static IEnumerable<ConstructorDeclarationSyntax> Constructors(INamedTypeSymbol symbol)
+        static IEnumerable<ConstructorDeclarationSyntax> Constructors(INamedTypeSymbol symbol, LanguageVersion languageVersion)
         {
             var baseType = symbol.BaseType;
             if (baseType == null)
@@ -150,7 +151,7 @@ namespace Stunts.Processors
                 if (!Accessible(constructor, symbol))
                     continue;
 
-                var parameters = constructor.Parameters.Select(parameter => Parameter(parameter, symbol.ContainingAssembly)).ToArray();
+                var parameters = constructor.Parameters.Select(parameter => Parameter(parameter, symbol.ContainingAssembly, languageVersion)).ToArray();
                 var initializer = ConstructorInitializer(
                     SyntaxKind.BaseConstructorInitializer,
                     ArgumentList(SeparatedList(constructor.Parameters.Select(ArgumentFor))));
@@ -193,15 +194,15 @@ namespace Stunts.Processors
 
         // A null receiver throws NotImplementedException. Otherwise, the member proceeds to 
         // base (overrides) or to the default instance (default interface implementations).
-        static MemberDeclarationSyntax Stub(ISymbol member, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? defaultInstance = null, INamedTypeSymbol? stunt = null, IAssemblySymbol? assembly = null)
+        static MemberDeclarationSyntax Stub(ISymbol member, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? defaultInstance = null, INamedTypeSymbol? stunt = null, IAssemblySymbol? assembly = null, LanguageVersion languageVersion = LanguageVersion.Default)
         {
             assembly ??= stunt?.ContainingAssembly ?? member.ContainingAssembly;
             var receiver = defaultInstance ?? (isOverride && !member.IsAbstract ? BaseExpression() : null);
             MemberDeclarationSyntax declaration;
             if (member is IMethodSymbol method)
-                declaration = Method(method, isOverride, explicitInterface, receiver, assembly);
+                declaration = Method(method, isOverride, explicitInterface, receiver, assembly, languageVersion);
             else if (member is IPropertySymbol property)
-                declaration = property.IsIndexer ? Indexer(property, isOverride, explicitInterface, receiver, stunt, assembly) : Property(property, isOverride, explicitInterface, receiver, stunt, assembly);
+                declaration = property.IsIndexer ? Indexer(property, isOverride, explicitInterface, receiver, stunt, assembly, languageVersion) : Property(property, isOverride, explicitInterface, receiver, stunt, assembly);
             else
                 declaration = Event((IEventSymbol)member, isOverride, explicitInterface, defaultInstance, assembly);
 
@@ -223,13 +224,13 @@ namespace Stunts.Processors
             return declaration.WithAdditionalAnnotations(Annotations.Forward(name));
         }
 
-        static MethodDeclarationSyntax Method(IMethodSymbol method, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, IAssemblySymbol assembly)
+        static MethodDeclarationSyntax Method(IMethodSymbol method, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, IAssemblySymbol assembly, LanguageVersion languageVersion)
         {
             var declaration = MethodDeclaration(ReturnType(method.ReturnType, method), IdentifierToken(method.Name))
-                .WithAttributeLists(AttributeReplication.Replicate(method, AttributeTargets.Method, assembly, includeInherited: false)
+                .WithAttributeLists(AttributeReplication.Replicate(method, AttributeTargets.Method, assembly, includeInherited: !isOverride)
                     .AddRange(AttributeReplication.ReplicateReturn(method, assembly)))
                 .WithModifiers(Modifiers(method, isOverride, explicitInterface != null, assembly))
-                .WithParameterList(ParameterList(SeparatedList(method.Parameters.Select(parameter => Parameter(parameter, assembly)))))
+                .WithParameterList(ParameterList(SeparatedList(method.Parameters.Select(parameter => Parameter(parameter, assembly, languageVersion)))))
                 .WithExpressionBody(ArrowExpressionClause(Body(method, receiver)))
                 .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
             if (explicitInterface != null)
@@ -240,7 +241,7 @@ namespace Stunts.Processors
                 declaration = declaration
                     .WithTypeParameterList(TypeParameterList(SeparatedList(
                         method.TypeParameters.Select(parameter => TypeParameter(IdentifierToken(parameter.Name))))))
-                    .WithConstraintClauses(Constraints(method, isOverride || explicitInterface != null));
+                    .WithConstraintClauses(Constraints(method, isOverride || explicitInterface != null, languageVersion));
             }
 
             return Annotate(declaration, method.ReturnType);
@@ -251,19 +252,19 @@ namespace Stunts.Processors
             var declaration = PropertyDeclaration(ReturnType(property.Type, property.GetMethod), IdentifierToken(property.Name))
                 .WithAttributeLists(MemberAttributes(property, property.GetMethod, stunt, assembly))
                 .WithModifiers(Modifiers(property, isOverride, explicitInterface != null, assembly))
-                .WithAccessorList(AccessorList(List(Accessors(property, receiver, stunt, assembly))));
+                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, stunt, assembly))));
             if (explicitInterface != null)
                 declaration = declaration.WithExplicitInterfaceSpecifier(ExplicitInterfaceSpecifier(ParseName(explicitInterface.ToDisplayString(TypeFormat))));
             return Annotate(declaration, property.Type);
         }
 
-        static IndexerDeclarationSyntax Indexer(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, INamedTypeSymbol? stunt, IAssemblySymbol assembly)
+        static IndexerDeclarationSyntax Indexer(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, INamedTypeSymbol? stunt, IAssemblySymbol assembly, LanguageVersion languageVersion)
         {
             var declaration = IndexerDeclaration(ReturnType(property.Type, property.GetMethod))
                 .WithAttributeLists(MemberAttributes(property, property.GetMethod, stunt, assembly))
                 .WithModifiers(Modifiers(property, isOverride, explicitInterface != null, assembly))
-                .WithParameterList(BracketedParameterList(SeparatedList(property.Parameters.Select(parameter => Parameter(parameter, assembly)))))
-                .WithAccessorList(AccessorList(List(Accessors(property, receiver, stunt, assembly))));
+                .WithParameterList(BracketedParameterList(SeparatedList(property.Parameters.Select(parameter => Parameter(parameter, assembly, languageVersion)))))
+                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, stunt, assembly))));
             if (property.MetadataName != "Item" && explicitInterface == null)
                 declaration = declaration.AddAttributeLists(AttributeList(SingletonSeparatedList(
                     Attribute(ParseName("global::System.Runtime.CompilerServices.IndexerNameAttribute"))
@@ -281,7 +282,7 @@ namespace Stunts.Processors
                 var accessor = AccessorDeclaration(kind)
                     .WithAttributeLists(method == null
                         ? default
-                        : AttributeReplication.Replicate(method, AttributeTargets.Method, assembly, includeInherited: false));
+                        : AttributeReplication.Replicate(method, AttributeTargets.Method, assembly, includeInherited: !isOverride));
                 if (defaultInstance == null)
                     return accessor.WithBody(Block());
 
@@ -315,7 +316,7 @@ namespace Stunts.Processors
             return lists;
         }
 
-        static IEnumerable<AccessorDeclarationSyntax> Accessors(IPropertySymbol property, ExpressionSyntax? receiver, INamedTypeSymbol? stunt, IAssemblySymbol assembly)
+        static IEnumerable<AccessorDeclarationSyntax> Accessors(IPropertySymbol property, bool isOverride, ExpressionSyntax? receiver, INamedTypeSymbol? stunt, IAssemblySymbol assembly)
         {
             if (property.GetMethod != null && ImplementableAccessor(property.GetMethod, stunt))
             {
@@ -327,7 +328,7 @@ namespace Stunts.Processors
                 if (property.GetMethod.ReturnsByRef || property.GetMethod.ReturnsByRefReadonly)
                     value = RefExpression(value);
                 yield return AccessorDeclaration(SyntaxKind.GetAccessorDeclaration)
-                    .WithAttributeLists(AttributeReplication.Replicate(property.GetMethod, AttributeTargets.Method, assembly, includeInherited: false))
+                    .WithAttributeLists(AttributeReplication.Replicate(property.GetMethod, AttributeTargets.Method, assembly, includeInherited: !isOverride))
                     .WithModifiers(property.ContainingType.TypeKind == TypeKind.Interface ? default : NarrowedModifiers(property, property.GetMethod, assembly))
                     .WithExpressionBody(ArrowExpressionClause(value))
                     .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
@@ -343,7 +344,7 @@ namespace Stunts.Processors
                             IdentifierName("value")))
                     : ThrowNotImplemented();
                 yield return AccessorDeclaration(SetterKind(property.SetMethod))
-                    .WithAttributeLists(AttributeReplication.Replicate(property.SetMethod, AttributeTargets.Method, assembly, includeInherited: false))
+                    .WithAttributeLists(AttributeReplication.Replicate(property.SetMethod, AttributeTargets.Method, assembly, includeInherited: !isOverride))
                     .WithModifiers(property.ContainingType.TypeKind == TypeKind.Interface ? default : NarrowedModifiers(property, property.SetMethod, assembly))
                     .WithExpressionBody(ArrowExpressionClause(value))
                     .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
@@ -396,7 +397,7 @@ namespace Stunts.Processors
         static SyntaxKind SetterKind(IMethodSymbol setter)
             => setter.IsInitOnly ? SyntaxKind.InitAccessorDeclaration : SyntaxKind.SetAccessorDeclaration;
 
-        static SyntaxList<TypeParameterConstraintClauseSyntax> Constraints(IMethodSymbol method, bool inherited)
+        static SyntaxList<TypeParameterConstraintClauseSyntax> Constraints(IMethodSymbol method, bool inherited, LanguageVersion languageVersion)
         {
             var clauses = new List<TypeParameterConstraintClauseSyntax>();
             foreach (var parameter in method.TypeParameters)
@@ -426,6 +427,8 @@ namespace Stunts.Processors
                         constraints.Add(TypeConstraint(TypeName(type)));
                 if (!inherited && parameter.HasConstructorConstraint)
                     constraints.Add(ConstructorConstraint());
+                if (!inherited && parameter.AllowsRefLikeType && languageVersion >= LanguageVersion.CSharp13)
+                    constraints.Add(AllowsConstraintClause(SingletonSeparatedList<AllowsConstraintSyntax>(RefStructConstraint())));
                 if (constraints.Count == 0)
                     continue;
 
@@ -491,14 +494,14 @@ namespace Stunts.Processors
         // The kind of holder a type goes through the pipeline in, or null when it goes as itself.
         internal static SyntaxAnnotation? Holder(ITypeSymbol type)
         {
-            if (type.IsRefLikeType)
+            if (type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true })
                 return Annotations.StructRef;
             if (type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
                 return Annotations.PointerRef;
             return null;
         }
 
-        internal static ParameterSyntax Parameter(IParameterSymbol parameter, IAssemblySymbol assembly)
+        internal static ParameterSyntax Parameter(IParameterSymbol parameter, IAssemblySymbol assembly, LanguageVersion languageVersion = LanguageVersion.Default)
         {
             var syntax = SyntaxFactory.Parameter(IdentifierToken(parameter.Name))
                 .WithAttributeLists(AttributeReplication.Replicate(parameter, AttributeTargets.Parameter, assembly, includeInherited: true))
@@ -507,6 +510,10 @@ namespace Stunts.Processors
             if (syntax.Default == null)
                 syntax = syntax.WithAttributeLists(syntax.AttributeLists.AddRange(AttributeReplication.Defaults(parameter)));
             var modifiers = new List<SyntaxToken>();
+            if (parameter.IsParams)
+                modifiers.Add(Token(SyntaxKind.ParamsKeyword));
+            if (parameter.ScopedKind != ScopedKind.None && languageVersion >= LanguageVersion.CSharp11)
+                modifiers.Add(Token(SyntaxKind.ScopedKeyword));
             switch (parameter.RefKind)
             {
                 case Microsoft.CodeAnalysis.RefKind.Ref:
@@ -524,8 +531,6 @@ namespace Stunts.Processors
                     break;
             }
 
-            if (parameter.IsParams)
-                modifiers.Add(Token(SyntaxKind.ParamsKeyword));
             if (modifiers.Count > 0)
                 syntax = syntax.WithModifiers(TokenList(modifiers));
             return Annotate(syntax, parameter.Type);
@@ -596,10 +601,23 @@ namespace Stunts.Processors
         static string ParameterSignature(ISymbol member)
         {
             if (member is IMethodSymbol method)
-                return method.Name + "(" + string.Join(",", method.Parameters.Select(parameter => parameter.Type.ToDisplayString())) + ")";
+                return method.Name + "`" + method.Arity + "(" + string.Join(",", method.Parameters.Select(ParameterKey)) + ")";
             if (member is IPropertySymbol property && property.IsIndexer)
-                return "this(" + string.Join(",", property.Parameters.Select(parameter => parameter.Type.ToDisplayString())) + ")";
+                return "this(" + string.Join(",", property.Parameters.Select(ParameterKey)) + ")";
             return member.Kind + ":" + member.Name;
         }
+
+        static string ParameterKey(IParameterSymbol parameter)
+            => (parameter.RefKind == Microsoft.CodeAnalysis.RefKind.None ? "" : "ref ") + TypeSignature(parameter.Type);
+
+        static string TypeSignature(ITypeSymbol type) => type switch
+        {
+            ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method } tp => "!!" + tp.Ordinal,
+            IArrayTypeSymbol array => TypeSignature(array.ElementType) + "[" + new string(',', array.Rank - 1) + "]",
+            IPointerTypeSymbol pointer => TypeSignature(pointer.PointedAtType) + "*",
+            INamedTypeSymbol named when named.IsGenericType =>
+                named.OriginalDefinition.ToDisplayString() + "<" + string.Join(",", named.TypeArguments.Select(TypeSignature)) + ">",
+            _ => type.ToDisplayString(),
+        };
     }
 }

@@ -239,6 +239,23 @@ namespace Stunts
             var metadataBases = 0;
             foreach (var (source, candidate, requester) in candidates)
             {
+                var staticAbstract = candidate.Select(type => (Type: type, Member: InterfaceImplementation.StaticAbstractMember(type)))
+                    .FirstOrDefault(pair => pair.Member != null);
+                if (staticAbstract.Member != null)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.StaticAbstractInterfaceMember, source.GetLocation(),
+                        staticAbstract.Type.Name, staticAbstract.Member.ToDisplayString()));
+                    continue;
+                }
+
+                if (candidate.Select(InterfaceImplementation.FileLocalType).FirstOrDefault(fileLocal => fileLocal != null) is INamedTypeSymbol fileLocalType)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.FileLocalType, source.GetLocation(), fileLocalType.Name));
+                    continue;
+                }
+
                 var inaccessible = candidate.Select(type => (Type: type, Member: InterfaceImplementation.InaccessibleMember(type, context.Compilation)))
                     .FirstOrDefault(pair => pair.Member != null);
                 if (inaccessible.Member != null)
@@ -336,21 +353,28 @@ namespace Stunts
                 if (item.Cached != null)
                     return;
 
-                var started = GenProfile.Enabled ? Stopwatch.GetTimestamp() : 0;
-                var syntax = factory.CreateSyntax(naming, item.Candidate, item.ShortName);
-                if (GenProfile.Enabled)
-                    GenProfile.Step("CreateSyntax", Stopwatch.GetTimestamp() - started);
+                try
+                {
+                    var started = GenProfile.Enabled ? Stopwatch.GetTimestamp() : 0;
+                    var syntax = factory.CreateSyntax(naming, item.Candidate, item.ShortName);
+                    if (GenProfile.Enabled)
+                        GenProfile.Step("CreateSyntax", Stopwatch.GetTimestamp() - started);
 
-                var stuntContext = context with { DefaultImplementations = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default) };
-                if (scaffold != null && MetadataTypes(item.Candidate))
-                    stuntContext = stuntContext with { MetadataScaffold = scaffold };
+                    var stuntContext = context with { DefaultImplementations = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default) };
+                    if (scaffold != null && MetadataTypes(item.Candidate))
+                        stuntContext = stuntContext with { MetadataScaffold = scaffold };
 
-                item.Syntax = syntax;
-                item.Updated = driver.Process(syntax, stuntContext);
-                // Processors bind in derived compilations. The default implementation classes are
-                // generated, and keyed, from the symbols of the user compilation.
-                item.Defaults = ResolveDefaults(stuntContext.DefaultImplementations.Select(StuntFingerprint.Name), item.Candidate)
-                    ?? stuntContext.DefaultImplementations;
+                    item.Syntax = syntax;
+                    item.Updated = driver.Process(syntax, stuntContext);
+                    // Processors bind in derived compilations. The default implementation classes are
+                    // generated, and keyed, from the symbols of the user compilation.
+                    item.Defaults = ResolveDefaults(stuntContext.DefaultImplementations.Select(StuntFingerprint.Name), item.Candidate)
+                        ?? stuntContext.DefaultImplementations;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    item.Error = ex;
+                }
             });
             profile.Add(ref profile.Process);
 
@@ -359,6 +383,16 @@ namespace Stunts
             {
                 var source = item.Source;
                 var candidate = item.Candidate;
+                if (item.Error != null)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.GenerationFailed,
+                        source.GetLocation(),
+                        string.Join(", ", candidate.Select(type => type.ToDisplayString())),
+                        item.Error.Message));
+                    continue;
+                }
+
                 var flags = item.Flags = item.Cached?.Flags ?? Flags(item.Syntax, item.Updated);
                 if ((flags & StuntCacheFlags.Unchanged) != 0)
                     continue;
@@ -436,7 +470,7 @@ namespace Stunts
             if (cache != null)
             {
                 profile.Mark();
-                Parallel.ForEach(pending.Where(item => item.Cached == null), parallel, item =>
+                Parallel.ForEach(pending.Where(item => item.Cached == null && item.Error == null), parallel, item =>
                 {
                     // Registration nests forwarders in some stunts. The entry keeps the text before that.
                     var code = item.Stunt == null ? null :
@@ -912,6 +946,8 @@ namespace Stunts
         public StuntCacheFlags Flags { get; set; }
 
         public GeneratedStunt? Stunt { get; set; }
+
+        public Exception? Error { get; set; }
     }
 
     sealed class GenProfile

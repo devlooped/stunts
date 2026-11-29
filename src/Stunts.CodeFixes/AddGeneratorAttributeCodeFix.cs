@@ -48,7 +48,7 @@ namespace Stunts.CodeAnalysis
             if (method == null)
                 return;
 
-            var name = attribute.EndsWith("Attribute") ? attribute.Substring(0, attribute.Length - "Attribute".Length) : attribute;
+            var name = attribute.EndsWith("Attribute", System.StringComparison.Ordinal) ? attribute.Substring(0, attribute.Length - "Attribute".Length) : attribute;
             context.RegisterCodeFix(
                 CodeAction.Create(
                     $"Add [{name.Split('.').Last()}]",

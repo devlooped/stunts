@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 
 namespace Stunts
 {
@@ -33,9 +34,10 @@ namespace Stunts
                 // By invoking the constructor directly we get proper InvalidCastException
                 return ctor.Invoke(new object?[] { value });
             }
-            catch (TargetInvocationException tie)
+            catch (TargetInvocationException tie) when (tie.InnerException != null)
             {
-                throw tie.InnerException;
+                ExceptionDispatchInfo.Capture(tie.InnerException).Throw();
+                throw;
             }
         }
     }

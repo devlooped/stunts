@@ -75,7 +75,7 @@ namespace Stunts
             return Require(awaitable).Fault(exception);
         }
 
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection runs only when dynamic code is supported.")]
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "RegisterDynamic preserves Register<T> via DynamicDependency and runs only when dynamic code is supported.")]
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection runs only when dynamic code is supported.")]
         static Adapter Require(Type awaitable)
         {
@@ -90,6 +90,9 @@ namespace Stunts
             return adapters[awaitable];
         }
 
+#if NET5_0_OR_GREATER
+        [DynamicDependency(nameof(Register), typeof(AsyncRegistry))]
+#endif
         [RequiresDynamicCode("Closed task adapters are generated. Call AsyncRegistry.Register<T>() for Native AOT.")]
         [RequiresUnreferencedCode("Closed task adapters are generated. Call AsyncRegistry.Register<T>() for Native AOT.")]
         static void RegisterDynamic(Type awaitable)
@@ -205,12 +208,19 @@ namespace Stunts
                 var source = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 pending.ContinueWith(task =>
                 {
-                    if (task.IsFaulted)
-                        source.TrySetException(task.Exception!.InnerExceptions);
-                    else if (task.IsCanceled)
-                        source.TrySetCanceled();
-                    else
-                        Complete(source, task.Result.Error, false);
+                    try
+                    {
+                        if (task.IsFaulted)
+                            source.TrySetException(task.Exception!.InnerExceptions);
+                        else if (task.IsCanceled)
+                            source.TrySetCanceled();
+                        else
+                            Complete(source, task.Result.Error, false);
+                    }
+                    catch (Exception ex)
+                    {
+                        source.TrySetException(ex);
+                    }
                 }, TaskScheduler.Default);
                 return source.Task;
             }
@@ -223,12 +233,19 @@ namespace Stunts
                 var source = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
                 pending.ContinueWith(task =>
                 {
-                    if (task.IsFaulted)
-                        source.TrySetException(task.Exception!.InnerExceptions);
-                    else if (task.IsCanceled)
-                        source.TrySetCanceled();
-                    else
-                        Complete(source, task.Result.Value, task.Result.Error);
+                    try
+                    {
+                        if (task.IsFaulted)
+                            source.TrySetException(task.Exception!.InnerExceptions);
+                        else if (task.IsCanceled)
+                            source.TrySetCanceled();
+                        else
+                            Complete(source, task.Result.Value, task.Result.Error);
+                    }
+                    catch (Exception ex)
+                    {
+                        source.TrySetException(ex);
+                    }
                 }, TaskScheduler.Default);
                 return source.Task;
             }

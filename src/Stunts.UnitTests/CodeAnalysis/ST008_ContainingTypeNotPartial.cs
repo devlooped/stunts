@@ -36,6 +36,52 @@ namespace Stunts.UnitTests
             VerifyCSharpFix(new[] { Source, Stunt }, Fixed);
         }
 
+        [Fact]
+        public void AddsPartialToAllNonPartialAncestors()
+        {
+            const string nestedSource = """
+                using Stunts;
+
+                public class Outer
+                {
+                    public class Middle
+                    {
+                        class Hidden
+                        {
+                            public virtual int Next() => 1;
+                        }
+
+                        public void Run()
+                        {
+                            Stunt.Of<Hidden>();
+                        }
+                    }
+                }
+                """;
+
+            const string nestedFixed = """
+                using Stunts;
+
+                public partial class Outer
+                {
+                    public partial class Middle
+                    {
+                        class Hidden
+                        {
+                            public virtual int Next() => 1;
+                        }
+
+                        public void Run()
+                        {
+                            Stunt.Of<Hidden>();
+                        }
+                    }
+                }
+                """;
+
+            VerifyCSharpFix(new[] { nestedSource, Stunt }, nestedFixed);
+        }
+
         const string Source = """
             using Stunts;
 

@@ -34,7 +34,7 @@ namespace Stunts
                     return;
 
                 source.AddSource(
-                    "SignatureRef.cs",
+                    "SignatureRef.g.cs",
                     SourceText.From(ThisAssembly.Resources.SignatureRef.Text, Encoding.UTF8));
             });
         }

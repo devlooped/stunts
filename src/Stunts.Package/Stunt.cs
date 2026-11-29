@@ -108,11 +108,16 @@ namespace Stunts
         /// </summary>
         public static implicit operator T(StuntReference<T> stunt) => stunt.ToObject();
 
-        static IStunt Unwrap(T value) =>
+        static IStunt Unwrap(T value)
+        {
+            if (value == null)
+                throw new ArgumentNullException(nameof(value));
+
             // A delegate stunt is the bound delegate; its target is the generated instance.
-            value as IStunt ??
-            (value as Delegate)?.Target as IStunt ??
-            throw new ArgumentException($"Value of type {typeof(T)} does not implement IStunt.", nameof(value));
+            return value as IStunt ??
+                (value as Delegate)?.Target as IStunt ??
+                throw new ArgumentException($"Value of type {typeof(T)} does not implement IStunt.", nameof(value));
+        }
 
         static void EnsurePipeline(IStunt instance) => _ = instance.Behaviors;
 

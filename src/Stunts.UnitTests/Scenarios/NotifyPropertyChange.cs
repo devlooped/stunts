@@ -11,6 +11,7 @@ namespace Stunts.Scenarios.NotifyPropertyChange
     public interface IPerson
     {
         string Name { get; set; }
+        string this[int index] { get; set; }
     }
 
     /// <summary>
@@ -29,6 +30,7 @@ namespace Stunts.Scenarios.NotifyPropertyChange
             Unsubscribe_StopsNotifications();
             GenericAddBehavior_MaterializesOnToObject();
             GenericAddBehavior_OnLivePipeline_AddsInstanceImmediately();
+            IndexerSet_DoesNotRaisePropertyChanged();
         }
 
         public void NewValueRaisesChangingThenChanged_WithPropertyName_SetterRunsOnce()
@@ -192,6 +194,22 @@ namespace Stunts.Scenarios.NotifyPropertyChange
             person.Name = "Ada";
 
             Assert.Equal(new[] { "Name" }, events);
+        }
+
+        public void IndexerSet_DoesNotRaisePropertyChanged()
+        {
+            var stunt = Stunt.For<IPerson, INotifyPropertyChanged, INotifyPropertyChanging>();
+            stunt.AddBehavior(new NotifyPropertyChangeBehavior());
+            stunt.AddBehavior(new DefaultValueBehavior());
+            IPerson person = stunt.ToObject();
+
+            var events = new List<string>();
+            ((INotifyPropertyChanging)person).PropertyChanging += (_, e) => events.Add("Changing:" + e.PropertyName);
+            ((INotifyPropertyChanged)person).PropertyChanged += (_, e) => events.Add("Changed:" + e.PropertyName);
+
+            person[0] = "value";
+
+            Assert.Empty(events);
         }
 
         class CountingBehavior : IStuntBehavior

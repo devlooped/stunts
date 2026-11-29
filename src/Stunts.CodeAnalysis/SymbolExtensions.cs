@@ -12,8 +12,6 @@ namespace Stunts.CodeAnalysis
     /// </summary>
     public static class SymbolExtensions
     {
-        const string TaskFullName = "System.Threading.Tasks.Task";
-
         /// <summary>
         /// Retrieves the distinct set of symbols that can be intercepted from the 
         /// given list, by inspecting each one and all its properties and methods 
@@ -171,14 +169,20 @@ namespace Stunts.CodeAnalysis
         }
 
         /// <summary>
-        /// Whether the given type symbol is either an interface or a non-sealed class, and not a generic task.
+        /// Whether the given type symbol is either an interface or a non-sealed class, and not a task.
         /// </summary>
         public static bool CanBeIntercepted(this ITypeSymbol symbol)
             => symbol != null &&
                symbol.CanBeReferencedByName &&
               !symbol.IsValueType &&
-              !symbol.MetadataName.StartsWith(TaskFullName, StringComparison.Ordinal) &&
+              !IsTaskType(symbol) &&
               (symbol.TypeKind == TypeKind.Interface ||
               (symbol.TypeKind == TypeKind.Class && symbol.IsSealed == false));
+
+        static bool IsTaskType(ITypeSymbol symbol)
+            => symbol is INamedTypeSymbol named &&
+               named.ContainingType == null &&
+               named.Name == "Task" &&
+               named.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
     }
 }

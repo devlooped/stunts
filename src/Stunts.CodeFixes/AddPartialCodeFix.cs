@@ -44,29 +44,60 @@ namespace Stunts.CodeAnalysis
             for (SyntaxNode? current = node; current != null && invocation == null; current = current.Parent)
                 invocation = model.GetOperation(current, context.CancellationToken) as IInvocationOperation;
 
-            var type = invocation?.TargetMethod.TypeArguments.OfType<INamedTypeSymbol>().FirstOrDefault(NestedTypeStunt.MustNest);
-            var container = type == null ? null : NestedTypeStunt.NonPartialContainer(type);
-            if (container == null || container.DeclaringSyntaxReferences.IsEmpty)
+            INamedTypeSymbol? type = null;
+            if (invocation != null)
+            {
+                if (StuntClosure.Create(model.Compilation) is StuntClosure closure &&
+                    closure.IsGenerator(invocation.TargetMethod))
+                {
+                    type = closure.Close(invocation.TargetMethod, context.CancellationToken)
+                        .SelectMany(closed => closed.Types)
+                        .OfType<INamedTypeSymbol>()
+                        .FirstOrDefault(NestedTypeStunt.MustNest);
+                }
+
+                type ??= invocation.TargetMethod.TypeArguments.OfType<INamedTypeSymbol>().FirstOrDefault(NestedTypeStunt.MustNest);
+            }
+
+            var containers = type == null
+                ? ImmutableArray<INamedTypeSymbol>.Empty
+                : NestedTypeStunt.NonPartialContainers(type).Where(c => !c.DeclaringSyntaxReferences.IsEmpty).ToImmutableArray();
+            if (containers.IsEmpty)
                 return;
+
+            var title = containers.Length == 1
+                ? $"Make '{containers[0].Name}' partial"
+                : $"Make containing types partial";
 
             context.RegisterCodeFix(
                 CodeAction.Create(
-                    $"Make '{container.Name}' partial",
-                    cancellationToken => AddPartialAsync(context.Document.Project.Solution, container, cancellationToken),
+                    title,
+                    cancellationToken => AddPartialAsync(context.Document.Project.Solution, containers, cancellationToken),
                     nameof(AddPartialCodeFix)),
                 diagnostic);
         }
 
-        static async Task<Solution> AddPartialAsync(Solution solution, INamedTypeSymbol container, CancellationToken cancellationToken)
+        static async Task<Solution> AddPartialAsync(Solution solution, ImmutableArray<INamedTypeSymbol> containers, CancellationToken cancellationToken)
         {
-            foreach (var reference in container.DeclaringSyntaxReferences)
+            var nodesByTree = new System.Collections.Generic.Dictionary<SyntaxTree, System.Collections.Generic.HashSet<TypeDeclarationSyntax>>();
+            foreach (var container in containers)
             {
-                if (await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is not TypeDeclarationSyntax declaration)
-                    continue;
-                if (NestedTypeStunt.HasPartialModifier(declaration))
-                    continue;
+                foreach (var reference in container.DeclaringSyntaxReferences)
+                {
+                    if (await reference.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is not TypeDeclarationSyntax declaration)
+                        continue;
+                    if (NestedTypeStunt.HasPartialModifier(declaration))
+                        continue;
 
-                var document = solution.GetDocument(reference.SyntaxTree);
+                    if (!nodesByTree.TryGetValue(reference.SyntaxTree, out var set))
+                        nodesByTree[reference.SyntaxTree] = set = new System.Collections.Generic.HashSet<TypeDeclarationSyntax>();
+                    set.Add(declaration);
+                }
+            }
+
+            foreach (var pair in nodesByTree)
+            {
+                var document = solution.GetDocument(pair.Key);
                 if (document == null)
                     continue;
 
@@ -74,8 +105,10 @@ namespace Stunts.CodeAnalysis
                 if (root == null)
                     continue;
 
-                var updated = declaration.WithModifiers(declaration.Modifiers.Add(Token(SyntaxKind.PartialKeyword)));
-                solution = document.WithSyntaxRoot(root.ReplaceNode(declaration, updated)).Project.Solution;
+                var updatedRoot = root.ReplaceNodes(
+                    pair.Value,
+                    static (_, rewritten) => rewritten.WithModifiers(rewritten.Modifiers.Add(Token(SyntaxKind.PartialKeyword))));
+                solution = document.WithSyntaxRoot(updatedRoot).Project.Solution;
             }
 
             return solution;

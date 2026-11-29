@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace Stunts
@@ -10,10 +11,11 @@ namespace Stunts
     public class DefaultEqualityBehavior : IStuntBehavior
     {
         /// <summary>
-        /// Always returns <see langword="true" />
+        /// Returns <see langword="true"/> when the invoked member is <see cref="object.GetHashCode"/>
+        /// or <see cref="object.Equals(object)"/> (or an override thereof).
         /// </summary>
         public bool AppliesTo(IMethodInvocation invocation)
-            => invocation.MethodBase.Name == nameof(GetHashCode) || invocation.MethodBase.Name == nameof(Equals);
+            => IsObjectGetHashCode(invocation.MethodBase) || IsObjectEquals(invocation.MethodBase);
 
         /// <summary>
         /// Implements the <see cref="object.GetHashCode"/> and <see cref="object.Equals(object)"/> 
@@ -21,12 +23,24 @@ namespace Stunts
         /// </summary>
         public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
         {
-            if (invocation.MethodBase.Name == nameof(GetHashCode))
+            if (IsObjectGetHashCode(invocation.MethodBase))
                 return invocation.CreateValueReturn(RuntimeHelpers.GetHashCode(invocation.Target), invocation.Arguments);
-            if (invocation.MethodBase.Name == nameof(Equals))
+            if (IsObjectEquals(invocation.MethodBase))
                 return invocation.CreateValueReturn(ReferenceEquals(invocation.Target, invocation.Arguments.GetValue(0)), invocation.Arguments);
 
             return next.Invoke(invocation, next);
         }
+
+        static bool IsObjectGetHashCode(MethodBase method)
+            => method is MethodInfo info
+                && info.Name == nameof(GetHashCode)
+                && !info.IsGenericMethod
+                && info.GetBaseDefinition().DeclaringType == typeof(object);
+
+        static bool IsObjectEquals(MethodBase method)
+            => method is MethodInfo info
+                && info.Name == nameof(Equals)
+                && !info.IsGenericMethod
+                && info.GetBaseDefinition().DeclaringType == typeof(object);
     }
 }

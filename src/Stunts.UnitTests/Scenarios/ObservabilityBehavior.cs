@@ -20,6 +20,7 @@ namespace Stunts.UnitTests
         {
             CompletedCallRecordsOneDurationAndOneActivity();
             TaskDurationIncludesTimeUntilCompletion().GetAwaiter().GetResult();
+            AsyncCallRestoresCallerActivityCurrent().GetAwaiter().GetResult();
             RedactionDropsArgumentFromLogAndActivity();
             ReplaceShowsTheDisplayValue();
             SynchronousExceptionIsRecordedThenPropagates();
@@ -82,6 +83,22 @@ namespace Stunts.UnitTests
             var sample = Assert.Single(observed.Samples);
             Assert.True(sample.Value >= waited - 15, $"duration {sample.Value} ms, waited {waited} ms");
             Assert.Equal(nameof(IObservabilityOrders.TrackAsync), Assert.Single(observed.Activities).OperationName);
+        }
+
+        public async Task AsyncCallRestoresCallerActivityCurrent()
+        {
+            using var observed = new ObservedCall();
+            var gate = new TaskCompletionSource<int>();
+            IObservabilityOrders orders = Create(observed.Behavior, new DelayedTarget(gate));
+
+            using var outer = new Activity("outer").Start();
+            var pending = orders.TrackAsync("ord-2");
+
+            Assert.Same(outer, Activity.Current);
+
+            gate.SetResult(9);
+            Assert.Equal(9, await pending);
+            Assert.Same(outer, Activity.Current);
         }
 
         public void RedactionDropsArgumentFromLogAndActivity()

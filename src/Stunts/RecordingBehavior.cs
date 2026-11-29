@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -11,10 +12,12 @@ namespace Stunts
     [DebuggerDisplay("Count = {Invocations.Count}")]
     public class RecordingBehavior : IStuntBehavior
     {
+        readonly RecordedInvocationCollection invocations = new();
+
         /// <summary>
-        /// A list of all invocations and their result.
+        /// A thread-safe view of all invocations and their results.
         /// </summary>
-        public List<RecordedInvocation> Invocations { get; } = new();
+        public IReadOnlyList<RecordedInvocation> Invocations => invocations;
 
         /// <summary>
         /// Invocation recording applies to all invocations, so it 
@@ -29,7 +32,7 @@ namespace Stunts
         public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
         {
             var result = next.Invoke(invocation, next);
-            Invocations.Add(new RecordedInvocation(invocation, result));
+            invocations.Add(new RecordedInvocation(invocation, result));
             return result;
         }
 
@@ -37,6 +40,47 @@ namespace Stunts
         /// Returns the friendly rendering of all invocations performed.
         /// </summary>
         public override string ToString() => string.Join(Environment.NewLine, Invocations.Select(i => i.Return.ToString()));
+
+        sealed class RecordedInvocationCollection : IReadOnlyList<RecordedInvocation>
+        {
+            readonly object gate = new();
+            readonly List<RecordedInvocation> items = new();
+
+            public void Add(RecordedInvocation item)
+            {
+                lock (gate)
+                    items.Add(item);
+            }
+
+            public int Count
+            {
+                get
+                {
+                    lock (gate)
+                        return items.Count;
+                }
+            }
+
+            public RecordedInvocation this[int index]
+            {
+                get
+                {
+                    lock (gate)
+                        return items[index];
+                }
+            }
+
+            public IEnumerator<RecordedInvocation> GetEnumerator()
+            {
+                RecordedInvocation[] snapshot;
+                lock (gate)
+                    snapshot = items.ToArray();
+
+                return ((IEnumerable<RecordedInvocation>)snapshot).GetEnumerator();
+            }
+
+            IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        }
 
         /// <summary>
         /// A recorded invocation.

@@ -14,7 +14,7 @@ namespace Stunts.Processors
     /// </summary>
     static class DelegateScaffold
     {
-        internal static IEnumerable<MemberDeclarationSyntax> Members(TypeDeclarationSyntax declaration, SemanticModel model)
+        internal static IEnumerable<MemberDeclarationSyntax> Members(TypeDeclarationSyntax declaration, SemanticModel model, LanguageVersion languageVersion = LanguageVersion.Default)
         {
             var field = declaration.Members.OfType<FieldDeclarationSyntax>()
                 .FirstOrDefault(candidate => candidate.Declaration.Variables.Any(variable => variable.Identifier.ValueText == "implementation"));
@@ -27,7 +27,7 @@ namespace Stunts.Processors
                 yield break;
 
             yield return ImplementationConstructor(declaration.Identifier.ValueText, field.Declaration.Type);
-            yield return InvokeMethod(invoke, model.Compilation.Assembly, LocalPrefix(invoke));
+            yield return InvokeMethod(invoke, model.Compilation.Assembly, LocalPrefix(invoke), languageVersion);
         }
 
         static string LocalPrefix(IMethodSymbol invoke)
@@ -51,10 +51,10 @@ namespace Stunts.Processors
                         IdentifierName("implementation"))))
                 .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
 
-        static MethodDeclarationSyntax InvokeMethod(IMethodSymbol invoke, IAssemblySymbol assembly, string prefix)
+        static MethodDeclarationSyntax InvokeMethod(IMethodSymbol invoke, IAssemblySymbol assembly, string prefix, LanguageVersion languageVersion)
         {
             var parameters = invoke.Parameters;
-            var signature = parameters.Select(parameter => MemberScaffold.Parameter(parameter, assembly)).ToArray();
+            var signature = parameters.Select(parameter => MemberScaffold.Parameter(parameter, assembly, languageVersion)).ToArray();
             var returned = MemberScaffold.Holder(invoke.ReturnType);
             var writesBack = parameters.Any(WritesBack);
             var method = prefix + "method";

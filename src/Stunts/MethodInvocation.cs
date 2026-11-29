@@ -199,8 +199,9 @@ namespace Stunts
             }
             else if (isevent)
             {
+                var handler = Arguments.Count > 0 ? Arguments.GetValue(0) as Delegate : null;
                 return result
-                    .Append(((Delegate)Arguments.GetValue(0)!).GetMethodInfo().Name)
+                    .Append(handler?.GetMethodInfo().Name ?? "null")
                     .ToString();
             }
 

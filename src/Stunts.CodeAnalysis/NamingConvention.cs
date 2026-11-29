@@ -172,13 +172,13 @@ namespace Stunts.CodeAnalysis
         /// The full type name for the given (optional) base type and implemented interfaces.
         /// </summary>
         public string GetFullName(IEnumerable<INamedTypeSymbol> symbols)
-            => GetNamespace(RootNamespace, symbols.FirstOrDefault()?.ContainingNamespace) + "." + GetName(symbols);
+            => GetNamespace(symbols) + "." + GetName(symbols);
 
         /// <summary>
         /// The namespace for the given (optional) base type and implemented interfaces.
         /// </summary>
         public string GetNamespace(IEnumerable<INamedTypeSymbol> symbols)
-            => GetNamespace(RootNamespace, symbols.FirstOrDefault()?.ContainingNamespace);
+            => GetNamespace(RootNamespace, Sorted(symbols).FirstOrDefault()?.ContainingNamespace);
 
         string GetNamespace(string rootNamespace, INamespaceSymbol? containingNamespace)
             => containingNamespace == null || containingNamespace.IsGlobalNamespace ? rootNamespace : rootNamespace + "." + containingNamespace.ToString();

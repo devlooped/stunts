@@ -72,19 +72,47 @@ namespace Stunts
 
             var member = invocation.MethodBase.Name;
             var stuntType = StuntType(invocation.Target);
+            var previous = Activity.Current;
             var activity = source.StartActivity(member, ActivityKind.Internal);
             if (activity != null)
             {
-                activity.SetTag("stunt.type", stuntType);
-                activity.SetTag("member.name", member);
-                projection.Tag(activity);
+                try
+                {
+                    activity.SetTag("stunt.type", stuntType);
+                    activity.SetTag("member.name", member);
+                    projection.Tag(activity);
+                }
+                catch
+                {
+                    try { activity.Dispose(); } catch { }
+                    if (Activity.Current == activity)
+                        Activity.Current = previous;
+                    throw;
+                }
             }
 
-            return invocation.Proceed(next, (outcome, again) =>
+            try
             {
-                Observe(outcome, activity, stuntType, member, projection);
-                return new ValueTask<ProceedOutcome>(outcome);
-            });
+                var result = invocation.Proceed(next, (outcome, again) =>
+                {
+                    Observe(outcome, activity, stuntType, member, projection);
+                    return new ValueTask<ProceedOutcome>(outcome);
+                });
+
+                // For async members, the async state machine has already captured the activity in its
+                // ExecutionContext; restore the caller's Activity.Current so subsequent calls don't inherit it.
+                if (activity != null && Activity.Current == activity && AsyncRegistry.AwaitableReturn(invocation.MethodBase) != null)
+                    Activity.Current = previous;
+
+                return result;
+            }
+            catch
+            {
+                try { activity?.Dispose(); } catch { }
+                if (activity != null && Activity.Current == activity)
+                    Activity.Current = previous;
+                throw;
+            }
         }
 
         void Observe(ProceedOutcome outcome, Activity? activity, string stuntType, string member, ObservabilityArguments projection)

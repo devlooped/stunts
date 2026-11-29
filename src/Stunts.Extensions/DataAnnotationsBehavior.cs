@@ -61,7 +61,11 @@ namespace Stunts
             }
             catch (ValidationException exception)
             {
-                return invocation.CreateExceptionReturn(exception);
+                var awaitable = AsyncRegistry.AwaitableReturn(invocation.MethodBase);
+                if (awaitable == null)
+                    return invocation.CreateExceptionReturn(exception);
+
+                return invocation.CreateValueReturn(AsyncRegistry.Fault(awaitable, exception), invocation.Arguments);
             }
 
             return next(invocation, next);
