@@ -276,6 +276,116 @@ namespace Stunts.UnitTests
             Assert.Null(StuntCacheEntry.Read("garbage"));
         }
 
+        [Fact]
+        public void InvalidatesOnCompilationOptionChanges()
+        {
+            Generate(Calculator("int"), languageVersion: LanguageVersion.CSharp13, nullable: NullableContextOptions.Enable, allowUnsafe: true);
+            Assert.NotEqual(0, MarkEntries());
+
+            // Same compilation options hit the cache.
+            Assert.Contains(Marker, Stunt(
+                Generate(Calculator("int"), languageVersion: LanguageVersion.CSharp13, nullable: NullableContextOptions.Enable, allowUnsafe: true).Compilation,
+                "ICalculatorStunt"));
+
+            // Changing LanguageVersion misses the cache.
+            Assert.DoesNotContain(Marker, Stunt(
+                Generate(Calculator("int"), languageVersion: LanguageVersion.CSharp12, nullable: NullableContextOptions.Enable, allowUnsafe: true).Compilation,
+                "ICalculatorStunt"));
+
+            // Changing NullableContextOptions misses the cache.
+            Assert.DoesNotContain(Marker, Stunt(
+                Generate(Calculator("int"), languageVersion: LanguageVersion.CSharp13, nullable: NullableContextOptions.Disable, allowUnsafe: true).Compilation,
+                "ICalculatorStunt"));
+
+            // Changing AllowUnsafeBlocks misses the cache.
+            Assert.DoesNotContain(Marker, Stunt(
+                Generate(Calculator("int"), languageVersion: LanguageVersion.CSharp13, nullable: NullableContextOptions.Enable, allowUnsafe: false).Compilation,
+                "ICalculatorStunt"));
+        }
+
+        [Fact]
+        public void PrunesStaleEntriesTemporaryFilesAndOldVersionFolders()
+        {
+            var currentVersion = "v-current";
+            var currentDir = Path.Combine(cacheDir, currentVersion);
+            var oldVersionDir = Path.Combine(cacheDir, "v-old");
+            var recentVersionDir = Path.Combine(cacheDir, "v-recent");
+            Directory.CreateDirectory(currentDir);
+            Directory.CreateDirectory(oldVersionDir);
+            Directory.CreateDirectory(recentVersionDir);
+
+            var staleEntry = Path.Combine(currentDir, "stale.stunt");
+            var freshEntry = Path.Combine(currentDir, "fresh.stunt");
+            var staleTemp = Path.Combine(currentDir, "leftover.tmp");
+            var freshTemp = Path.Combine(currentDir, "inflight.tmp");
+            var oldVersionFile = Path.Combine(oldVersionDir, "old.stunt");
+            var recentVersionFile = Path.Combine(recentVersionDir, "recent.stunt");
+
+            var validText = new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), "class Cached { }").Write();
+            File.WriteAllText(staleEntry, validText);
+            File.WriteAllText(freshEntry, validText);
+            File.WriteAllText(staleTemp, "tmp");
+            File.WriteAllText(freshTemp, "tmp");
+            File.WriteAllText(oldVersionFile, validText);
+            File.WriteAllText(recentVersionFile, validText);
+
+            var now = DateTime.UtcNow;
+            File.SetLastWriteTimeUtc(staleEntry, now.AddDays(-35));
+            File.SetLastWriteTimeUtc(staleTemp, now.AddDays(-2));
+            File.SetLastWriteTimeUtc(oldVersionFile, now.AddDays(-10));
+            Directory.SetLastWriteTimeUtc(oldVersionDir, now.AddDays(-10));
+
+            var options = new PropertiesProvider(
+                EditorConfigOptionsProvider.Create(Array.Empty<string>()),
+                new Dictionary<string, string> { [BuildProperties.Name.StuntsCacheDir] = cacheDir }).GlobalOptions;
+
+            var cache = StuntCache.Create(options, currentVersion);
+
+            Assert.NotNull(cache);
+            Assert.True(File.Exists(Path.Combine(cacheDir, ".pruned")));
+            Assert.False(File.Exists(staleEntry));
+            Assert.False(File.Exists(staleTemp));
+            Assert.False(Directory.Exists(oldVersionDir));
+            Assert.True(File.Exists(freshEntry));
+            Assert.True(File.Exists(freshTemp));
+            Assert.True(Directory.Exists(recentVersionDir));
+            Assert.True(File.Exists(recentVersionFile));
+        }
+
+        [Fact]
+        public void HandlesConcurrentReadsAndWritesSafely()
+        {
+            var options = new PropertiesProvider(
+                EditorConfigOptionsProvider.Create(Array.Empty<string>()),
+                new Dictionary<string, string> { [BuildProperties.Name.StuntsCacheDir] = cacheDir }).GlobalOptions;
+            var cache = StuntCache.Create(options, "v-concurrent")!;
+            StuntCache.ClearMemory();
+
+            System.Threading.Tasks.Parallel.For(0, 32, i =>
+            {
+                var sharedKey = "shared-" + (i % 4);
+                var uniqueKey = "unique-" + i;
+                var sharedEntry = new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), "// shared " + (i % 4));
+                var uniqueEntry = new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), "// unique " + i);
+
+                cache.Add(sharedKey, sharedEntry);
+                cache.Add(uniqueKey, uniqueEntry);
+
+                var readShared = cache.Get(sharedKey);
+                var readUnique = cache.Get(uniqueKey);
+
+                Assert.NotNull(readShared);
+                Assert.Equal(sharedEntry.Code, readShared!.Code);
+                Assert.NotNull(readUnique);
+                Assert.Equal(uniqueEntry.Code, readUnique!.Code);
+            });
+
+            // All entries are persisted cleanly with no orphaned temporary files.
+            var versionDir = Path.Combine(cacheDir, "v-concurrent");
+            Assert.Empty(Directory.GetFiles(versionDir, "*.tmp"));
+            Assert.Equal(36, Directory.GetFiles(versionDir, "*.stunt").Length);
+        }
+
         static string Calculator(string type) => $$"""
             using Stunts;
             public interface ICalculator { {{type}} Add(int x, int y); }
@@ -334,9 +444,22 @@ namespace Stunts.UnitTests
         }
 
         (ImmutableArray<Diagnostic> Diagnostics, Compilation Compilation) Generate(string source, string? assemblyName = null,
-            MetadataReference? reference = null, bool aot = false, bool cache = true, StuntGenerator? generator = null, [CallerMemberName] string? test = null)
+            MetadataReference? reference = null, bool aot = false, bool cache = true, StuntGenerator? generator = null,
+            LanguageVersion? languageVersion = null, NullableContextOptions? nullable = null, bool? allowUnsafe = null,
+            [CallerMemberName] string? test = null)
         {
             var parseOptions = ParseOptions();
+            if (languageVersion.HasValue)
+                parseOptions = parseOptions.WithLanguageVersion(languageVersion.Value);
+
+            var compilationOptions = CompilerArguments().CompilationOptions
+                .WithCryptoKeyFile(null)
+                .WithOutputKind(OutputKind.DynamicallyLinkedLibrary);
+            if (nullable.HasValue)
+                compilationOptions = compilationOptions.WithNullableContextOptions(nullable.Value);
+            if (allowUnsafe.HasValue)
+                compilationOptions = compilationOptions.WithAllowUnsafe(allowUnsafe.Value);
+
             var compilation = CSharpCompilation.Create(
                 assemblyName ?? test,
                 new[]
@@ -346,7 +469,7 @@ namespace Stunts.UnitTests
                     CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.StaticFactory.cs"), parseOptions, path: "Stunt.StaticFactory.cs", encoding: Encoding.UTF8),
                 },
                 reference == null ? References() : References().Append(reference),
-                CompilerArguments().CompilationOptions.WithCryptoKeyFile(null).WithOutputKind(OutputKind.DynamicallyLinkedLibrary));
+                compilationOptions);
 
             var properties = new Dictionary<string, string>();
             if (cache)

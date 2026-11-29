@@ -16,7 +16,6 @@
     <File Path=".github/workflows/site.yml" />
     <File Path=".github/workflows/sponsors.ps1" />
     <File Path=".github/workflows/sponsors.yml" />
-    <File Path=".github/workflows/wait-status.ps1" />
   </Folder>
   <Folder Name="/docs/">
     <File Path="docs/build.ps1" />

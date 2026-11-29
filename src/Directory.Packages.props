@@ -6,10 +6,10 @@
   </ItemGroup>
 
   <ItemGroup Label="Core">
-    <PackageVersion Include="PolySharp" Version="1.16.0" />
+    <PackageVersion Include="PolySharp" Version="$(PolySharpVersion)" />
     <PackageVersion Include="System.ComponentModel.Annotations" Version="5.0.0" />
     <PackageVersion Include="ThisAssembly" Version="2.1.6" />
-    <PackageVersion Include="NuGetizer" Version="1.5.1" />
+    <PackageVersion Include="NuGetizer" Version="$(NuGetizerVersion)" />
     <PackageVersion Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
   </ItemGroup>
 

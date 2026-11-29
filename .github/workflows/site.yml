@@ -1,4 +1,5 @@
 # Builds the website (docs/, a Lunet site) and deploys it to GitHub Pages.
+# Pull requests run the Lunet build as a dry run without deploying.
 # Requires: Settings > Pages > Build and deployment > Source set to "GitHub Actions".
 
 name: site
@@ -13,15 +14,20 @@ on:
       - src/Stunts.Extensions/**
       - src/Directory.*
       - .github/workflows/site.yml
+  pull_request:
+    paths:
+      - docs/**
+      - src/Stunts/**
+      - src/Stunts.Extensions/**
+      - src/Directory.*
+      - .github/workflows/site.yml
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# One deployment at a time; a newer one waits for the running one to end.
+# One deployment at a time on main; PR builds do not block deployments.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: 🛠️ build
-        uses: lunet-io/actions/lunet-build@v1
+        uses: lunet-io/actions/lunet-build@2ea1efa0c38b53c50c3f7dd54aaf25ae4dfee6c7 # v1
         with:
           site_path: docs
           build_command: pwsh ./build.ps1
@@ -38,11 +44,16 @@ jobs:
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - name: 🚀 deploy
         id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

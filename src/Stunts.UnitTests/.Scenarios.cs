@@ -34,10 +34,9 @@ namespace Stunts.UnitTests
         [MemberData(nameof(GetScenarios))]
         public void Run(string path)
         {
-            // Getting the generated output can be flaky sometimes, so retry
-            var (diagnostics, compilation) = Retry(() => GetGeneratedOutput(
+            var (diagnostics, compilation) = GetGeneratedOutput(
                 Path.IsPathRooted(path) ? path :
-                Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, path)));
+                Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, path));
 
             Assert.True(diagnostics.IsEmpty,
                 "Generated code produced diagnostics:\r\n" +
@@ -58,24 +57,6 @@ namespace Stunts.UnitTests
             {
                 ExceptionDispatchInfo.Capture(tie.InnerException).Throw();
             }
-        }
-
-        T Retry<T>(Func<T> func, int times = 2)
-        {
-            for (var i = 1; i <= times; i++)
-            {
-                try
-                {
-                    return func();
-                }
-                catch (Exception) when (i < times)
-                {
-                    Thread.Sleep(500);
-                    GC.Collect();
-                }
-            }
-
-            return default;
         }
 
         public static IEnumerable<object[]> GetScenarios()

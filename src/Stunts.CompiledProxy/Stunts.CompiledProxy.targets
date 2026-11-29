@@ -16,8 +16,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="NuGetizer" Version="1.5.1" PrivateAssets="all" />
-    <PackageReference Include="PolySharp" Version="1.16.0" PrivateAssets="all" />
+    <PackageReference Include="NuGetizer" Version="$(NuGetizerVersion)" PrivateAssets="all" />
+    <PackageReference Include="PolySharp" Version="$(PolySharpVersion)" PrivateAssets="all" />
 
     <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="$(RoslynVersion)$(RoslynLabel)" Pack="false" />
     <!-- A dependency of the standalone package. As a tool, the compiler that loads the generator supplies it. -->

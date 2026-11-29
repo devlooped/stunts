@@ -49,19 +49,22 @@ namespace Stunts.UnitTests
         {
             var factory1 = new TestFactory(new object());
             var factory2 = new TestFactory(new object());
+            using var barrier = new Barrier(2);
 
             await Task.WhenAll(
                 Task.Run(() =>
                 {
                     StuntFactory.LocalDefault = factory1;
-                    Thread.Sleep(50);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                     Assert.Same(factory1, StuntFactory.Default);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                 }),
                 Task.Run(() =>
                 {
                     StuntFactory.LocalDefault = factory2;
-                    Thread.Sleep(50);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                     Assert.Same(factory2, StuntFactory.Default);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                 })
             );
 
