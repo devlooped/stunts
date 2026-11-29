@@ -207,14 +207,21 @@ fallbacks. Static constructors do not count as available instance constructors d
 `ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts; `ST015`
 warns about generic intercepted methods and queryable defaults. Ref-struct holders are emitted only
 when the target runtime supports by-ref-like generics and the language version is C# 13 or later
-(`allows ref struct`). `RefStructHolders` is that condition, for `SignatureRefGenerator`,
-`CSharpAot` (the `ST015` about ref structs) and `UnsafeSignatureAnalyzer`, which reports `ST023`
-at the call when a ref-struct signature has no holders. It reads the version from the
-`ParseOptions` by reflection, since `Stunts.CodeAnalysis` cannot reference the C# compiler
-assembly (`RS1038`).
+(`allows ref struct`). `RefStructHolders` is that condition, for `SignatureRefGenerator` and
+`UnsafeSignatureAnalyzer`, which reports `ST023` when a ref-struct signature has no holders. It
+reads the version from the `ParseOptions` by reflection, since `Stunts.CodeAnalysis` cannot
+reference the C# compiler assembly (`RS1038`).
 Native AOT coverage includes .NET 8 and .NET 10.
 Keep the netstandard2.0 runtime for analyzer hosts and legacy consumers, and ship the net8.0
 runtime for Native AOT consumers.
+
+`UnsafeSignatureAnalyzer` reports `ST009` and `ST023` where a stunt is asked for: a call to a
+generator method, or a registration attribute of the assembly (`SymbolExtensions.IsRegistrationAttribute`,
+shared with the generator). It walks what the generator intercepts: overridable and interface
+members, and for compile-time stunts the accessible constructors of the base class (run-time
+stunts do not intercept constructors). Delegate stunts are left out: `DelegateScaffold` passes the
+arguments of `Invoke` to `MethodInvocation.Create` without holders, so a ref struct or pointer in
+a delegate signature does not compile under any setting.
 
 Visual Basic only supports run-time stunts: `Stunts.targets` forces `EnableCompileTimeStunts`
 to false for VB and warns (`ST011`) unless Stunts.DynamicProxy is installed. `GenericWrapperAnalyzer`
@@ -269,7 +276,7 @@ for 7.
 `StuntFingerprint` keys hash the compilation-wide inputs processors read (generator
 configuration, each processor's `IConfiguredSyntaxProcessor.Configuration` (such as the
 `DefaultImports` namespaces), language version, nullable,
-unsafe and metadata import options, pretty-printing, by-ref-like generics support, the corlib
+unsafe and metadata import options, pretty-printing, the corlib
 identity, and the accessibility of the optional attributes the generated code uses, looked up
 in the compilation the stunt binds against: the treeless one for metadata-only stunts), plus
 each candidate type's declaration: attributes, containers, base types, interfaces, and every

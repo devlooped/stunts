@@ -217,6 +217,103 @@ namespace Stunts.UnitTests
                 diagnostics.Select(diagnostic => diagnostic.Id).OrderBy(id => id));
         }
 
+        [Fact]
+        public void ReportsAConstructorParameterWhenUnsafeBlocksAreOff()
+        {
+            var diagnostic = Assert.Single(Analyze(SpanConstructor, compileTimeStunts: true, allowUnsafe: false));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Equal(
+                "'Buffer.Buffer' uses a ref struct or pointer and requires compile-time stunts and AllowUnsafeBlocks",
+                diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void ReportsAConstructorParameterWithoutTheHolders()
+        {
+            var diagnostic = Assert.Single(Analyze(SpanConstructor, languageVersion: LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Equal(
+                "'Buffer.Buffer' uses a ref struct, which requires .NET 9 and C# 13 or later. Set LangVersion to 13 or later.",
+                diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void DoesNotReportAConstructorOfARunTimeStunt()
+        {
+            Assert.Empty(Analyze(SpanConstructor, compileTimeStunts: false, allowUnsafe: true, LanguageVersion.CSharp12));
+        }
+
+        [Fact]
+        public void DoesNotReportAnInaccessibleConstructor()
+        {
+            Assert.Empty(Analyze("""
+                using System;
+                using Stunts;
+
+                public class Buffer
+                {
+                    public Buffer() { }
+                    Buffer(Span<int> data) { }
+                }
+
+                public class Test
+                {
+                    public void Run() => Stunt.Of<Buffer>();
+                }
+                """, compileTimeStunts: true, allowUnsafe: false, LanguageVersion.CSharp12));
+        }
+
+        [Fact]
+        public void ReportsARegistrationWithoutTheHolders()
+        {
+            var diagnostic = Assert.Single(Analyze(SpanRegistration, languageVersion: LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("Stunt<Buffer>", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsARegistrationWithInterfacesWhenUnsafeBlocksAreOff()
+        {
+            var diagnostic = Assert.Single(Analyze(
+                SpanRegistration.Replace("Stunt<Buffer>", "Stunt<Buffer, IDisposable>"), compileTimeStunts: true, allowUnsafe: false));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("Stunt<Buffer, IDisposable>", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void DoesNotReportARegistrationWhenBothFlagsAreOn()
+        {
+            Assert.Empty(Analyze(SpanRegistration));
+        }
+
+        [Fact]
+        public void DoesNotReportADelegate()
+        {
+            // A delegate stunt has no use for the holders or for unsafe blocks.
+            Assert.Empty(Analyze("""
+                using System;
+                using System.Buffers;
+                using Stunts;
+
+                public delegate int Sum(Span<int> data);
+
+                public class Test
+                {
+                    public void Run()
+                    {
+                        Stunt.Of<Sum>();
+                        Stunt.Of<SpanAction<int, int>>();
+                    }
+                }
+                """, compileTimeStunts: true, allowUnsafe: false, LanguageVersion.CSharp12));
+        }
+
         const string SpanStunt = """
             using System;
             using Stunts;
@@ -229,6 +326,33 @@ namespace Stunts.UnitTests
             public class Test
             {
                 public void Run() => Stunt.Of<Buffer>();
+            }
+            """;
+
+        const string SpanConstructor = """
+            using System;
+            using Stunts;
+
+            public class Buffer
+            {
+                public Buffer(Span<int> data) { }
+            }
+
+            public class Test
+            {
+                public void Run() => Stunt.Of<Buffer>();
+            }
+            """;
+
+        const string SpanRegistration = """
+            using System;
+            using Stunts;
+
+            [assembly: Stunt<Buffer>]
+
+            public class Buffer
+            {
+                public virtual int Sum(Span<int> data) => 0;
             }
             """;
 

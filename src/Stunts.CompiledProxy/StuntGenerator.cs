@@ -363,8 +363,6 @@ namespace Stunts
                         context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "generic intercepted methods require runtime MakeGenericMethod"));
                     if ((flags & StuntCacheFlags.AotQueryable) != 0)
                         context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "IQueryable default values require dynamic code; register a typed DefaultValueProvider factory"));
-                    if ((flags & StuntCacheFlags.AotRefStruct) != 0)
-                        context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "ref-struct interception requires by-ref-like generics (.NET 9 and C# 13 or later)"));
                 }
 
                 // At this point, we should have a type that has at least one public constructor
@@ -570,8 +568,6 @@ namespace Stunts
 
             if (updated.GetAnnotatedNodes("Stunts.AotQueryable").Any())
                 flags |= StuntCacheFlags.AotQueryable;
-            if (updated.GetAnnotatedNodes("Stunts.AotRefStruct").Any())
-                flags |= StuntCacheFlags.AotRefStruct;
 
             return flags;
         }
@@ -795,7 +791,7 @@ namespace Stunts
                     context.CancellationToken.ThrowIfCancellationRequested();
                     if (Model(attribute.SyntaxTree).GetSymbolInfo(attribute, context.CancellationToken).Symbol is IMethodSymbol constructor &&
                         constructor.ContainingType is { IsGenericType: true } type &&
-                        IsRegistrationAttribute(type) &&
+                        type.IsRegistrationAttribute(registrationAttribute) &&
                         Candidate(type.TypeArguments) is INamedTypeSymbol[] candidate)
                         yield return (attribute, candidate, own);
                 }
@@ -810,18 +806,6 @@ namespace Stunts
                     if (model.GetDeclaredSymbol(syntax, context.CancellationToken) is IMethodSymbol method && closure.IsGenerator(method))
                         yield return method;
                 }
-            }
-
-            bool IsRegistrationAttribute(INamedTypeSymbol type)
-            {
-                var name = registrationAttribute.Name;
-                var tick = name.IndexOf('`');
-                if (tick > 0)
-                    name = name.Substring(0, tick);
-
-                return type.Name == name &&
-                    type.ContainingType == null &&
-                    type.ContainingNamespace.ToDisplayString() == registrationAttribute.Namespace;
             }
 
             static INamedTypeSymbol[]? Candidate(ImmutableArray<ITypeSymbol> types)
