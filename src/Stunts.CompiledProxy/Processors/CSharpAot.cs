@@ -26,7 +26,7 @@ namespace Stunts.Processors
             if (declaration == null)
                 return syntax;
 
-            var suppression = context.Compilation.GetTypeByMetadataName("System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute");
+            var suppression = context.Compilation.GetTypeByMetadataName(WellKnownTypes.UnconditionalSuppressMessageAttribute);
             var canAnnotate = suppression != null && context.Compilation.IsSymbolAccessibleWithin(suppression, context.Compilation.Assembly);
             var model = context.Compilation.GetSemanticModel(syntax.SyntaxTree);
             if (model.GetDeclaredSymbol(declaration) is not INamedTypeSymbol symbol)

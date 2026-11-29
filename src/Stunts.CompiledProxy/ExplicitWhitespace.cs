@@ -21,11 +21,11 @@ namespace Stunts
         {
             var indents = new SyntaxTriviaList[MaxIndent];
             var spaces = "";
-            indents[0] = SyntaxFactory.TriviaList(SyntaxFactory.CarriageReturnLineFeed);
+            indents[0] = SyntaxFactory.TriviaList(SyntaxFactory.LineFeed);
             for (var level = 1; level < MaxIndent; level++)
             {
                 spaces += "    ";
-                indents[level] = SyntaxFactory.TriviaList(SyntaxFactory.CarriageReturnLineFeed, SyntaxFactory.Whitespace(spaces));
+                indents[level] = SyntaxFactory.TriviaList(SyntaxFactory.LineFeed, SyntaxFactory.Whitespace(spaces));
             }
 
             return indents;

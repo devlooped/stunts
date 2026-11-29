@@ -126,11 +126,7 @@ namespace Stunts
         static string Lookups(Compilation compilation)
         {
             var builder = new StringBuilder();
-            foreach (var name in new[]
-            {
-                "System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute",
-                "Stunts.IStunt",
-            })
+            foreach (var name in WellKnownTypes.CompilationLookups)
             {
                 var type = compilation.GetTypeByMetadataName(name);
                 builder.Append(name).Append('=')

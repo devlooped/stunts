@@ -1,12 +1,12 @@
 Namespace Global.Stunts
     Partial Friend Class Stunt
         Shared Sub New()
-            StuntFactory.[Default] = New DynamicStuntFactory
+            StuntFactory.Register(GetType(Stunt).Assembly, New DynamicStuntFactory)
             OnInitialized()
         End Sub
 
         ''' <summary>
-        ''' Invoked after the default <see cref="StuntFactory.Default"/> 
+        ''' Invoked after the assembly's <see cref="IStuntFactory"/>
         ''' is initialized.
         ''' </summary>
         Partial Private Shared Sub OnInitialized()

@@ -249,21 +249,16 @@ public static class Test { }");
             }
             """;
 
-        static ISourceGenerator FakeGenerator => new FakeStuntGenerator();
+        static ISourceGenerator FakeGenerator => new FakeStuntGenerator().AsSourceGenerator();
 
         // A generator of its own that configures a StuntGenerator and delegates to it, as libraries do.
-        // StuntGenerator is an ISourceGenerator, which RS1042 reports as obsolete.
-#pragma warning disable RS1042
-        class FakeStuntGenerator : ISourceGenerator
-#pragma warning restore RS1042
+        class FakeStuntGenerator : IIncrementalGenerator
         {
             readonly StuntGenerator generator = new StuntGenerator()
                 .WithNamingConvention(new FakeNamingConvention())
                 .WithGeneratorAttribute(typeof(FakeGeneratorAttribute));
 
-            public void Initialize(GeneratorInitializationContext context) => generator.Initialize(context);
-
-            public void Execute(GeneratorExecutionContext context) => generator.Execute(context);
+            public void Initialize(IncrementalGeneratorInitializationContext context) => generator.Initialize(context);
         }
 
         [Fact]
@@ -1493,7 +1488,7 @@ public class BaseTypeInternalCtor
             if (aotProperty != null)
                 optionsProvider = new AotOptionsProvider(optionsProvider, "build_property." + aotProperty, aotEnabled);
             var driver = CSharpGeneratorDriver.Create(
-                new ISourceGenerator[] { new StuntGenerator(), new SignatureRefGenerator().AsSourceGenerator() }
+                new ISourceGenerator[] { new StuntGenerator().AsSourceGenerator(), new SignatureRefGenerator().AsSourceGenerator() }
                     .Concat(generators ?? Array.Empty<ISourceGenerator>()),
                 parseOptions: parseOptions,
                 optionsProvider: optionsProvider);

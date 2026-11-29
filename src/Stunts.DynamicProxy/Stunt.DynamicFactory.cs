@@ -4,12 +4,12 @@ namespace Stunts
     {
         static Stunt()
         {
-            StuntFactory.Default = new DynamicStuntFactory();
+            StuntFactory.Register(typeof(Stunt).Assembly, new DynamicStuntFactory());
             OnInitialized();
         }
 
         /// <summary>
-        /// Invoked after the default <see cref="StuntFactory.Default"/> 
+        /// Invoked after the assembly's <see cref="IStuntFactory"/>
         /// is initialized.
         /// </summary>
         static partial void OnInitialized();

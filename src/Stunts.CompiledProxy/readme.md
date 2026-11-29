@@ -25,7 +25,7 @@ A generator of your own is for when the *generated code* must be different:
 | Your own assembly attribute for types known only at run time (`[assembly: Mock<IFoo>]`) | `WithRegistrationAttribute` |
 | Your own namespace and names (`Moq.Generated.ICalculatorMock`), apart from plain stunts | `NamingConvention` |
 | Extra interfaces or members on every proxy (`IMocked`) | an `ISyntaxProcessor` |
-| Proxies for types no factory call names, such as recursive mocks | an `IStuntCandidatesReceiver` |
+| Proxies for types no factory call names, such as recursive mocks | an `IStuntCandidatesProvider` |
 
 What you keep: everything Stunts generates (members routed through the `BehaviorPipeline`,
 `ref`/`out` and ref struct arguments, default interface members, generic wrappers, Native AOT
@@ -101,17 +101,15 @@ using Stunts.CodeAnalysis;
 namespace Moq.CodeGen;
 
 [Generator(LanguageNames.CSharp)]
-public class MockGenerator : ISourceGenerator
+public class MockGenerator : IIncrementalGenerator
 {
     readonly StuntGenerator generator = new StuntGenerator(
             new MockNaming(), typeof(MockGeneratorAttribute), StuntGenerator.DefaultProcessors)
         .WithRegistrationAttribute(typeof(MockAttribute<>))
         .WithProcessor(new CSharpMocked())
-        .WithSyntaxReceiver(() => new RecursiveMocksReceiver());
+        .WithCandidateProvider(new RecursiveMocksProvider());
 
-    public void Initialize(GeneratorInitializationContext context) => generator.Initialize(context);
-
-    public void Execute(GeneratorExecutionContext context) => generator.Execute(context);
+    public void Initialize(IncrementalGeneratorInitializationContext context) => generator.Initialize(context);
 }
 
 class MockNaming : NamingConvention
@@ -188,9 +186,10 @@ The phases run in this order, and processors of the same phase in the order they
 ### Recursive mocks
 
 Calls to `Mock.Of<T>` name the mocks a project needs, but `mock.Setup(x => x.Repository.Find(1))`
-also needs a mock of `IRepository`, which nothing names. A syntax receiver nominates such
-candidates: it collects syntax while the compiler walks the trees, then resolves the types to
-generate, the first one being the base type or main interface and the rest extra interfaces.
+also needs a mock of `IRepository`, which nothing names. A candidate provider nominates such
+candidates: `IsCandidate` filters syntax incrementally per syntax tree, then `GetCandidates`
+resolves the types to generate, the first one being the base type or main interface and the rest
+extra interfaces.
 
 ```csharp
 using System.Collections.Generic;
@@ -199,35 +198,29 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Stunts;
 
-class RecursiveMocksReceiver : IStuntCandidatesReceiver
+class RecursiveMocksProvider : IStuntCandidatesProvider
 {
-    readonly List<LambdaExpressionSyntax> setups = new();
+    public bool IsCandidate(SyntaxNode node)
+        => node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Setup" } } invocation &&
+            invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is LambdaExpressionSyntax;
 
-    public void OnVisitSyntaxNode(SyntaxNode node)
+    public IEnumerable<(SyntaxNode source, INamedTypeSymbol[] candidate)> GetCandidates(SyntaxNode node, ProcessorContext context)
     {
-        if (node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Setup" } } invocation &&
-            invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is LambdaExpressionSyntax lambda)
-            setups.Add(lambda);
-    }
+        if (node is not InvocationExpressionSyntax invocation ||
+            invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is not LambdaExpressionSyntax lambda)
+            yield break;
 
-    public IEnumerable<(SyntaxNode source, INamedTypeSymbol[] candidate)> GetCandidates(ProcessorContext context)
-    {
-        foreach (var lambda in setups)
+        var model = context.Compilation.GetSemanticModel(lambda.SyntaxTree);
+        // In x => x.Repository.Find(1), x.Repository returns a mock of its own.
+        foreach (var access in lambda.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
         {
-            var model = context.Compilation.GetSemanticModel(lambda.SyntaxTree);
-            // In x => x.Repository.Find(1), x.Repository returns a mock of its own.
-            foreach (var access in lambda.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
-            {
-                if (access.Expression is MemberAccessExpressionSyntax inner &&
-                    model.GetTypeInfo(inner, context.CancellationToken).Type is INamedTypeSymbol { TypeKind: TypeKind.Interface } type)
-                    yield return (inner, new[] { type });
-            }
+            if (access.Expression is MemberAccessExpressionSyntax inner &&
+                model.GetTypeInfo(inner, context.CancellationToken).Type is INamedTypeSymbol { TypeKind: TypeKind.Interface } type)
+                yield return (inner, new[] { type });
         }
     }
 }
 ```
-
-A processor reaches its own receiver with `context.SyntaxReceivers.OfType<MyReceiver>()`.
 
 ## Creating the proxies at run time
 
@@ -244,7 +237,7 @@ the same type.
 - A proxy named by a call to a generator method is requested by the assembly that declares the
   method. `Mock.Of<T>` lives in `Moq.dll`, so it passes `typeof(Mock).Assembly`, even though the
   proxy is generated in the consuming project.
-- A proxy nominated by a receiver, or by the registration attribute, is requested by the project
+- A proxy nominated by a candidate provider, or by the registration attribute, is requested by the project
   that contains that syntax. A generated proxy is part of that project, so a behavior that creates
   a recursive mock passes `invocation.Target.GetType().Assembly`.
 
@@ -294,9 +287,7 @@ only reference it needs:
 The package brings the Roslyn 5.0 API this library compiles against, with the analyzers that check
 generators, `Stunts.CodeAnalysis.dll` (for `NamingConvention` and `GenericWrapperAnalyzer`), and the
 `Stunts` assembly and analyzers, which report `ST022` on your processors. In the project that
-references it, it turns on `EnforceExtendedAnalyzerRules` unless the project sets it, and suppresses
-`RS1042`: your generator implements `ISourceGenerator`, like `StuntGenerator`, which Roslyn marks
-obsolete since 4.14.
+references it, it turns on `EnforceExtendedAnalyzerRules` unless the project sets it.
 
 `PrivateAssets="all"` keeps the package out of the dependencies of a package that the SDK packs
 from the generator project. With NuGetizer, the package already excludes itself.

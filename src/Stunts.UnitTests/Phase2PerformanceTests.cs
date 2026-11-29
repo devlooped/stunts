@@ -245,7 +245,7 @@ namespace Stunts.UnitTests
                 "*.editorconfig", SearchOption.TopDirectoryOnly));
 
             var driver = CSharpGeneratorDriver.Create(
-                new ISourceGenerator[] { new StuntGenerator() },
+                new ISourceGenerator[] { new StuntGenerator().AsSourceGenerator() },
                 parseOptions: parseOptions,
                 optionsProvider: optionsProvider);
             driver.RunGeneratorsAndUpdateCompilation(compilation, out var updated, out var diagnostics);

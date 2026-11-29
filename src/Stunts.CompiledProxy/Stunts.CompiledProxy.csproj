@@ -4,10 +4,9 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- ISourceGenerator is obsolete in Roslyn 4.14 (RS1042). Extended analyzer rules also ban
-         that API and the assembly probing in DependencyResolver (RS1035). Incremental generators
-         are a separate change, so RS1036 stays suppressed until then. -->
-    <NoWarn>$(NoWarn);RS1042;RS1036</NoWarn>
+    <!-- Extended analyzer rules ban the assembly probing in DependencyResolver (RS1035),
+         so RS1036 stays suppressed here. -->
+    <NoWarn>$(NoWarn);RS1036</NoWarn>
   </PropertyGroup>
 
   <Import Project="Stunts.CompiledProxy.targets"/>

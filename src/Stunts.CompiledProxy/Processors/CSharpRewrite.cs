@@ -11,8 +11,8 @@ using static Stunts.SyntaxFactoryGenerator;
 namespace Stunts.Processors
 {
     /// <summary>
-    /// Rewrites all members so they are implemented through 
-    /// the <see cref="BehaviorPipeline"/> field added to the 
+    /// Rewrites all members so they are implemented through
+    /// the <see cref="BehaviorPipeline"/> field added to the
     /// class by the <see cref="CSharpStunt"/>.
     /// </summary>
     public class CSharpRewrite : ISyntaxProcessor
@@ -53,68 +53,19 @@ namespace Stunts.Processors
                 }
             }
 
-            return syntax = new CSharpRewriteVisitor(virtualEvents).Visit(syntax);
+            return new CSharpRewriteVisitor(virtualEvents).Visit(syntax);
         }
 
         // The holder that carries a ref struct or pointer parameter through the pipeline.
         internal static ExpressionSyntax CreateHolder(ParameterSyntax parameter)
-        {
-            if (parameter.HasAnnotation(Annotations.PointerRef))
-            {
-                return ObjectCreationExpression(
-                    IdentifierName("PointerRef"),
-                    Argument(CastExpression(
-                        PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))),
-                        IdentifierName(parameter.Identifier))));
-            }
-
-            return ObjectCreationExpression(
-                HolderType(parameter.Type!),
-                RefSlot(parameter));
-        }
+            => HolderEmitter.CreateHolder(parameter);
 
         // The slot of a ref struct parameter, which its holder points at.
         internal static ArgumentSyntax RefSlot(ParameterSyntax parameter)
-        {
-            ExpressionSyntax target = IdentifierName(parameter.Identifier);
-            if (parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) || parameter.Modifiers.Any(SyntaxKind.InKeyword))
-            {
-                target = InvocationExpression(
-                    MemberAccessExpression(ParseName("global::System.Runtime.CompilerServices.Unsafe"), IdentifierName("AsRef")),
-                    Argument(target).WithRefKindKeyword(Token(SyntaxKind.InKeyword)));
-            }
-
-            return Argument(target).WithRefKindKeyword(Token(SyntaxKind.RefKeyword));
-        }
+            => HolderEmitter.RefSlot(parameter);
 
         internal static TypeSyntax HolderType(TypeSyntax type)
-        {
-            var inner = type is RefTypeSyntax refType ? refType.Type : type;
-            if (TrySpan(inner, "Span", out var argument))
-                return GenericName("SpanRef", argument);
-            if (TrySpan(inner, "ReadOnlySpan", out argument))
-                return GenericName("ReadOnlySpanRef", argument);
-            if (inner is PointerTypeSyntax || inner is FunctionPointerTypeSyntax)
-                return IdentifierName("PointerRef");
-            return GenericName("StructRef", inner);
-        }
-
-        static bool TrySpan(TypeSyntax type, string name, out TypeSyntax argument)
-        {
-            switch (type)
-            {
-                case GenericNameSyntax generic when generic.Identifier.ValueText == name && generic.TypeArgumentList.Arguments.Count == 1:
-                    argument = generic.TypeArgumentList.Arguments[0];
-                    return true;
-                case QualifiedNameSyntax qualified:
-                    return TrySpan(qualified.Right, name, out argument);
-                case AliasQualifiedNameSyntax alias:
-                    return TrySpan(alias.Name, name, out argument);
-                default:
-                    argument = type;
-                    return false;
-            }
-        }
+            => HolderEmitter.HolderType(type);
 
         class EventVisitor : CSharpSyntaxWalker
         {
@@ -234,7 +185,7 @@ namespace Stunts.Processors
 
                 var method = MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), node.Identifier)
                     .WithParameterList(node.ParameterList);
-                if (NeedsHold(method))
+                if (HolderEmitter.NeedsHold(method))
                 {
                     var held = Hold(method, null, LocalPrefix(node.ParameterList.Parameters), target, initializeOutputs: false);
                     node = node.WithBody(held.Body).WithExpressionBody(null).WithSemicolonToken(default);
@@ -267,9 +218,11 @@ namespace Stunts.Processors
                 var baseCall = GetBaseInvocation(method);
                 var prefix = LocalPrefix(method.ParameterList.Parameters);
 
-                if (NeedsHold(method))
+                if (HolderEmitter.NeedsHold(method))
                 {
-                    method = Hold(method, baseCall, prefix, forwardType: ForwardType(method), inaccessible: Inaccessible(method.Modifiers));
+                    method = Hold(method, baseCall, prefix,
+                        forwardType: ForwardingEmitter.ForwardType(method),
+                        inaccessible: ForwardingEmitter.Inaccessible(method.Modifiers));
                     return base.VisitMethodDeclaration(method);
                 }
 
@@ -359,7 +312,8 @@ namespace Stunts.Processors
                 else
                 {
                     var body = Execute(method.ReturnType, method.ParameterList.Parameters, baseCall, method.TypeParameterList,
-                        ForwardedCall(method, baseCall, method.Modifiers, type => SynthesizeMethod(method, type, null)));
+                        ForwardingEmitter.ForwardedCall(method, baseCall, method.Modifiers, targetName,
+                            type => ForwardingEmitter.SynthesizeMethod(method, type, targetName, null)));
 
                     if (method.ReturnType.IsKind(SyntaxKind.RefType))
                         body = RefExpression(
@@ -401,11 +355,11 @@ namespace Stunts.Processors
                         var baseCall = GetBaseCall(node, accessor.Kind());
                         if (!isGet && baseCall is AssignmentExpressionSyntax assignment)
                             baseCall = assignment.WithRight(node.HasAnnotation(Annotations.PointerRef)
-                                ? CastExpression(node.Type, MemberAccessExpression(IdentifierName(HolderName("value", "_")), "Value"))
-                                : MemberAccessExpression(IdentifierName(HolderName("value", "_")), "Value"));
+                                ? CastExpression(node.Type, MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value"))
+                                : MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value"));
                         var rewritten = Hold(method, baseCall, "_",
-                            forwardType: ForwardType(node),
-                            inaccessible: Inaccessible(EffectiveModifiers(node.Modifiers, accessor.Modifiers)));
+                            forwardType: ForwardingEmitter.ForwardType(node),
+                            inaccessible: ForwardingEmitter.Inaccessible(ForwardingEmitter.EffectiveModifiers(node.Modifiers, accessor.Modifiers)));
                         accessors.Add(accessor.WithExpressionBody(null).WithSemicolonToken(default).WithBody(rewritten.Body));
                     }
                     return node.AddModifiers(Token(SyntaxKind.UnsafeKeyword)).WithAccessorList(AccessorList(List(accessors)));
@@ -424,9 +378,9 @@ namespace Stunts.Processors
                     var baseCall = GetBaseCall(prop, SyntaxKind.GetAccessorDeclaration);
                     node = node
                         .WithExpressionBody(ArrowExpressionClause(Executed(
-                            node.Type, Enumerable.Empty<ParameterSyntax>(), baseCall, forwarded: ForwardedCall(
-                                prop, baseCall, EffectiveModifiers(prop.Modifiers, getter?.Modifiers ?? default),
-                                type => SynthesizeProperty(prop, type, null)))))
+                            node.Type, Enumerable.Empty<ParameterSyntax>(), baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                                prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, getter?.Modifiers ?? default), targetName,
+                                type => ForwardingEmitter.SynthesizeProperty(prop, type, targetName, null)))))
                         .WithSemicolon();
                 }
                 else
@@ -435,9 +389,9 @@ namespace Stunts.Processors
                     {
                         var baseCall = GetBaseCall(prop, SyntaxKind.GetAccessorDeclaration);
                         node = node.AddAccessorListAccessors(WithBody(getter, Executed(
-                            node.Type, Enumerable.Empty<ParameterSyntax>(), baseCall, forwarded: ForwardedCall(
-                                prop, baseCall, EffectiveModifiers(prop.Modifiers, getter.Modifiers),
-                                type => SynthesizeProperty(prop, type, null)))));
+                            node.Type, Enumerable.Empty<ParameterSyntax>(), baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                                prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, getter.Modifiers), targetName,
+                                type => ForwardingEmitter.SynthesizeProperty(prop, type, targetName, null)))));
                     }
                     if (setter != null)
                     {
@@ -445,13 +399,13 @@ namespace Stunts.Processors
                         // We must use the value in the invocation arguments received from the pipeline for the setter
                         // => base.Prop = invocation.Arguments.Get<T>();
                         if (baseCall != null)
-                            baseCall = baseCall.WithRight(PipelineValue(node.Type, "value"));
+                            baseCall = baseCall.WithRight(ForwardingEmitter.PipelineValue(node.Type, "value", invocationName));
 
                         node = node.AddAccessorListAccessors(WithBody(setter,
                             // NOTE: we always append the implicit "value" parameter for setters.
-                            Execute(null, new[] { Parameter(Identifier("value")).WithType(node.Type) }, baseCall, forwarded: ForwardedCall(
-                                prop, baseCall, EffectiveModifiers(prop.Modifiers, setter.Modifiers),
-                                type => SynthesizeProperty(prop, type, PipelineValue(node.Type, "value"))))));
+                            Execute(null, new[] { Parameter(Identifier("value")).WithType(node.Type) }, baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                                prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, setter.Modifiers), targetName,
+                                type => ForwardingEmitter.SynthesizeProperty(prop, type, targetName, ForwardingEmitter.PipelineValue(node.Type, "value", invocationName))))));
                     }
                 }
 
@@ -486,9 +440,9 @@ namespace Stunts.Processors
                     return node.WithExpressionBody(
                         ArrowExpressionClause(
                             Executed(
-                                node.Type, node.ParameterList.Parameters, baseCall, forwarded: ForwardedCall(
-                                    prop, baseCall, EffectiveModifiers(prop.Modifiers, getter?.Modifiers ?? default),
-                                    type => SynthesizeIndexer(prop, type, null)))))
+                                node.Type, node.ParameterList.Parameters, baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                                    prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, getter?.Modifiers ?? default), targetName,
+                                    type => ForwardingEmitter.SynthesizeIndexer(prop, type, targetName, invocationName, null)))))
                         .WithSemicolon();
                 }
                 else
@@ -497,9 +451,9 @@ namespace Stunts.Processors
                     {
                         var baseCall = FixBaseCall(prop, (ElementAccessExpressionSyntax?)GetBaseCall(prop, SyntaxKind.GetAccessorDeclaration));
                         node = node.AddAccessorListAccessors(WithBody(getter, Executed(
-                            node.Type, node.ParameterList.Parameters, baseCall, forwarded: ForwardedCall(
-                                prop, baseCall, EffectiveModifiers(prop.Modifiers, getter.Modifiers),
-                                type => SynthesizeIndexer(prop, type, null)))));
+                            node.Type, node.ParameterList.Parameters, baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                                prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, getter.Modifiers), targetName,
+                                type => ForwardingEmitter.SynthesizeIndexer(prop, type, targetName, invocationName, null)))));
                     }
 
                     if (setter != null)
@@ -509,13 +463,13 @@ namespace Stunts.Processors
                         if (baseCall != null)
                             baseCall = baseCall
                                 .WithLeft(FixBaseCall(prop, (ElementAccessExpressionSyntax)baseCall.Left)!)
-                                .WithRight(PipelineValue(node.Type, "value"));
+                                .WithRight(ForwardingEmitter.PipelineValue(node.Type, "value", invocationName));
 
                         node = node.AddAccessorListAccessors(WithBody(setter,
                             Execute(null, node.ParameterList.Parameters.Concat(new[] { Parameter(Identifier("value")).WithType(node.Type) }),
-                            baseCall, forwarded: ForwardedCall(
-                                prop, baseCall, EffectiveModifiers(prop.Modifiers, setter.Modifiers),
-                                type => SynthesizeIndexer(prop, type, PipelineValue(node.Type, "value"))))));
+                            baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                                prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, setter.Modifiers), targetName,
+                                type => ForwardingEmitter.SynthesizeIndexer(prop, type, targetName, invocationName, ForwardingEmitter.PipelineValue(node.Type, "value", invocationName))))));
                     }
                 }
 
@@ -538,9 +492,9 @@ namespace Stunts.Processors
                     node = node.WithAccessorList(AccessorList(List(new AccessorDeclarationSyntax[]
                     {
                         EventAccessor(node.AccessorList, SyntaxKind.AddAccessorDeclaration, ArrowExpressionClause(
-                            Execute(null, parameters, defaultAdd, forwarded: ForwardedCall(node, defaultAdd, node.Modifiers, null)))),
+                            Execute(null, parameters, defaultAdd, forwarded: ForwardingEmitter.ForwardedCall(node, defaultAdd, node.Modifiers, targetName, null)))),
                         EventAccessor(node.AccessorList, SyntaxKind.RemoveAccessorDeclaration, ArrowExpressionClause(
-                            Execute(null, parameters, defaultRemove, forwarded: ForwardedCall(node, defaultRemove, node.Modifiers, null)))),
+                            Execute(null, parameters, defaultRemove, forwarded: ForwardingEmitter.ForwardedCall(node, defaultRemove, node.Modifiers, targetName, null)))),
                     })));
                 }
                 else if (virtualEvents.Contains(node.Identifier.ValueText))
@@ -555,7 +509,7 @@ namespace Stunts.Processors
                                 IdentifierName(node.Identifier)),
                             IdentifierName("value"));
                         return ArrowExpressionClause(Execute(null, parameters!, assignment,
-                            forwarded: ForwardedCall(node, assignment, node.Modifiers, null)));
+                            forwarded: ForwardingEmitter.ForwardedCall(node, assignment, node.Modifiers, targetName, null)));
                     }
 
                     var add = body(SyntaxKind.AddAssignmentExpression);
@@ -571,7 +525,8 @@ namespace Stunts.Processors
                 {
                     ExpressionSyntax AccessorBody(SyntaxKind kind)
                     {
-                        var forwarded = ForwardedCall(node, null, node.Modifiers, type => SynthesizeEvent(node, type, kind));
+                        var forwarded = ForwardingEmitter.ForwardedCall(node, null, node.Modifiers, targetName,
+                            type => ForwardingEmitter.SynthesizeEvent(node, type, targetName, kind));
                         return forwarded == null
                             ? CreatePipelineInvocation(null, parameters)
                             : Execute(null, parameters, forwarded: forwarded);
@@ -586,6 +541,22 @@ namespace Stunts.Processors
 
                 return base.VisitEventDeclaration(node);
             }
+
+            MethodDeclarationSyntax Hold(MethodDeclarationSyntax method, ExpressionSyntax? baseCall, string prefix,
+                LambdaExpressionSyntax? target = null, bool initializeOutputs = true, TypeSyntax? forwardType = null, bool inaccessible = false)
+                => HolderEmitter.Hold(
+                    method,
+                    baseCall,
+                    prefix,
+                    targetName,
+                    invocationName,
+                    Pipeline,
+                    (parameters, values, targetLambda, typeParameters) => CreateInvocation(parameters, values, targetLambda, typeParameters),
+                    ArgumentValues,
+                    target,
+                    initializeOutputs,
+                    forwardType,
+                    inaccessible);
 
             static AccessorDeclarationSyntax? Accessor(BasePropertyDeclarationSyntax node, params SyntaxKind[] kinds)
                 => node.AccessorList?.Accessors.FirstOrDefault(accessor => kinds.Contains(accessor.Kind()));
@@ -699,7 +670,7 @@ namespace Stunts.Processors
                 }
 
                 return CreatePipelineInvocation(returnType.IsVoid() ? null : returnType, parameters,
-                    Branch(returnType, baseCall, forwarded), typeParameters);
+                    ForwardingEmitter.Branch(returnType, baseCall, forwarded, targetName, invocationName), typeParameters);
             }
 
             InvocationExpressionSyntax CreatePipelineInvocation(TypeSyntax? returnType, IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null)
@@ -755,7 +726,7 @@ namespace Stunts.Processors
             ExpressionSyntax CreateMethodInvocation(IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null, ExpressionSyntax? method = null)
                 => CreateInvocation(parameters.ToArray(), parameters.Select(parameter =>
                     parameter.HasAnnotation(Annotations.PointerRef) || parameter.HasAnnotation(Annotations.StructRef)
-                        ? CreateHolder(parameter) : (ExpressionSyntax)IdentifierName(parameter.Identifier)).ToArray(), target, typeParameters, method);
+                        ? HolderEmitter.CreateHolder(parameter) : (ExpressionSyntax)IdentifierName(parameter.Identifier)).ToArray(), target, typeParameters, method);
 
             ExpressionSyntax CreateInvocation(IReadOnlyList<ParameterSyntax> parameters, IReadOnlyList<ExpressionSyntax> values, LambdaExpressionSyntax? target, TypeParameterListSyntax? typeParameters, ExpressionSyntax? method = null)
             {
@@ -780,7 +751,7 @@ namespace Stunts.Processors
                 SimpleNameSyntax factory = parameters.Count == 0 ? IdentifierName(nameof(MethodInvocation.Create)) :
                     GenericName(nameof(MethodInvocation.Create), parameters.Select(parameter =>
                         parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef)
-                            ? HolderType(parameter.Type!) : parameter.Type!));
+                            ? HolderEmitter.HolderType(parameter.Type!) : parameter.Type!));
                 return InvocationExpression(IdentifierName(nameof(MethodInvocation)), factory, arguments.ToArray());
             }
 
@@ -796,285 +767,6 @@ namespace Stunts.Processors
                 return type is RefTypeSyntax ? RefExpression(MemberAccessExpression(body, "Value")) : body;
             }
 
-            static bool NeedsHold(MethodDeclarationSyntax method)
-                => method.HasAnnotation(Annotations.StructRef) || method.HasAnnotation(Annotations.PointerRef)
-                    || method.ParameterList.Parameters.Any(parameter =>
-                        parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef) ||
-                        parameter.Modifiers.Any(SyntaxKind.InKeyword));
-
-            MethodDeclarationSyntax Hold(MethodDeclarationSyntax method, ExpressionSyntax? baseCall, string prefix,
-                LambdaExpressionSyntax? target = null, bool initializeOutputs = true, TypeSyntax? forwardType = null, bool inaccessible = false)
-            {
-                var parameters = method.ParameterList.Parameters;
-                var statements = new List<StatementSyntax>();
-                var finallyStatements = new List<StatementSyntax>();
-                if (initializeOutputs)
-                    statements.AddRange(parameters.Where(parameter => parameter.IsOut()).Select(parameter =>
-                        ExpressionStatement(AssignmentExpression(IdentifierName(parameter.Identifier), DefaultLiteralExpression))));
-                var hasOutputs = parameters.Any(parameter => parameter.IsRefOut() && !parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword));
-                foreach (var parameter in parameters)
-                {
-                    if (!parameter.HasAnnotation(Annotations.StructRef) && !parameter.HasAnnotation(Annotations.PointerRef))
-                        continue;
-
-                    var name = HolderName(parameter.Identifier.ValueText, prefix);
-                    statements.Add(LocalDeclarationStatement(VariableDeclaration(name, CreateHolder(parameter))));
-                    if (parameter.HasAnnotation(Annotations.StructRef))
-                    {
-                        finallyStatements.Add(ExpressionStatement(InvocationExpression(
-                            IdentifierName(name),
-                            IdentifierName("Invalidate"),
-                            RefSlot(parameter))));
-                    }
-                }
-
-                var returnType = method.ReturnType;
-                var innerReturn = returnType is RefTypeSyntax refType ? refType.Type : returnType;
-                var returnIsStruct = method.HasAnnotation(Annotations.StructRef);
-                var returnIsPointer = method.HasAnnotation(Annotations.PointerRef);
-                var returned = prefix + prefix + "returned";
-                var returnedRef = prefix + prefix + "returnedRef";
-                if (returnIsStruct)
-                {
-                    statements.Add(LocalDeclarationStatement(VariableDeclaration(returned, innerReturn, DefaultLiteralExpression)));
-                    statements.Add(LocalDeclarationStatement(VariableDeclaration(
-                        returnedRef,
-                        ObjectCreationExpression(
-                            HolderType(innerReturn),
-                            Argument(IdentifierName(returned)).WithRefKindKeyword(Token(SyntaxKind.RefKeyword))))));
-                    finallyStatements.Add(ExpressionStatement(InvocationExpression(
-                        IdentifierName(returnedRef),
-                        IdentifierName("Invalidate"),
-                        Argument(IdentifierName(returned)).WithRefKindKeyword(Token(SyntaxKind.RefKeyword)))));
-                }
-
-                if (baseCall is InvocationExpressionSyntax invocation)
-                    baseCall = RewriteCall(invocation, parameters, prefix);
-
-                ExpressionSyntax? forwarded = null;
-                if (forwardType != null && baseCall != null)
-                    forwarded = inaccessible ? UnsupportedForward() : Retarget(baseCall, CastTarget(forwardType));
-
-                var create = CreateInvocation(
-                    parameters.ToArray(),
-                    parameters.Select(parameter => (ExpressionSyntax)IdentifierName(
-                        parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef)
-                            ? HolderName(parameter.Identifier.ValueText, prefix)
-                            : parameter.Identifier.Text)).ToArray(),
-                    target ?? Target(baseCall, returnType, returnIsStruct, returnIsPointer, returnedRef, parameters.ToArray(), prefix, forwarded),
-                    method.TypeParameterList);
-
-                ExpressionSyntax pipeline = returnIsStruct || returnIsPointer || returnType.IsVoid()
-                    ? InvocationExpression(Pipeline, IdentifierName("Execute"), Argument(create))
-                    : returnType is RefTypeSyntax refReturn
-                        ? InvocationExpression(Pipeline, GenericName("ExecuteRef", refReturn.Type), Argument(create))
-                        : InvocationExpression(Pipeline, GenericName("Execute", returnType), Argument(create));
-
-                var attempt = new List<StatementSyntax>();
-                if (hasOutputs)
-                {
-                    attempt.Add(LocalDeclarationStatement(VariableDeclaration(prefix + prefix + "outputs",
-                        InvocationExpression(Pipeline, "Invoke", Argument(create), Argument(TrueLiteralExpression)))));
-                    foreach (var parameter in parameters.Where(parameter => parameter.IsRefOut() &&
-                        !parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && !parameter.HasAnnotation(Annotations.StructRef)))
-                    {
-                        ExpressionSyntax output = parameter.HasAnnotation(Annotations.PointerRef)
-                            ? CastExpression(parameter.Type!, MemberAccessExpression(
-                                InvocationExpression(MemberAccessExpression(prefix + prefix + "outputs", nameof(IMethodReturn.Outputs)),
-                                    GenericName(nameof(ArgumentCollectionExtensions.Get), IdentifierName("PointerRef")),
-                                    Argument(LiteralExpression(parameter.Identifier.ValueText))), "Value"))
-                            : InvocationExpression(MemberAccessExpression(prefix + prefix + "outputs", nameof(IMethodReturn.Outputs)),
-                                GenericName(parameter.Type!.Kind() == SyntaxKind.NullableType
-                                    ? nameof(ArgumentCollectionExtensions.GetNullable) : nameof(ArgumentCollectionExtensions.Get), parameter.Type!),
-                                Argument(LiteralExpression(parameter.Identifier.ValueText)));
-                        attempt.Add(ExpressionStatement(AssignmentExpression(IdentifierName(parameter.Identifier), output)));
-                    }
-                    pipeline = IdentifierName(prefix + prefix + "outputs");
-                }
-                if (returnType.IsVoid())
-                {
-                    if (!hasOutputs)
-                        attempt.Add(ExpressionStatement(pipeline));
-                }
-                else if (returnIsStruct)
-                {
-                    attempt.Add(LocalDeclarationStatement(VariableDeclaration(prefix + prefix + "result", pipeline)));
-                    attempt.Add(ExpressionStatement(AssignmentExpression(
-                        IdentifierName(returned),
-                        MemberAccessExpression(
-                            ParenthesizedExpression(CastExpression(
-                                HolderType(innerReturn),
-                                PostfixUnaryExpression(
-                                    SyntaxKind.SuppressNullableWarningExpression,
-                                    InvocationExpression(
-                                        prefix + prefix + "result",
-                                        nameof(MethodReturnExtensions.GetReturnValue),
-                                        Argument(TypeOfExpression(innerReturn)))))),
-                            "Value"))));
-                    attempt.Add(ReturnStatement(IdentifierName(returned)));
-                }
-                else if (returnIsPointer)
-                {
-                    attempt.Add(LocalDeclarationStatement(VariableDeclaration(prefix + prefix + "result", pipeline)));
-                    attempt.Add(ReturnStatement(CastExpression(
-                        innerReturn,
-                        MemberAccessExpression(
-                            ParenthesizedExpression(CastExpression(
-                                IdentifierName("PointerRef"),
-                                PostfixUnaryExpression(
-                                    SyntaxKind.SuppressNullableWarningExpression,
-                                    InvocationExpression(
-                                        prefix + prefix + "result",
-                                        nameof(MethodReturnExtensions.GetReturnValue),
-                                        Argument(TypeOfExpression(innerReturn)))))),
-                            "Value"))));
-                }
-                else if (returnType is RefTypeSyntax refReturnType)
-                    attempt.Add(ReturnStatement(RefExpression(MemberAccessExpression(hasOutputs
-                        ? InvocationExpression(pipeline, GenericName("AsRef", refReturnType.Type))
-                        : pipeline, "Value"))));
-                else
-                    attempt.Add(ReturnStatement(hasOutputs
-                        ? CastExpression(returnType, InvocationExpression(pipeline, nameof(MethodReturnExtensions.GetReturnValue),
-                            Argument(TypeOfExpression(returnType)))) : pipeline));
-
-                if (finallyStatements.Count == 0)
-                    statements.AddRange(attempt);
-                else
-                    statements.Add(TryStatement(Block(attempt), default, FinallyClause(Block(finallyStatements))));
-
-                if (returnIsPointer || parameters.Any(parameter => parameter.HasAnnotation(Annotations.PointerRef)))
-                    method = method.AddModifiers(Token(SyntaxKind.UnsafeKeyword));
-
-                return method
-                    .WithExpressionBody(null)
-                    .WithSemicolonToken(default)
-                    .WithBody(Block(statements));
-            }
-
-            LambdaExpressionSyntax? Target(ExpressionSyntax? baseCall, TypeSyntax returnType, bool returnIsStruct, bool returnIsPointer, string returnedRef,
-                IReadOnlyList<ParameterSyntax> signature, string prefix, ExpressionSyntax? forwarded = null)
-            {
-                if (baseCall == null)
-                    return null;
-
-                var body = new List<StatementSyntax>();
-                foreach (var parameter in signature.Where(parameter => CapturedByRef(parameter) && !parameter.HasAnnotation(Annotations.StructRef)))
-                {
-                    ExpressionSyntax initial = parameter.HasAnnotation(Annotations.PointerRef)
-                        ? CastExpression(parameter.Type!, MemberAccessExpression(IdentifierName(HolderName(parameter.Identifier.ValueText, prefix)), "Value"))
-                        : InvocationExpression(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                            GenericName(parameter.Type!.Kind() == SyntaxKind.NullableType
-                                ? nameof(ArgumentCollectionExtensions.GetNullable) : nameof(ArgumentCollectionExtensions.Get), parameter.Type!),
-                            Argument(LiteralExpression(parameter.Identifier.ValueText)));
-                    body.Add(LocalDeclarationStatement(VariableDeclaration(prefix + parameter.Identifier.ValueText, initial)));
-                }
-
-                ExpressionSyntax value = NullLiteralExpression;
-                if (forwarded == null)
-                {
-                    if (returnIsStruct)
-                    {
-                        body.Add(ExpressionStatement(AssignmentExpression(MemberAccessExpression(IdentifierName(returnedRef), "Value"), baseCall)));
-                        value = IdentifierName(returnedRef);
-                    }
-                    else if (returnType.IsVoid())
-                        body.Add(ExpressionStatement(baseCall));
-                    else
-                    {
-                        value = returnIsPointer
-                            ? ObjectCreationExpression(IdentifierName("PointerRef"), Argument(CastExpression(
-                                PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))), baseCall)))
-                            : baseCall;
-                        body.Add(LocalDeclarationStatement(VariableDeclaration(prefix + prefix + "value", value)));
-                        value = IdentifierName(prefix + prefix + "value");
-                    }
-                }
-                else
-                {
-                    StatementSyntax InvokeOn(ExpressionSyntax call)
-                    {
-                        if (IsUnsupported(call))
-                            return ThrowUnsupported();
-                        if (returnIsStruct)
-                            return ExpressionStatement(AssignmentExpression(MemberAccessExpression(IdentifierName(returnedRef), "Value"), call));
-                        if (returnType.IsVoid())
-                            return ExpressionStatement(call);
-
-                        ExpressionSyntax stored = returnIsPointer
-                            ? ObjectCreationExpression(IdentifierName("PointerRef"), Argument(CastExpression(
-                                PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))), call)))
-                            : call;
-                        return ExpressionStatement(AssignmentExpression(IdentifierName(prefix + prefix + "value"), stored));
-                    }
-
-                    if (returnIsStruct)
-                        value = IdentifierName(returnedRef);
-                    else if (!returnType.IsVoid())
-                    {
-                        TypeSyntax valueType = returnIsPointer ? IdentifierName("PointerRef") :
-                            returnType is RefTypeSyntax refType ? refType.Type : returnType;
-                        body.Add(LocalDeclarationStatement(VariableDeclaration(prefix + prefix + "value", valueType, null)));
-                        value = IdentifierName(prefix + prefix + "value");
-                    }
-
-                    body.Add(IfStatement(IsStuntTarget(), InvokeOn(baseCall), ElseClause(InvokeOn(forwarded))));
-                }
-
-                foreach (var parameter in signature.Where(parameter => CapturedByRef(parameter) && parameter.HasAnnotation(Annotations.PointerRef)))
-                    body.Add(ExpressionStatement(AssignmentExpression(
-                        MemberAccessExpression(IdentifierName(HolderName(parameter.Identifier.ValueText, prefix)), "Value"),
-                        CastExpression(PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))), IdentifierName(prefix + parameter.Identifier.ValueText)))));
-
-                var outputs = ArgumentValues(signature, signature.Select(parameter =>
-                    parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef)
-                        ? (ExpressionSyntax)IdentifierName(HolderName(parameter.Identifier.ValueText, prefix))
-                        : IdentifierName(CapturedByRef(parameter) ? prefix + parameter.Identifier.ValueText : parameter.Identifier.Text)).ToArray(),
-                    MemberAccessExpression(invocationName, nameof(IMethodInvocation.MethodBase)));
-                body.Add(ReturnStatement(InvocationExpression(invocationName, "CreateValueReturn", Argument(value), Argument(outputs))));
-                return LambdaExpression(new[] { Parameter(targetName), Parameter(invocationName) }, body);
-            }
-
-            static bool CapturedByRef(ParameterSyntax parameter)
-                => parameter.IsRefOut() || parameter.Modifiers.Any(SyntaxKind.InKeyword);
-
-            static string HolderName(string parameter, string prefix)
-                => prefix + prefix + "argument_" + parameter;
-
-            static InvocationExpressionSyntax RewriteCall(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string prefix)
-            {
-                var args = call.ArgumentList.Arguments;
-                var rewritten = new List<ArgumentSyntax>(args.Count);
-                for (var i = 0; i < args.Count; i++)
-                {
-                    var arg = args[i];
-                    if (i >= parameters.Count)
-                    {
-                        rewritten.Add(arg);
-                        continue;
-                    }
-
-                    var parameter = parameters[i];
-                    var holder = IdentifierName(HolderName(parameter.Identifier.ValueText, prefix));
-                    if (parameter.HasAnnotation(Annotations.PointerRef) && !arg.IsRefOut())
-                    {
-                        rewritten.Add(arg.WithExpression(CastExpression(
-                            parameter.Type!,
-                            MemberAccessExpression(holder, "Value"))));
-                    }
-                    else if (parameter.HasAnnotation(Annotations.StructRef))
-                        rewritten.Add(arg.WithExpression(MemberAccessExpression(holder, "Value")));
-                    else if (CapturedByRef(parameter))
-                        rewritten.Add(arg.WithExpression(IdentifierName(prefix + parameter.Identifier.ValueText)));
-                    else
-                        rewritten.Add(arg);
-                }
-
-                return call.WithArgumentList(ArgumentList(SeparatedList(rewritten)));
-            }
-
-            const string UnsupportedForwardKind = "Stunts.UnsupportedForward";
-
             // The stunt target keeps the base body (or throws when there is none). Any other instance runs the same member.
             ArgumentSyntax[] RefOutArguments(MethodDeclarationSyntax method, InvocationExpressionSyntax? baseCall, string prefix)
             {
@@ -1087,7 +779,8 @@ namespace Stunts.Processors
                             : arg));
                 }
 
-                var forwarded = ForwardedCall(method, baseCall, method.Modifiers, type => SynthesizeMethod(method, type, prefix));
+                var forwarded = ForwardingEmitter.ForwardedCall(method, baseCall, method.Modifiers, targetName,
+                    type => ForwardingEmitter.SynthesizeMethod(method, type, targetName, prefix));
                 if (baseCall == null && forwarded == null)
                 {
                     return new[]
@@ -1131,9 +824,9 @@ namespace Stunts.Processors
                     StatementSyntax Call(ExpressionSyntax? call)
                     {
                         if (call == null)
-                            return ThrowNotImplemented();
-                        if (IsUnsupported(call))
-                            return ThrowUnsupported();
+                            return ForwardingEmitter.ThrowNotImplemented();
+                        if (ForwardingEmitter.IsUnsupported(call))
+                            return ForwardingEmitter.ThrowUnsupported();
 
                         var result = method.ReturnType.IsVoid() ? (ExpressionSyntax)NullLiteralExpression : call;
                         var returning = ReturnStatement(InvocationExpression(
@@ -1146,7 +839,7 @@ namespace Stunts.Processors
 
                     lambda = LambdaExpression(
                         new[] { Parameter(Identifier(targetName)), Parameter(Identifier(invocationName)) },
-                        initials.Append(IfStatement(IsStuntTarget(), Call(baseCall), ElseClause(Call(forwarded)))));
+                        initials.Append(IfStatement(ForwardingEmitter.IsStuntTarget(targetName), Call(baseCall), ElseClause(Call(forwarded)))));
                 }
 
                 return new[]
@@ -1177,197 +870,6 @@ namespace Stunts.Processors
                                 locals && parameter.IsRefOut()
                                     ? IdentifierName(prefix + parameter.Identifier.ValueText)
                                     : IdentifierName(parameter.Identifier)))));
-
-            LambdaExpressionSyntax Branch(TypeSyntax? returnType, ExpressionSyntax? stuntCall, ExpressionSyntax targetCall)
-            {
-                StatementSyntax Stunt()
-                {
-                    if (stuntCall == null)
-                        return ThrowNotImplemented();
-                    if (returnType.IsVoid())
-                        return Block(
-                            ExpressionStatement(stuntCall),
-                            ReturnStatement(InvocationExpression(invocationName, "CreateReturn")));
-
-                    return ReturnStatement(InvocationExpression(invocationName, "CreateValueReturn", Argument(Returned(stuntCall))));
-                }
-
-                StatementSyntax Target()
-                {
-                    if (IsUnsupported(targetCall))
-                        return ThrowUnsupported();
-                    if (returnType.IsVoid())
-                        return Block(
-                            ExpressionStatement(targetCall),
-                            ReturnStatement(InvocationExpression(invocationName, "CreateReturn")));
-
-                    return ReturnStatement(InvocationExpression(invocationName, "CreateValueReturn", Argument(Returned(targetCall))));
-                }
-
-                // CreateValueReturn is an extension. A dynamic result cannot select it.
-                ExpressionSyntax Returned(ExpressionSyntax call)
-                    => IsDynamic(returnType)
-                        ? CastExpression(PredefinedType(Token(SyntaxKind.ObjectKeyword)), call)
-                        : call;
-
-                return LambdaExpression(
-                    new[] { Parameter(targetName), Parameter(invocationName) },
-                    IfStatement(IsStuntTarget(), Stunt(), ElseClause(Target())));
-            }
-
-            ExpressionSyntax? ForwardedCall(SyntaxNode member, ExpressionSyntax? baseCall, SyntaxTokenList modifiers, Func<TypeSyntax, ExpressionSyntax>? synthesize)
-            {
-                var type = ForwardType(member);
-                if (type == null)
-                    return null;
-                if (Inaccessible(modifiers))
-                    return UnsupportedForward();
-                if (baseCall != null)
-                    return Retarget(baseCall, CastTarget(type));
-                // Indexers read arguments back with Arguments.Get<T>. A ref struct cannot be that
-                // type argument, and the invoker delegate cannot capture it. Leave the throwing invoker.
-                if (synthesize == null || !CanBoxArguments(member))
-                    return null;
-
-                return synthesize.Invoke(type);
-            }
-
-            static bool IsDynamic(TypeSyntax? type)
-            {
-                // Roslyn 5 represents dynamic as an identifier, not SyntaxKind.DynamicKeyword.
-                if (type is IdentifierNameSyntax name)
-                    return name.Identifier.ValueText == "dynamic";
-                return type is PredefinedTypeSyntax predefined && predefined.Keyword.ValueText == "dynamic";
-            }
-
-            static bool CanBoxArguments(SyntaxNode member)
-            {
-                if (member is not IndexerDeclarationSyntax indexer)
-                    return true;
-                if (indexer.HasAnnotation(Annotations.StructRef) || indexer.HasAnnotation(Annotations.PointerRef))
-                    return false;
-
-                return !indexer.ParameterList.Parameters.Any(parameter =>
-                    parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef));
-            }
-
-            static TypeSyntax? ForwardType(SyntaxNode node)
-            {
-                var data = node.GetAnnotations(Annotations.ForwardKind).FirstOrDefault()?.Data;
-                if (data == null || data.Length == 0)
-                    return null;
-
-                return ParseTypeName(data);
-            }
-
-            static bool Inaccessible(SyntaxTokenList modifiers)
-                => modifiers.Any(SyntaxKind.ProtectedKeyword) || modifiers.Any(SyntaxKind.PrivateKeyword);
-
-            // A public property can narrow one accessor. An accessor with no modifier keeps the member's.
-            static SyntaxTokenList EffectiveModifiers(SyntaxTokenList member, SyntaxTokenList accessor)
-                => accessor.Count == 0 ? member : accessor;
-
-            ExpressionSyntax CastTarget(TypeSyntax type)
-                => ParenthesizedExpression(CastExpression(type, IdentifierName(targetName)));
-
-            ExpressionSyntax IsStuntTarget()
-                => InvocationExpression(
-                    MemberAccessExpression(
-                        SyntaxKind.SimpleMemberAccessExpression,
-                        PredefinedType(Token(SyntaxKind.ObjectKeyword)),
-                        IdentifierName(nameof(ReferenceEquals))),
-                    Argument(IdentifierName(targetName)),
-                    Argument(ThisExpression()));
-
-            static ExpressionSyntax UnsupportedForward()
-                => ObjectCreationExpression(
-                    ParseTypeName("global::System.NotSupportedException"),
-                    Argument(LiteralExpression("Cannot forward a protected member.")))
-                    .WithAdditionalAnnotations(new SyntaxAnnotation(UnsupportedForwardKind));
-
-            static bool IsUnsupported(ExpressionSyntax call)
-                => call.GetAnnotations(UnsupportedForwardKind).Any();
-
-            static ThrowStatementSyntax ThrowNotImplemented()
-                => ThrowStatement(ObjectCreationExpression(ParseTypeName("global::System.NotImplementedException")).WithArgumentList(ArgumentList()));
-
-            static ThrowStatementSyntax ThrowUnsupported()
-                => ThrowStatement(ObjectCreationExpression(
-                    ParseTypeName("global::System.NotSupportedException"),
-                    Argument(LiteralExpression("Cannot forward a protected member."))));
-
-            static ExpressionSyntax Retarget(ExpressionSyntax call, ExpressionSyntax receiver)
-                => ReplaceReceiver(call, receiver);
-
-            static ExpressionSyntax ReplaceReceiver(ExpressionSyntax expression, ExpressionSyntax receiver)
-            {
-                switch (expression)
-                {
-                    case InvocationExpressionSyntax invocation when invocation.Expression is MemberAccessExpressionSyntax access:
-                        return invocation.WithExpression(access.WithExpression(receiver));
-                    case MemberAccessExpressionSyntax access:
-                        return access.WithExpression(receiver);
-                    case ElementAccessExpressionSyntax element:
-                        return element.WithExpression(receiver);
-                    case AssignmentExpressionSyntax assignment:
-                        return assignment.WithLeft(ReplaceReceiver(assignment.Left, receiver));
-                    case RefExpressionSyntax reference:
-                        return reference.WithExpression(ReplaceReceiver(reference.Expression, receiver));
-                    default:
-                        return expression;
-                }
-            }
-
-            ExpressionSyntax SynthesizeMethod(MethodDeclarationSyntax method, TypeSyntax type, string? localPrefix)
-            {
-                SimpleNameSyntax name = method.TypeParameterList == null || method.TypeParameterList.Parameters.Count == 0
-                    ? IdentifierName(method.Identifier)
-                    : SyntaxFactory.GenericName(method.Identifier).WithTypeArgumentList(TypeArgumentList(SeparatedList<TypeSyntax>(
-                        method.TypeParameterList.Parameters.Select(parameter => IdentifierName(parameter.Identifier)))));
-
-                var arguments = method.ParameterList.Parameters.Select(parameter =>
-                {
-                    var useLocal = localPrefix != null && (parameter.IsRefOut() || parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword));
-                    var argument = Argument(useLocal
-                        ? IdentifierName(localPrefix + parameter.Identifier.ValueText)
-                        : IdentifierName(parameter.Identifier));
-                    var kind = parameter.Modifiers.FirstOrDefault(token =>
-                        token.IsKind(SyntaxKind.RefKeyword) || token.IsKind(SyntaxKind.OutKeyword) || token.IsKind(SyntaxKind.InKeyword));
-                    return kind.RawKind == 0 ? argument : argument.WithRefKindKeyword(Token(kind.Kind()));
-                });
-
-                return InvocationExpression(MemberAccessExpression(CastTarget(type), name), arguments);
-            }
-
-            ExpressionSyntax SynthesizeProperty(PropertyDeclarationSyntax property, TypeSyntax type, ExpressionSyntax? value)
-            {
-                ExpressionSyntax access = MemberAccessExpression(CastTarget(type), IdentifierName(property.Identifier));
-                return value == null ? access : AssignmentExpression(access, value);
-            }
-
-            ExpressionSyntax SynthesizeIndexer(IndexerDeclarationSyntax indexer, TypeSyntax type, ExpressionSyntax? value)
-            {
-                ExpressionSyntax access = ElementAccessExpression(
-                    CastTarget(type),
-                    BracketedArgumentList(SeparatedList(indexer.ParameterList.Parameters.Select(parameter =>
-                        Argument(PipelineValue(parameter.Type!, parameter.Identifier.ValueText))))));
-                return value == null ? access : AssignmentExpression(access, value);
-            }
-
-            ExpressionSyntax SynthesizeEvent(EventDeclarationSyntax declaration, TypeSyntax type, SyntaxKind kind)
-                => AssignmentExpression(
-                    kind,
-                    MemberAccessExpression(CastTarget(type), IdentifierName(declaration.Identifier)),
-                    IdentifierName("value"));
-
-            ExpressionSyntax PipelineValue(TypeSyntax type, string name)
-                => InvocationExpression(
-                    MemberAccessExpression(
-                        MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                        type.Kind() == SyntaxKind.NullableType
-                            ? GenericName(nameof(ArgumentCollectionExtensions.GetNullable), type)
-                            : GenericName(nameof(ArgumentCollectionExtensions.Get), type)),
-                    Argument(LiteralExpression(name)));
         }
     }
 }

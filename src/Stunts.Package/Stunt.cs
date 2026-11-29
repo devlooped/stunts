@@ -103,6 +103,31 @@ namespace Stunts
         }
 
         /// <summary>
+        /// Adds a behavior of the given type to this stunt reference, creating a new instance
+        /// per pipeline seeding, and returns this reference for chaining.
+        /// </summary>
+        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        public StuntReference<T> AddBehavior<TBehavior>()
+            where TBehavior : IStuntBehavior, new()
+        {
+            StuntExtensions.AddBehavior<TBehavior>(this);
+            return this;
+        }
+
+        /// <summary>
+        /// Inserts a behavior of the given type at the specified index, creating a new instance
+        /// per pipeline seeding, and returns this reference for chaining.
+        /// </summary>
+        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        /// <param name="index">The index to insert the behavior at.</param>
+        public StuntReference<T> InsertBehavior<TBehavior>(int index)
+            where TBehavior : IStuntBehavior, new()
+        {
+            StuntExtensions.InsertBehavior<TBehavior>(this, index);
+            return this;
+        }
+
+        /// <summary>
         /// Allows implicit conversion from <see cref="StuntReference{T}"/> to <typeparamref name="T"/>
         /// whenever <typeparamref name="T"/> is not an interface.
         /// </summary>
@@ -162,6 +187,31 @@ namespace Stunts
         readonly List<ForwardRegistration> forwards = new List<ForwardRegistration>();
 
         /// <summary>
+        /// Adds a behavior of the given type to this builder, creating a new instance
+        /// per built stunt, and returns this builder for chaining.
+        /// </summary>
+        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        public StuntBuilder AddBehavior<TBehavior>()
+            where TBehavior : IStuntBehavior, new()
+        {
+            StuntExtensions.AddBehavior<TBehavior>(this);
+            return this;
+        }
+
+        /// <summary>
+        /// Inserts a behavior of the given type at the specified index, creating a new instance
+        /// per built stunt, and returns this builder for chaining.
+        /// </summary>
+        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        /// <param name="index">The index to insert the behavior at.</param>
+        public StuntBuilder InsertBehavior<TBehavior>(int index)
+            where TBehavior : IStuntBehavior, new()
+        {
+            StuntExtensions.InsertBehavior<TBehavior>(this, index);
+            return this;
+        }
+
+        /// <summary>
         /// Forwards calls on each built stunt to <paramref name="instance"/> when its runtime
         /// type is assignable to every type that build requests.
         /// </summary>
@@ -219,7 +269,7 @@ namespace Stunts
                 behaviors.Add(match.CreateBehavior());
 
             using (BehaviorPipelineFactory.UseAmbient(new BuilderPipelineFactory(behaviors)))
-                return (T)StuntFactory.Default.CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
+                return (T)StuntFactory.GetFactory(typeof(Stunt).Assembly).CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
         }
 
         ForwardRegistration? Match(Type primary, Type[] interfaces)
@@ -381,7 +431,7 @@ namespace Stunts
     partial class Stunt
     {
         static T Create<T>(object[] constructorArgs, params Type[] interfaces) =>
-            (T)StuntFactory.Default.CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
+            (T)StuntFactory.GetFactory(typeof(Stunt).Assembly).CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
 
 #if NET5_0_OR_GREATER
         [UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "Lazy<TResult> always receives a factory and never activates TResult through its default constructor.")]

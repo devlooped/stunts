@@ -82,8 +82,8 @@ namespace Stunts.Processors
                                     IdentifierName("pipeline"),
                                     IdentifierName("Behaviors"))))
                                 .WithSemicolonToken(Token(SyntaxKind.SemicolonToken))
-                        .WithLeadingTrivia(CarriageReturnLineFeed, Whitespace("        "))
-                        .WithTrailingTrivia(CarriageReturnLineFeed);
+                        .WithLeadingTrivia(LineFeed, Whitespace("        "))
+                        .WithTrailingTrivia(LineFeed);
 
                     if (node.Members.Count > 0)
                         node = (TDeclaration)node.InsertNodesAfter(node.Members.First(), new[] { behaviors });
@@ -109,8 +109,8 @@ namespace Stunts.Processors
                                             nameof(IBehaviorPipelineFactory.CreatePipeline),
                                             self)))))
                         .WithModifiers(TokenList(Token(SyntaxKind.ReadOnlyKeyword)))
-                        .WithLeadingTrivia(CarriageReturnLineFeed, Whitespace("        "))
-                        .WithTrailingTrivia(CarriageReturnLineFeed)
+                        .WithLeadingTrivia(LineFeed, Whitespace("        "))
+                        .WithTrailingTrivia(LineFeed)
                     });
                 }
 

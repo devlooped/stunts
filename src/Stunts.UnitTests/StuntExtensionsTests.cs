@@ -154,6 +154,68 @@ namespace Stunts.UnitTests
             Assert.Throws<ArgumentNullException>(() => stunt.InsertBehavior(0, (IStuntBehavior)null!));
         }
 
+        [Fact]
+        public void GenericAddAndInsertBehaviorPreserveStuntReferenceType()
+        {
+            var stunt = new StuntReference<ITestStunt>(new TestStunt());
+
+            StuntReference<ITestStunt> afterAdd = stunt.AddBehavior<TestBehavior>();
+            StuntReference<ITestStunt> afterInsert = afterAdd.InsertBehavior<SecondTestBehavior>(0);
+
+            Assert.Same(stunt, afterAdd);
+            Assert.Same(stunt, afterInsert);
+            Assert.Equal(2, stunt.Behaviors.Count);
+            Assert.IsType<SecondTestBehavior>(stunt.Behaviors[0]);
+            Assert.IsType<TestBehavior>(stunt.Behaviors[1]);
+        }
+
+        [Fact]
+        public void GenericAddAndInsertBehaviorPreserveStuntBuilderType()
+        {
+            var builder = new StuntBuilder();
+
+            StuntBuilder afterAdd = builder.AddBehavior<TestBehavior>();
+            StuntBuilder afterInsert = afterAdd.InsertBehavior<SecondTestBehavior>(0);
+
+            Assert.Same(builder, afterAdd);
+            Assert.Same(builder, afterInsert);
+            Assert.Equal(2, builder.Behaviors.Count);
+
+            var first = new BehaviorPipeline(BehaviorPipeline.Materialize(builder.Behaviors));
+            var second = new BehaviorPipeline(BehaviorPipeline.Materialize(builder.Behaviors));
+
+            Assert.IsType<SecondTestBehavior>(first.Behaviors[0]);
+            Assert.IsType<TestBehavior>(first.Behaviors[1]);
+            Assert.NotSame(first.Behaviors[0], second.Behaviors[0]);
+            Assert.NotSame(first.Behaviors[1], second.Behaviors[1]);
+        }
+
+        [Fact]
+        public void GenericInsertBehaviorOnRawIStuntAndNullGuard()
+        {
+            IStunt stunt = new TestStunt();
+
+            var afterAdd = stunt.AddBehavior<TestBehavior>();
+            var afterInsert = afterAdd.InsertBehavior<SecondTestBehavior>(0);
+
+            Assert.Same(stunt, afterAdd);
+            Assert.Same(stunt, afterInsert);
+            Assert.IsType<SecondTestBehavior>(stunt.Behaviors[0]);
+            Assert.IsType<TestBehavior>(stunt.Behaviors[1]);
+
+            IStunt nullStunt = null!;
+            Assert.Throws<ArgumentNullException>(() => nullStunt.AddBehavior<TestBehavior>());
+            Assert.Throws<ArgumentNullException>(() => nullStunt.InsertBehavior<TestBehavior>(0));
+        }
+
+        class SecondTestBehavior : IStuntBehavior
+        {
+            public bool AppliesTo(IMethodInvocation invocation) => true;
+
+            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+                => new MethodReturn(invocation, "second", invocation.Arguments);
+        }
+
         class TestBehavior : IStuntBehavior
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
