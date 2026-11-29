@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- Imported by the projects that reference the Stunts.CompiledProxy package to build a generator of their own.
+       StuntGenerator implements ISourceGenerator, which Roslyn 4.14 marks obsolete (RS1042), and so do the
+       generators that wrap it. Remove once StuntGenerator is an incremental generator. -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);RS1042</NoWarn>
+  </PropertyGroup>
+
+</Project>

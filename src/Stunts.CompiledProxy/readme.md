@@ -2,7 +2,325 @@
 [![OSS](https://img.shields.io/github/license/devlooped/oss.svg?color=blue)](license.txt)
 [![GitHub](https://img.shields.io/badge/-source-181717.svg?logo=GitHub)](https://github.com/devlooped/stunts)
 
-<!-- include ../../readme.md#content -->
+The compile-time stunt generator of [Stunts](https://www.nuget.org/packages/Stunts), as a library
+for building source generators of your own: a mocking library, a test double framework, an
+interception or AOP library that generates its own flavor of proxies.
+
+> [!NOTE]
+> You don't need this package to use Stunts. The `Stunts` package already contains this generator
+> and runs it in every C# project that references it. Install this package only in the project
+> that builds *your* source generator.
+
+## A factory or a generator?
+
+Most libraries don't need a generator. A generic factory method marked `[StuntGenerator]` in your
+library is enough to get its callers' stunts generated, with the behaviors you configure
+(see [custom factories](https://github.com/devlooped/stunts/blob/main/docs/guide/factories.md)).
+
+A generator of your own is for when the *generated code* must be different:
+
+| You want | Use |
+| --- | --- |
+| Your API, not `[StuntGenerator]`, to trigger generation (`Mock.Of<T>()`) | `GeneratorAttribute` |
+| Your own assembly attribute for types known only at run time (`[assembly: Mock<IFoo>]`) | `WithRegistrationAttribute` |
+| Your own namespace and names (`Moq.Generated.ICalculatorMock`), apart from plain stunts | `NamingConvention` |
+| Extra interfaces or members on every proxy (`IMocked`) | an `ISyntaxProcessor` |
+| Proxies for types no factory call names, such as recursive mocks | an `IStuntCandidatesReceiver` |
+
+What you keep: everything Stunts generates (members routed through the `BehaviorPipeline`,
+`ref`/`out` and ref struct arguments, default interface members, generic wrappers, Native AOT
+registrations), the diagnostics of the generator, and the generation cache. Your proxies are still stunts: they
+implement `IStunt`, so your runtime configures them with behaviors.
+
+## Example: a Moq-flavored generator
+
+Moq is the case this library was extracted for. Its mocks are stunts with an extra `IMocked`
+interface, named and namespaced as mocks, created by `Mock.Of<T>()`, plus the recursive mocks
+that setups like `x => x.Repository.Find(1)` imply.
+
+### The runtime
+
+The runtime library (`Moq.dll`) declares the attributes the generator looks for, and creates the
+mocks with the `CompiledStuntFactory`, which instantiates the generated proxies:
+
+```csharp
+using System;
+using System.Reflection;
+using Stunts;
+
+namespace Moq;
+
+[AttributeUsage(AttributeTargets.Method)]
+public class MockGeneratorAttribute : Attribute { }
+
+// [assembly: Mock<IFoo>], [assembly: Mock<IFoo, IDisposable>], ...
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+public class MockAttribute<T> : Attribute { }
+
+public interface IMocked
+{
+    IMock Mock { get; }
+}
+
+public static class Mock
+{
+    static readonly IStuntFactory factory = new CompiledStuntFactory();
+
+    [MockGenerator]
+    public static T Of<T>(params object[] constructorArgs) where T : class
+    {
+        var stunt = (IStunt)factory.CreateStunt(
+            typeof(Mock).Assembly, typeof(T), Type.EmptyTypes, constructorArgs);
+
+        var mock = new MockState(stunt);
+        // MethodBase is the proxy's own member, which implements IMocked.Mock.
+        stunt.AddBehavior(
+            (invocation, next) => invocation.CreateValueReturn(mock),
+            invocation => invocation.MethodBase is MethodInfo { Name: "get_Mock" } method &&
+                method.ReturnType == typeof(IMock));
+        stunt.AddBehavior(new MockBehavior(mock)); // setups, verification, recursive mocks
+
+        return (T)stunt;
+    }
+}
+```
+
+Each call to `Mock.Of<ICalculator>()` in a consuming project makes the generator emit
+`ICalculatorMock` there.
+
+### The generator
+
+The generator assembly (`Moq.CodeGen.dll`) configures a `StuntGenerator` and delegates to it:
+
+```csharp
+using Microsoft.CodeAnalysis;
+using Stunts;
+using Stunts.CodeAnalysis;
+
+namespace Moq.CodeGen;
+
+[Generator(LanguageNames.CSharp)]
+public class MockGenerator : ISourceGenerator
+{
+    readonly StuntGenerator generator = new StuntGenerator(
+            new MockNaming(), typeof(MockGeneratorAttribute), StuntGenerator.DefaultProcessors)
+        .WithRegistrationAttribute(typeof(MockAttribute<>))
+        .WithProcessor(new CSharpMocked())
+        .WithSyntaxReceiver(() => new RecursiveMocksReceiver());
+
+    public void Initialize(GeneratorInitializationContext context) => generator.Initialize(context);
+
+    public void Execute(GeneratorExecutionContext context) => generator.Execute(context);
+}
+
+class MockNaming : NamingConvention
+{
+    // Moq.Generated.MyApp.ICalculatorMock instead of Stunts.MyApp.ICalculatorStunt
+    public override string RootNamespace => "Moq.Generated";
+    public override string NameSuffix => "Mock";
+}
+```
+
+Generic methods that pass their type parameters to `Mock.Of<T>` must be marked
+`[MockGenerator]` too: the generator follows them like
+[generic wrappers](https://github.com/devlooped/stunts/blob/main/docs/guide/factories.md#generic-wrappers).
+The analyzer that reports unmarked wrappers (`ST016` to `ST019`) takes the attribute to look for:
+
+```csharp
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Stunts.CodeAnalysis;
+
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+class MockWrapperAnalyzer : GenericWrapperAnalyzer
+{
+    public MockWrapperAnalyzer() : base(typeof(MockGeneratorAttribute)) { }
+}
+```
+
+### Adding `IMocked` to every mock
+
+A processor receives the syntax of each proxy and returns it changed. An interface added in the
+`Prepare` phase is implemented by the later phases like any other: its members are scaffolded and
+routed through the pipeline, where the behavior of `Mock.Of<T>` above answers `IMocked.Mock`.
+
+```csharp
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Stunts;
+using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
+
+[SyntaxOnlyProcessor]
+class CSharpMocked : ISyntaxProcessor
+{
+    public string Language => LanguageNames.CSharp;
+
+    public ProcessorPhase Phase => ProcessorPhase.Prepare;
+
+    public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
+        => new AddMocked().Visit(syntax)!;
+
+    class AddMocked : CSharpSyntaxRewriter
+    {
+        public override SyntaxNode? VisitClassDeclaration(ClassDeclarationSyntax node)
+        {
+            node = (ClassDeclarationSyntax)base.VisitClassDeclaration(node)!;
+            // Only the proxy has a base list. Containing partial classes, emitted for
+            // proxies of nested types, don't.
+            return node.BaseList == null ? node :
+                node.AddBaseListTypes(SimpleBaseType(ParseTypeName("global::Moq.IMocked")));
+        }
+    }
+}
+```
+
+The phases run in this order, and processors of the same phase in the order they were added:
+
+| Phase | What happens | Use it to |
+| --- | --- | --- |
+| `Prepare` | The blank proxy class, its imports, base type and interfaces are laid out. | Add interfaces that later phases implement. |
+| `Scaffold` | Constructors and stubs for abstract, virtual and interface members are generated. | Replace the built-in `MemberScaffold`, which runs only when no processor of this phase is added. |
+| `Rewrite` | Stubs are rewritten to invoke the `BehaviorPipeline`. | Change how members call the pipeline. |
+| `Fixup` | Final cleanups. Members added here are not routed through the pipeline. | Add members that must not be intercepted, headers, pragmas. |
+
+### Recursive mocks
+
+Calls to `Mock.Of<T>` name the mocks a project needs, but `mock.Setup(x => x.Repository.Find(1))`
+also needs a mock of `IRepository`, which nothing names. A syntax receiver nominates such
+candidates: it collects syntax while the compiler walks the trees, then resolves the types to
+generate, the first one being the base type or main interface and the rest extra interfaces.
+
+```csharp
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Stunts;
+
+class RecursiveMocksReceiver : IStuntCandidatesReceiver
+{
+    readonly List<LambdaExpressionSyntax> setups = new();
+
+    public void OnVisitSyntaxNode(SyntaxNode node)
+    {
+        if (node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Setup" } } invocation &&
+            invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is LambdaExpressionSyntax lambda)
+            setups.Add(lambda);
+    }
+
+    public IEnumerable<(SyntaxNode source, INamedTypeSymbol[] candidate)> GetCandidates(ProcessorContext context)
+    {
+        foreach (var lambda in setups)
+        {
+            var model = context.Compilation.GetSemanticModel(lambda.SyntaxTree);
+            // In x => x.Repository.Find(1), x.Repository returns a mock of its own.
+            foreach (var access in lambda.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+            {
+                if (access.Expression is MemberAccessExpressionSyntax inner &&
+                    model.GetTypeInfo(inner, context.CancellationToken).Type is INamedTypeSymbol { TypeKind: TypeKind.Interface } type)
+                    yield return (inner, new[] { type });
+            }
+        }
+    }
+}
+```
+
+A processor reaches its own receiver with `context.SyntaxReceivers.OfType<MyReceiver>()`.
+
+## Creating the proxies at run time
+
+Generated proxies are created without reflection: the generator emits a module initializer that
+registers a typed factory for each one with the `CompiledStuntFactory`, under the assembly that
+requests it. Your runtime passes that same assembly to `CreateStunt`. `StuntFactory.Default` is
+assigned by the `Stunt` class of each project when it is first used, so a library that doesn't go
+through `Stunt` creates a `CompiledStuntFactory` of its own. All instances share the registrations.
+
+- A proxy named by a call to a generator method is requested by the assembly that declares the
+  method. `Mock.Of<T>` lives in `Moq.dll`, so it passes `typeof(Mock).Assembly`, even though the
+  proxy is generated in the consuming project.
+- A proxy nominated by a receiver, or by the registration attribute, is requested by the project
+  that contains that syntax. A generated proxy is part of that project, so a behavior that creates
+  a recursive mock passes `invocation.Target.GetType().Assembly`.
+
+A factory compiled into the consuming project requests every kind of proxy with one assembly. That
+is why Stunts ships its `Stunt` class as source in each project, and passes
+`typeof(Stunt).Assembly`.
+
+A proxy that wasn't generated throws `NotSupportedException`. Its message suggests Stunts' own
+`[assembly: Stunt<...>]`, which your generator doesn't read when it has a registration attribute
+of its own: catch it in your runtime and name yours (`[assembly: Mock<IRepository>]` with the
+generator above).
+
+## Keeping the generation cache
+
+Stunts reuses the generated text of a proxy while the types it implements keep their shape. A
+processor from your assembly turns the cache off, since the generator can't know what it reads,
+unless it is marked `[SyntaxOnlyProcessor]`: it rewrites the syntax it receives, without binding it.
+The `ST022` analyzer enforces that: inside such a processor, only the `Language`,
+`CancellationToken` and `NamingConvention` of the `ProcessorContext` are allowed, and no
+`Compilation`, `SemanticModel`, symbol or operation.
+
+Processors are keyed by type. When the same processor type emits different code depending on how
+its instance is configured, implement `IConfiguredSyntaxProcessor`, whose `Configuration` string
+describes the settings that change the output.
+
+The assemblies of your naming convention and processors are part of the cache version, so entries
+from an older build of them are not reused.
+
+## Project setup and packaging
+
+The generator project targets `netstandard2.0`, like every Roslyn component, and compiles against
+the Roslyn 5.0 API this library uses:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all" />
+    <PackageReference Include="Stunts.CompiledProxy" Version="..." />
+    <!-- NamingConvention -->
+    <PackageReference Include="Stunts.CodeAnalysis" Version="..." />
+    <ProjectReference Include="..\Moq\Moq.csproj" />
+  </ItemGroup>
+</Project>
+```
+
+Your generator implements `ISourceGenerator`, like `StuntGenerator`, which Roslyn marks obsolete
+since 4.14 (`RS1042`). The package suppresses that warning in the project that references it.
+
+Your package ships the runtime in `lib/` as usual and depends on the `Stunts` package, which
+already loads the Stunts assemblies your generator needs in your consumers' projects:
+`Stunts.dll` and `Stunts.CodeAnalysis.dll` from its `analyzers/dotnet` folder, and
+`Stunts.CompiledProxy.dll` from `tools/5.0` when compile-time stunts are on. The compiler resolves
+the dependencies of an analyzer among the analyzers of the project, not from the files next to it,
+so:
+
+- Ship your generator and the runtime assembly it loads (`Moq.dll`, for
+  `typeof(MockGeneratorAttribute)`), and none of the Stunts assemblies. A copy of
+  `Stunts.CompiledProxy.dll` would run the Stunts generator a second time.
+- Put them outside `analyzers/`, such as in `tools/`: NuGet adds every assembly under `analyzers/`
+  as an analyzer, always. Add them from your package's `.targets` when the Stunts generator is
+  added, which is not the case when compile-time stunts are off (as with Stunts.DynamicProxy):
+
+```xml
+<Target Name="AddMockGenerator" AfterTargets="ResolveCompileTimeStunts">
+  <ItemGroup Condition="'@(Analyzer->WithMetadataValue('Filename', 'Stunts.CompiledProxy'))' != ''">
+    <Analyzer Include="$(MSBuildThisFileDirectory)..\..\tools\Moq.CodeGen.dll" />
+    <Analyzer Include="$(MSBuildThisFileDirectory)..\..\tools\Moq.dll" />
+  </ItemGroup>
+</Target>
+```
+
+Depend on at least the `Stunts` version your generator compiles against: consumers load the Stunts
+assemblies of the version they resolve. The Stunts generator still runs in their projects, for
+calls to its own `[StuntGenerator]` methods, and your generator for calls to yours. Give yours a
+`NamingConvention` with its own root namespace or suffix, so the proxies both generate for the same
+type have different names.
 
 <!-- include https://github.com/devlooped/.github/raw/main/osmf.md -->
 
