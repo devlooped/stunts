@@ -66,7 +66,7 @@ namespace Stunts.Processors
             foreach (var parameter in parameters.Where(parameter => parameter.RefKind == RefKind.Out))
             {
                 statements.Add(Assign(
-                    IdentifierName(parameter.Name),
+                    Name(parameter),
                     LiteralExpression(SyntaxKind.DefaultLiteralExpression)));
             }
 
@@ -120,7 +120,7 @@ namespace Stunts.Processors
 
                     var output = Read(result, "Outputs", parameter);
                     body.Add(Assign(
-                        IdentifierName(parameter.Name),
+                        Name(parameter),
                         holder == null ? output : Pointer(parameter.Type, output)));
                 }
 
@@ -199,7 +199,7 @@ namespace Stunts.Processors
                 arguments.Add(Argument(ImplementationLambda(invoke, method, prefix)));
 
             var values = invoke.Parameters.Select((parameter, index) =>
-                MemberScaffold.Holder(parameter.Type) == null ? parameter.Name : HolderName(prefix, index)).ToArray();
+                MemberScaffold.Holder(parameter.Type) == null ? Name(parameter) : IdentifierName(HolderName(prefix, index))).ToArray();
 
             // MethodInvocation.Create has no overload past 16 arguments, as in CSharpRewrite.
             if (values.Length > 16)
@@ -209,7 +209,7 @@ namespace Stunts.Processors
                     .WithArgumentList(ArgumentList(SeparatedList(arguments)));
             }
 
-            arguments.AddRange(values.Select(value => Argument(IdentifierName(value))));
+            arguments.AddRange(values.Select(value => Argument(value)));
             return Call(Dot(IdentifierName("MethodInvocation"), "Create"), arguments.ToArray());
         }
 
@@ -296,7 +296,7 @@ namespace Stunts.Processors
                 statements.Add(ReturnStatement(Call(
                     Dot(IdentifierName("invocation"), "CreateValueReturn"),
                     Argument(value),
-                    Argument(ArgumentValues(invoke, method, invoke.Parameters.Select((_, index) => prefix + "p" + index).ToArray())))));
+                    Argument(ArgumentValues(invoke, method, invoke.Parameters.Select((_, index) => IdentifierName(prefix + "p" + index)).ToArray())))));
             }
 
             return ParenthesizedLambdaExpression()
@@ -309,7 +309,7 @@ namespace Stunts.Processors
         }
 
         // => new ArgumentCollection(method.GetParameters()) { { "name", value }, ... }
-        static ExpressionSyntax ArgumentValues(IMethodSymbol invoke, string method, IReadOnlyList<string> values)
+        static ExpressionSyntax ArgumentValues(IMethodSymbol invoke, string method, IReadOnlyList<ExpressionSyntax> values)
         {
             var elements = new List<ExpressionSyntax>();
             for (var index = 0; index < invoke.Parameters.Length; index++)
@@ -319,7 +319,7 @@ namespace Stunts.Processors
                     SeparatedList<ExpressionSyntax>(new ExpressionSyntax[]
                     {
                         LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(invoke.Parameters[index].Name)),
-                        IdentifierName(values[index]),
+                        values[index],
                     })));
             }
 
@@ -362,6 +362,10 @@ namespace Stunts.Processors
             => ExpressionStatement(Call(Dot(IdentifierName(holder), "Invalidate"), slot));
 
         static string HolderName(string prefix, int index) => prefix + "h" + index;
+
+        // A parameter of Invoke, escaped when its name is a keyword (@class).
+        static IdentifierNameSyntax Name(IParameterSymbol parameter)
+            => IdentifierName(MemberScaffold.IdentifierToken(parameter.Name));
 
         // The type the pipeline carries a value as: the holder of a ref struct or pointer.
         static TypeSyntax CarriedType(ITypeSymbol type)

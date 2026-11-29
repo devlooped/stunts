@@ -22,6 +22,7 @@ namespace Stunts.UnitTests.Castle
             PrivateNestedDelegateForwards();
             ParameterNamedMethodForwards();
             ParametersThatHideFieldsForward();
+            KeywordParameterNamesForward();
             RefReturnForwards();
             RefReturnIsTheRefTheBehaviorReturns();
             RefReturnWithRefArgumentIsWrittenBack();
@@ -154,6 +155,27 @@ namespace Stunts.UnitTests.Castle
             action(2, 9);
 
             Assert.Equal("2:9", seen);
+        }
+
+        public void KeywordParameterNamesForward()
+        {
+            Keyword implementation = (int @class, ref int @event, out int @out) =>
+            {
+                @out = @class + @event;
+                @event++;
+                return @out * 2;
+            };
+            Keyword action = Stunt.For<Keyword>(implementation).AddBehavior((invocation, next) =>
+            {
+                invocation.Arguments.SetValue("class", 10);
+                return next(invocation, next);
+            }).ToObject();
+
+            var value = 2;
+
+            Assert.Equal(24, action(1, ref value, out var sum));
+            Assert.Equal(3, value);
+            Assert.Equal(12, sum);
         }
 
         public void RefReturnForwards()
@@ -298,6 +320,8 @@ namespace Stunts.UnitTests.Castle
         public delegate void Named(int method);
 
         public delegate void HidesFields(int implementation, int pipeline);
+
+        public delegate int Keyword(int @class, ref int @event, out int @out);
 
         public partial class Outer
         {
