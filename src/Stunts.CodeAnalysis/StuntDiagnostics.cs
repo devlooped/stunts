@@ -171,15 +171,6 @@ namespace Stunts.CodeAnalysis
             Strings.BaseTypeNoCtor.Description);
 
         /// <summary>
-        /// Diagnostic reported whenever the specified generator attribute to use to flag 
-        /// stunt-generating invocations cannot be located in the current compilation for some 
-        /// reason.
-        /// </summary>
-        /// <summary>
-        /// Diagnostic reported when a nested type can only be inherited from inside its 
-        /// containing type, and that type is not partial in this compilation.
-        /// </summary>
-        /// <summary>
         /// Diagnostic reported when a delegate type argument is combined with any other type.
         /// A delegate stunt is only <c>Stunt.Of&lt;SomeDelegate&gt;()</c>.
         /// </summary>
@@ -192,6 +183,10 @@ namespace Stunts.CodeAnalysis
             true,
             "A delegate stunt is created with Stunt.Of<T>() where T is the delegate. It cannot be combined with a class or additional interfaces.");
 
+        /// <summary>
+        /// Diagnostic reported when a nested type can only be inherited from inside its 
+        /// containing type, and that type is not partial in this compilation.
+        /// </summary>
         public static DiagnosticDescriptor ContainingTypeNotPartial { get; } = new DiagnosticDescriptor(
             "ST008",
             "Containing type is not partial",
@@ -214,6 +209,11 @@ namespace Stunts.CodeAnalysis
             true,
             "Proxying ref structs and pointers generates unsafe code. EnableCompileTimeStunts and AllowUnsafeBlocks must both be true, or that code does not compile.");
 
+        /// <summary>
+        /// Diagnostic reported whenever the specified generator attribute to use to flag 
+        /// stunt-generating invocations cannot be located in the current compilation for some 
+        /// reason.
+        /// </summary>
         public static DiagnosticDescriptor GeneratorAttributeNotFound { get; } = new DiagnosticDescriptor(
             "ST007",
             Strings.GeneratorAttributeNotFound.Title,

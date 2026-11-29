@@ -3,7 +3,7 @@ using System;
 namespace Stunts
 {
     /// <summary>
-    /// The phase at which an <see cref="IDocumentProcessor"/> acts.
+    /// The phase at which an <see cref="ISyntaxProcessor"/> acts.
     /// </summary>
     public enum ProcessorPhase
     {

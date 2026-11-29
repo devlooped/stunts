@@ -49,9 +49,10 @@
   <Target Name="AddGeneratorReferences" Condition="'$(IsPackable)' == 'true'" BeforeTargets="GetPackageContents" DependsOnTargets="ResolveReferences">
     <ItemGroup>
       <!-- The API of the generator uses its types, such as NamingConvention. The Stunts package ships
-           this assembly as an analyzer, which is not a reference to compile against. -->
+           this assembly as an analyzer, which is not a reference to compile against. Its documentation
+           goes next to it, like that of this assembly. -->
       <PackageFile Include="@(ReferenceCopyLocalPaths)" PackFolder="lib"
-                   Condition="'%(Filename)%(Extension)' == 'Stunts.CodeAnalysis.dll'" />
+                   Condition="'%(Filename)' == 'Stunts.CodeAnalysis' and ('%(Extension)' == '.dll' or '%(Extension)' == '.xml')" />
       <!-- Its assembly, and its analyzers for ST022 on syntax-only processors. Not its build targets and
            content: the generator project does not create stunts. -->
       <PackageFile Include="Stunts" Version="$(PackageVersion)" PackFolder="Dependency" IncludeAssets="compile;runtime;analyzers" />
@@ -65,8 +66,17 @@
                                and '%(Filename)' != 'Microsoft.CodeAnalysis'
                                and '%(Filename)' != 'Microsoft.CodeAnalysis.CSharp'
                                and '%(Filename)' != 'Microsoft.CodeAnalysis.VisualBasic'
-                               and '%(Filename)' != 'Microsoft.CSharp'" />
+                               and '%(Filename)' != 'Microsoft.CSharp'
+                               and '%(Extension)' != '.xml'" />
       <PackageFile Include="@(AnalyzerFile -> '%(FullPath)')" PackagePath="tools\$(RoslynToolsVersion)\%(Filename)%(Extension)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Documentation is for the projects that compile against the standalone package. The compiler
+       that loads the generator as a tool does not read it. -->
+  <Target Name="RemoveToolDocumentation" Condition="'$(IsPackable)' != 'true'" AfterTargets="InferPackageContents">
+    <ItemGroup>
+      <PackageFile Remove="@(DocumentationProjectOutputGroupOutput -> '%(FinalOutputPath)')" />
     </ItemGroup>
   </Target>
 

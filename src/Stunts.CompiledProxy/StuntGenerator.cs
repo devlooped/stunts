@@ -67,9 +67,8 @@ namespace Stunts
         /// </summary>
         /// <param name="naming">The naming convention to apply to generated code.</param>
         /// <param name="generatorAttribute">The attribute used to flag generic methods that 
-        /// should trigger stunt generation. The generic type parameters passed to invocations 
-        /// of those methods are used when invoking <see cref="ISyntaxProcessor.Process"/> in 
-        /// the <see cref="ProcessorContext.TypeArguments"/>.
+        /// should trigger stunt generation. The generic type arguments of invocations of 
+        /// those methods are the base type and interfaces of the stunts to generate.
         /// </param>
         /// <param name="processors">Processors to use during source generation.</param>
         public StuntGenerator(NamingConvention naming, Type generatorAttribute, params ISyntaxProcessor[] processors)
@@ -81,9 +80,8 @@ namespace Stunts
         /// </summary>
         /// <param name="naming">The naming convention to apply to generated code.</param>
         /// <param name="generatorAttribute">The attribute used to flag generic methods that 
-        /// should trigger stunt generation. The generic type parameters passed to invocations 
-        /// of those methods are used when invoking <see cref="ISyntaxProcessor.Process"/> in 
-        /// the <see cref="ProcessorContext.TypeArguments"/>.
+        /// should trigger stunt generation. The generic type arguments of invocations of 
+        /// those methods are the base type and interfaces of the stunts to generate.
         /// </param>
         /// <param name="processors">Processors to use during source generation.</param>
         public StuntGenerator(NamingConvention naming, Type generatorAttribute, IEnumerable<ISyntaxProcessor> processors)
@@ -1007,7 +1005,7 @@ namespace Stunts
     }
 
     /// <summary>
-    /// Writes a syntax tree without <see cref="SyntaxNode.NormalizeWhitespace"/>.
+    /// Writes a syntax tree without <c>NormalizeWhitespace</c>.
     /// That walk rebuilds every token's trivia and was about a third of generation
     /// for thousands of stunts. Line breaks and indentation are trivia attached by
     /// <see cref="ExplicitWhitespace"/>; this only inserts spaces where tokens would

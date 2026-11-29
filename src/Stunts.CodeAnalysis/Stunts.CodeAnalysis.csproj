@@ -3,6 +3,7 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- When the packaging project references it for embedding -->
     <PackFolder Condition="'$(IsPackable)' != 'true'">analyzers\dotnet</PackFolder>
     <EnableRexCodeGenerator>true</EnableRexCodeGenerator>
@@ -52,5 +53,13 @@
     <Compile Remove="SignatureRef.cs" />
     <EmbeddedResource Include="SignatureRef.cs" />
   </ItemGroup>
+
+  <!-- The Stunts package loads it as an analyzer, which does not read the documentation. The
+       Stunts.CompiledProxy package ships it with the assembly, for the projects that compile against it. -->
+  <Target Name="RemoveAnalyzerDocumentation" Condition="'$(IsPackable)' != 'true'" AfterTargets="InferPackageContents">
+    <ItemGroup>
+      <PackageFile Remove="@(DocumentationProjectOutputGroupOutput -> '%(FinalOutputPath)')" />
+    </ItemGroup>
+  </Target>
 
 </Project>

@@ -364,7 +364,10 @@ valid stunts from being generated.
 generator on `StuntGenerator`. `Stunts.CompiledProxy.targets` shapes both packages from
 `IsPackable`. `Stunts.Package` passes false and gets the generator with its run-time closure under
 `tools/5.0`. Packed by itself, the project gets `lib/netstandard2.0` with `Stunts.CompiledProxy.dll`
-and `Stunts.CodeAnalysis.dll`, whose types its API uses, and `build/Stunts.CompiledProxy.targets`.
+and `Stunts.CodeAnalysis.dll`, whose types its API uses, their XML documentation, and
+`build/Stunts.CompiledProxy.targets`. Both projects set `GenerateDocumentationFile` themselves: the
+default in `src/Directory.Build.targets` comes after the SDK has already set it to false. Their
+`Remove*Documentation` targets keep the documentation out of `tools/5.0` and `analyzers/dotnet`.
 
 A consumer of such a generator loads the Stunts assemblies from its own `Stunts` package, which the
 extender's runtime depends on: `analyzers/dotnet` reaches transitive consumers, and the targets add
