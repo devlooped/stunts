@@ -58,7 +58,7 @@ jobs:
         run: echo "CURRENT_TAG=${GITHUB_REF#refs/*/}" >> $GITHUB_ENV
 
       - name: 🔽 packages
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: bin-ubuntu-latest
           path: bin
