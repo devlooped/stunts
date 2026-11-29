@@ -219,10 +219,8 @@ namespace Stunts
         static readonly ConcurrentDictionary<Type, System.Reflection.MethodInfo> queryableMethods = new();
         static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> valueTaskConstructors = new();
         static readonly ConcurrentDictionary<Type, System.Reflection.MethodInfo> taskFromResultMethods = new();
-        static readonly System.Reflection.MethodInfo asQueryableGeneric = typeof(Queryable).GetMethods()
-            .Single(x => x.Name == nameof(Queryable.AsQueryable) && x.IsGenericMethod);
-        static readonly System.Reflection.MethodInfo taskFromResultGeneric = typeof(Task).GetMethods()
-            .Single(x => x.Name == nameof(Task.FromResult) && x.IsGenericMethod);
+        static System.Reflection.MethodInfo? asQueryableGeneric;
+        static System.Reflection.MethodInfo? taskFromResultGeneric;
 
         [RequiresDynamicCode("Queryable defaults require runtime generic instantiation.")]
         [RequiresUnreferencedCode("Queryable defaults require reflection metadata.")]
@@ -230,7 +228,14 @@ namespace Stunts
         {
             var elementType = type.GenericTypeArguments[0];
             var array = Array.CreateInstance(elementType, 0);
-            var method = queryableMethods.GetOrAdd(elementType, static t => asQueryableGeneric.MakeGenericMethod(t));
+            if (!queryableMethods.TryGetValue(elementType, out var method))
+            {
+                asQueryableGeneric ??= typeof(Queryable).GetMethods()
+                    .Single(x => x.Name == nameof(Queryable.AsQueryable) && x.IsGenericMethod);
+                method = asQueryableGeneric.MakeGenericMethod(elementType);
+                queryableMethods.TryAdd(elementType, method);
+            }
+
             return method.Invoke(null, new[] { array });
         }
 
@@ -255,8 +260,11 @@ namespace Stunts
         {
             var resultType = type.GenericTypeArguments[0];
             // A null result would also match the ValueTask<T>(Task<T>) constructor.
-            var constructor = valueTaskConstructors.GetOrAdd(type, static t =>
-                t.GetConstructor(new[] { t.GenericTypeArguments[0] }) ?? throw new NotSupportedException());
+            if (!valueTaskConstructors.TryGetValue(type, out var constructor))
+            {
+                constructor = type.GetConstructor(new[] { resultType }) ?? throw new NotSupportedException();
+                valueTaskConstructors.TryAdd(type, constructor);
+            }
 
             return constructor.Invoke(new[] { GetDefault(resultType) });
         }
@@ -268,7 +276,14 @@ namespace Stunts
         object CreateTaskOf(Type type)
         {
             var resultType = type.GenericTypeArguments[0];
-            var method = taskFromResultMethods.GetOrAdd(resultType, static t => taskFromResultGeneric.MakeGenericMethod(t));
+            if (!taskFromResultMethods.TryGetValue(resultType, out var method))
+            {
+                taskFromResultGeneric ??= typeof(Task).GetMethods()
+                    .Single(x => x.Name == nameof(Task.FromResult) && x.IsGenericMethod);
+                method = taskFromResultGeneric.MakeGenericMethod(resultType);
+                taskFromResultMethods.TryAdd(resultType, method);
+            }
+
             return method.Invoke(null, new[] { GetDefault(resultType) }) ?? throw new NotSupportedException();
         }
     }
