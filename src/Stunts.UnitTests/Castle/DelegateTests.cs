@@ -22,6 +22,14 @@ namespace Stunts.UnitTests.Castle
             PrivateNestedDelegateForwards();
             ParameterNamedMethodForwards();
             ParametersThatHideFieldsForward();
+            RefReturnForwards();
+            RefReturnIsTheRefTheBehaviorReturns();
+            RefReturnWithRefArgumentIsWrittenBack();
+            RefReadonlyReturnForwards();
+            NullableReturnWithRefArgumentForwards();
+            NullableArgumentsForward();
+            MoreArgumentsThanCreateOverloadsForward();
+            MoreArgumentsThanCreateOverloadsAreWrittenBack();
         }
 
         public void BehaviorHandlesACallWithNoTarget()
@@ -148,7 +156,144 @@ namespace Stunts.UnitTests.Castle
             Assert.Equal("2:9", seen);
         }
 
+        public void RefReturnForwards()
+        {
+            var values = new[] { 5 };
+            Current implementation = () => ref values[0];
+            Current action = Stunt.Of<Current>(implementation);
+
+            ref int value = ref action();
+
+            Assert.Equal(5, value);
+        }
+
+        public void RefReturnIsTheRefTheBehaviorReturns()
+        {
+            var held = new Ref<int>(7);
+            Current action = Stunt.For<Current>().AddBehavior((invocation, next) =>
+                invocation.CreateValueReturn(held)).ToObject();
+
+            ref int value = ref action();
+            value = 9;
+
+            Assert.Equal(9, held.Value);
+        }
+
+        public void RefReturnWithRefArgumentIsWrittenBack()
+        {
+            var values = new[] { 1, 2, 3 };
+            Pick implementation = (ref int index) => ref values[index++];
+            Pick action = Stunt.For<Pick>(implementation).AddBehavior((invocation, next) =>
+            {
+                invocation.Arguments.SetValue("index", 1);
+                return next(invocation, next);
+            }).ToObject();
+
+            var index = 0;
+            ref int value = ref action(ref index);
+
+            Assert.Equal(2, value);
+            Assert.Equal(2, index);
+        }
+
+        public void RefReadonlyReturnForwards()
+        {
+            var values = new[] { "first" };
+            Peek implementation = () => ref values[0];
+            Peek action = Stunt.Of<Peek>(implementation);
+
+            ref readonly string value = ref action();
+
+            Assert.Equal("first", value);
+        }
+
+        public void NullableReturnWithRefArgumentForwards()
+        {
+            MaybeNext implementation = (ref int value) => value++ < 2 ? value : null;
+            MaybeNext action = Stunt.Of<MaybeNext>(implementation);
+
+            var value = 1;
+
+            Assert.Equal(2, action(ref value));
+            Assert.Equal(2, value);
+            Assert.Null(action(ref value));
+            Assert.Equal(3, value);
+        }
+
+        public void NullableArgumentsForward()
+        {
+            Swap implementation = (int? next, ref int? current, out int? previous) =>
+            {
+                previous = current;
+                current = next;
+                return previous ?? next;
+            };
+            Swap action = Stunt.Of<Swap>(implementation);
+
+            int? current = null;
+
+            Assert.Equal(4, action(4, ref current, out var previous));
+            Assert.Equal(4, current);
+            Assert.Null(previous);
+
+            Assert.Equal(4, action(null, ref current, out previous));
+            Assert.Null(current);
+            Assert.Equal(4, previous);
+
+            Assert.Null(action(null, ref current, out previous));
+        }
+
+        public void MoreArgumentsThanCreateOverloadsForward()
+        {
+            Many implementation = (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17)
+                => a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17;
+            Many action = Stunt.For<Many>(implementation).AddBehavior((invocation, next) =>
+            {
+                Assert.Equal(17, invocation.Arguments.Count);
+                invocation.Arguments.SetValue("a17", 100);
+                return next(invocation, next);
+            }).ToObject();
+
+            Assert.Equal(236, action(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17));
+            Assert.Throws<NotImplementedException>(() =>
+                Stunt.Of<Many>()(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17));
+        }
+
+        public void MoreArgumentsThanCreateOverloadsAreWrittenBack()
+        {
+            ManyOut implementation = (int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9,
+                int a10, int a11, int a12, int a13, int a14, int a15, int a16, ref int a17, out int sum) =>
+            {
+                sum = a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17;
+                a17 = -a17;
+                return sum > 0;
+            };
+            ManyOut action = Stunt.Of<ManyOut>(implementation);
+
+            var last = 17;
+
+            Assert.True(action(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, ref last, out var sum));
+            Assert.Equal(153, sum);
+            Assert.Equal(-17, last);
+        }
+
         public delegate int RefImpl(ref int value);
+
+        public delegate ref int Current();
+
+        public delegate ref int Pick(ref int index);
+
+        public delegate ref readonly string Peek();
+
+        public delegate int? MaybeNext(ref int value);
+
+        public delegate int? Swap(int? next, ref int? current, out int? previous);
+
+        public delegate int Many(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9,
+            int a10, int a11, int a12, int a13, int a14, int a15, int a16, int a17);
+
+        public delegate bool ManyOut(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9,
+            int a10, int a11, int a12, int a13, int a14, int a15, int a16, ref int a17, out int sum);
 
         public delegate void Named(int method);
 
