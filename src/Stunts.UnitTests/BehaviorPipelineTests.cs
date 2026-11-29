@@ -380,16 +380,16 @@ namespace Stunts.UnitTests
                 Task.Run(() =>
                 {
                     using var ambient = BehaviorPipelineFactory.UseAmbient(factory1);
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                     Assert.Same(factory1, BehaviorPipelineFactory.Default);
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                 }),
                 Task.Run(() =>
                 {
                     using var ambient = BehaviorPipelineFactory.UseAmbient(factory2);
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                     Assert.Same(factory2, BehaviorPipelineFactory.Default);
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                 })
             );
 

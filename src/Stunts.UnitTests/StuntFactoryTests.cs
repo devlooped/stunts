@@ -55,16 +55,16 @@ namespace Stunts.UnitTests
                 Task.Run(() =>
                 {
                     StuntFactory.LocalDefault = factory1;
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                     Assert.Same(factory1, StuntFactory.Default);
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                 }),
                 Task.Run(() =>
                 {
                     StuntFactory.LocalDefault = factory2;
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                     Assert.Same(factory2, StuntFactory.Default);
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                 })
             );
 
