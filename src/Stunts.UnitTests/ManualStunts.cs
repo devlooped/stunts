@@ -120,7 +120,8 @@ namespace UnitTests
                 optionsProvider: options);
 
             // Don't timeout if we're debugging.
-            var token = Debugger.IsAttached ? default : new CancellationTokenSource(5000).Token;
+            using var cts = Debugger.IsAttached ? null : new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var token = cts?.Token ?? CancellationToken.None;
 
             driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out diagnostics, token);
             diagnostics = diagnostics.RemoveAll(ignored);

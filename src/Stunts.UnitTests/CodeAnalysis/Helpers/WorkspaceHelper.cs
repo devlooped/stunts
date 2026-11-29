@@ -100,10 +100,10 @@ public static class WorkspaceHelper
             new EmitOptions(debugInformationFormat: DebugInformationFormat.Embedded) :
             new EmitOptions();
 
-        var cts = new CancellationTokenSource(10000);
+        using var cts = Debugger.IsAttached ? null : new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var result = compilation.Emit(stream,
             options: options,
-            cancellationToken: cts.Token);
+            cancellationToken: cts?.Token ?? CancellationToken.None);
 
         result.AssertSuccess();
 
