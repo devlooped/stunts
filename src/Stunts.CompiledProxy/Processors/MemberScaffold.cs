@@ -553,7 +553,7 @@ namespace Stunts.Processors
                 : syntax;
         }
 
-        static SyntaxToken IdentifierToken(string name)
+        internal static SyntaxToken IdentifierToken(string name)
             => Identifier(SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name);
 
         static SyntaxTokenList Modifiers(ISymbol symbol, bool isOverride, bool explicitInterface, IAssemblySymbol assembly)
