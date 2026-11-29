@@ -32,6 +32,7 @@ the stunt, at build time.
 | `ST020` | Error | Compile-time stunts require C# 9 or later | Set `LangVersion` to 9 or later, or use Stunts.DynamicProxy. |
 | `ST021` | Error | Stunts cannot be nested in generic types | Make the nested type internal or public. |
 | `ST022` | Error | Syntax-only processor reads untracked inputs | For custom generator processors marked `[SyntaxOnlyProcessor]`: stop reading semantic inputs, or remove the attribute. |
+| `ST023` | Error | Ref structs require .NET 9 and C# 13 | Target .NET 9 or later, set `LangVersion` to 13 or later, or both: the message says which. |
 
 An invalid stunt doesn't stop the others from being generated: fix the reported calls, and the rest
 of the project already has its stunts.

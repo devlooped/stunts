@@ -364,7 +364,7 @@ namespace Stunts
                     if ((flags & StuntCacheFlags.AotQueryable) != 0)
                         context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "IQueryable default values require dynamic code; register a typed DefaultValueProvider factory"));
                     if ((flags & StuntCacheFlags.AotRefStruct) != 0)
-                        context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "ref-struct interception requires by-ref-like generic runtime support (.NET 9 or later)"));
+                        context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "ref-struct interception requires by-ref-like generics (.NET 9 and C# 13 or later)"));
                 }
 
                 // At this point, we should have a type that has at least one public constructor

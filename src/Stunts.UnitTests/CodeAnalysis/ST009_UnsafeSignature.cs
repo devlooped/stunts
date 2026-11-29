@@ -125,6 +125,98 @@ namespace Stunts.UnitTests
             Assert.Contains("Parser.Read", diagnostic.GetMessage());
         }
 
+        [Theory]
+        [InlineData(LanguageVersion.CSharp9)]
+        [InlineData(LanguageVersion.CSharp12)]
+        public void ReportsARefStructWhenTheLanguageVersionLacksTheHolders(LanguageVersion languageVersion)
+        {
+            var diagnostic = Assert.Single(Analyze(SpanStunt, languageVersion: languageVersion));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+            Assert.Equal(
+                "'Buffer.Sum' uses a ref struct, which requires .NET 9 and C# 13 or later. Set LangVersion to 13 or later.",
+                diagnostic.GetMessage());
+            Assert.Equal("Stunt.Of<Buffer>()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void DoesNotReportARefStructWithTheFirstLanguageVersionThatHasTheHolders()
+        {
+            Assert.Empty(Analyze(SpanStunt, languageVersion: LanguageVersion.CSharp13));
+        }
+
+        [Fact]
+        public void ReportsARefStructWhenTheRuntimeLacksTheHolders()
+        {
+            var diagnostic = Assert.Single(AnalyzeWithoutByRefLikeGenerics(LanguageVersion.CSharp13));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Equal(
+                "'Buffer.Sum' uses a ref struct, which requires .NET 9 and C# 13 or later. Target .NET 9 or later.",
+                diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void ReportsBothChangesWhenTheRuntimeAndTheLanguageVersionLackTheHolders()
+        {
+            var diagnostic = Assert.Single(AnalyzeWithoutByRefLikeGenerics(LanguageVersion.CSharp12));
+
+            Assert.Equal(
+                "'Buffer.Sum' uses a ref struct, which requires .NET 9 and C# 13 or later. Target .NET 9 or later and set LangVersion to 13 or later.",
+                diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void ReportsARefStructPropertyOfAnInterfaceWithoutTheHolders()
+        {
+            var diagnostic = Assert.Single(Analyze("""
+                using System;
+                using Stunts;
+
+                public interface IText
+                {
+                    ReadOnlySpan<char> Value { get; }
+                }
+
+                public class Test
+                {
+                    public void Run() => Stunt.Of<IText>();
+                }
+                """, languageVersion: LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Contains("IText.Value", diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void DoesNotReportAPointerWithoutTheHolders()
+        {
+            Assert.Empty(Analyze("""
+                using Stunts;
+
+                public unsafe interface IPointers
+                {
+                    void Do(int* value);
+                }
+
+                public class Test
+                {
+                    public void Run() => Stunt.Of<IPointers>();
+                }
+                """, languageVersion: LanguageVersion.CSharp12));
+        }
+
+        [Fact]
+        public void ReportsBothDiagnosticsWhenUnsafeBlocksAreOffWithoutTheHolders()
+        {
+            var diagnostics = Analyze(SpanStunt, compileTimeStunts: true, allowUnsafe: false, LanguageVersion.CSharp12);
+
+            Assert.Equal(
+                new[] { StuntDiagnostics.UnsafeSignature.Id, StuntDiagnostics.RefStructSignature.Id },
+                diagnostics.Select(diagnostic => diagnostic.Id).OrderBy(id => id));
+        }
+
         const string SpanStunt = """
             using System;
             using Stunts;
@@ -140,31 +232,95 @@ namespace Stunts.UnitTests
             }
             """;
 
-        static Diagnostic[] Analyze(string source, bool compileTimeStunts, bool allowUnsafe)
-            => Analyze(source, new ConfigOptions(
-                (BuildProperties.Name.EnableCompileTimeStunts, compileTimeStunts ? "true" : "false"),
-                (BuildProperties.Name.AllowUnsafeBlocks, allowUnsafe ? "true" : "false")));
+        // A core library without RuntimeFeature.ByRefLikeGenerics, as the ones before .NET 9.
+        const string SpanStuntWithoutByRefLikeGenerics = """
+            namespace System
+            {
+                public class Object { }
+                public abstract class ValueType { }
+                public abstract class Enum : ValueType { }
+                public class Attribute { }
+                public class String { }
+                public struct Void { }
+                public struct Boolean { }
+                public struct Int32 { }
+                public ref struct Span<T> { }
+            }
 
-        static Diagnostic[] Analyze(string source, AnalyzerConfigOptionsProvider? options)
+            namespace Stunts
+            {
+                public class StuntGeneratorAttribute : System.Attribute { }
+
+                public static class Stunt
+                {
+                    [StuntGenerator]
+                    public static T Of<T>() => default;
+                }
+            }
+
+            public class Buffer
+            {
+                public virtual int Sum(System.Span<int> data) => 0;
+            }
+
+            public class Test
+            {
+                public void Run() => Stunts.Stunt.Of<Buffer>();
+            }
+            """;
+
+        static Diagnostic[] Analyze(string source, bool compileTimeStunts = true, bool allowUnsafe = true,
+            LanguageVersion languageVersion = LanguageVersion.Latest)
+            => Analyze(source, Options(compileTimeStunts, allowUnsafe), languageVersion);
+
+        static Diagnostic[] Analyze(string source, AnalyzerConfigOptionsProvider? options,
+            LanguageVersion languageVersion = LanguageVersion.Latest)
+        {
+            // A compilation takes one language version, as a project does.
+            var parseOptions = new CSharpParseOptions(languageVersion);
+
+            return Analyze(
+                CSharpCompilation.Create(
+                    "UnsafeSignature",
+                    new[]
+                    {
+                        CSharpSyntaxTree.ParseText(source, parseOptions, path: "Test.cs"),
+                        CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.cs"), parseOptions, path: "Stunt.cs"),
+                    },
+                    MetadataReferences(),
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)),
+                options);
+        }
+
+        static Diagnostic[] AnalyzeWithoutByRefLikeGenerics(LanguageVersion languageVersion)
         {
             var compilation = CSharpCompilation.Create(
                 "UnsafeSignature",
-                new[]
-                {
-                    CSharpSyntaxTree.ParseText(source, path: "Test.cs"),
-                    CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.cs"), path: "Stunt.cs"),
-                },
-                MetadataReferences(),
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+                new[] { CSharpSyntaxTree.ParseText(SpanStuntWithoutByRefLikeGenerics, new CSharpParseOptions(languageVersion), path: "Test.cs") },
+                options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
 
+            Assert.False(compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics));
+
+            return Analyze(compilation, Options(compileTimeStunts: true, allowUnsafe: true));
+        }
+
+        static Diagnostic[] Analyze(Compilation compilation, AnalyzerConfigOptionsProvider? options)
+        {
             var analyzers = compilation.WithAnalyzers(
                 ImmutableArray.Create<DiagnosticAnalyzer>(new UnsafeSignatureAnalyzer()),
                 options == null ? null : new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, options));
 
             return analyzers.GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult()
-                .Where(diagnostic => diagnostic.Id == StuntDiagnostics.UnsafeSignature.Id)
+                .Where(diagnostic =>
+                    diagnostic.Id == StuntDiagnostics.UnsafeSignature.Id ||
+                    diagnostic.Id == StuntDiagnostics.RefStructSignature.Id)
                 .ToArray();
         }
+
+        static AnalyzerConfigOptionsProvider Options(bool compileTimeStunts, bool allowUnsafe)
+            => new ConfigOptions(
+                (BuildProperties.Name.EnableCompileTimeStunts, compileTimeStunts ? "true" : "false"),
+                (BuildProperties.Name.AllowUnsafeBlocks, allowUnsafe ? "true" : "false"));
 
         static IEnumerable<MetadataReference> MetadataReferences()
             => AppDomain.CurrentDomain.GetAssemblies()
