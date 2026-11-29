@@ -6,7 +6,6 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- When the packaging project references it for embedding -->
     <PackFolder Condition="'$(IsPackable)' != 'true'">analyzers\dotnet</PackFolder>
-    <EnableRexCodeGenerator>true</EnableRexCodeGenerator>
     <!-- Analyzers use IOperation and support C# and VB. Keep the compilation off the C# assembly (RS1038). -->
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <!-- ThisAssembly.Strings formats with CultureInfo.CurrentCulture, which RS1035 bans in analyzer assemblies. -->
@@ -16,7 +15,7 @@
   <ItemGroup>
     <PackageReference Include="Superpower" PrivateAssets="all" />
     <!-- 5.0 is the floor of the 5.x compiler line. The generator is packed once under tools\5.0. -->
-    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="5.0.0" Pack="false" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="$(RoslynVersion)" Pack="false" />
     <PackageReference Include="System.Reflection.Metadata" PrivateAssets="all" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" PrivateAssets="all" />
   </ItemGroup>
@@ -44,6 +43,7 @@
 
   <ItemGroup>
     <EmbeddedResource Update="Resources.resx">
+      <Generator>ResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
   </ItemGroup>

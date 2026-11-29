@@ -51,3 +51,7 @@ updates:
     Spectre:
       patterns:
         - "Spectre.Console*"
+- package-ecosystem: github-actions
+  directory: /
+  schedule:
+    interval: weekly

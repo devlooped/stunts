@@ -374,19 +374,22 @@ namespace Stunts.UnitTests
         {
             var factory1 = new TestBehaviorPipelineFactory();
             var factory2 = new TestBehaviorPipelineFactory();
+            using var barrier = new Barrier(2);
 
             await Task.WhenAll(
                 Task.Run(() =>
                 {
                     using var ambient = BehaviorPipelineFactory.UseAmbient(factory1);
-                    Thread.Sleep(50);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                     Assert.Same(factory1, BehaviorPipelineFactory.Default);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                 }),
                 Task.Run(() =>
                 {
                     using var ambient = BehaviorPipelineFactory.UseAmbient(factory2);
-                    Thread.Sleep(50);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                     Assert.Same(factory2, BehaviorPipelineFactory.Default);
+                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
                 })
             );
 
