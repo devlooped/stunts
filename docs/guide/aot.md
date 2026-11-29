@@ -39,7 +39,7 @@ in ordinary builds, so you see them before publishing:
 | `ST015` | Ref-struct interception needs by-ref-like generics | Target .NET 9 or later |
 | `ST015` | `IQueryable` defaults require dynamic code | Register an AOT-compatible typed `DefaultValueProvider` factory, or avoid `DefaultValueBehavior` for that member |
 
-Ref-struct holders need .NET 9 or later, and ref-struct and pointer signatures need unsafe blocks.
+Ref-struct holders need .NET 9 and C# 13 or later, and ref-struct and pointer signatures need unsafe blocks.
 
 ## Stunts the generator can't see
 
