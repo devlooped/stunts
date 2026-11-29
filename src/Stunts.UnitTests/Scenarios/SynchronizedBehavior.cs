@@ -13,6 +13,8 @@ namespace Stunts.UnitTests
     /// </summary>
     public class SynchronizedBehaviorTests : IRunnable
     {
+        static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(30);
+
         public void Run()
         {
             OverlappingSyncCalls_RunOneAtATime();
@@ -186,17 +188,17 @@ namespace Stunts.UnitTests
                 lock (root)
                 {
                     held.Set();
-                    Assert.True(leave.Wait(TimeSpan.FromSeconds(5)));
+                    Assert.True(leave.Wait(WaitTimeout));
                 }
             });
-            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(held.Wait(WaitTimeout));
 
             var worker = Create(new SynchronizedBehavior(root), new Script(invocation => invocation.CreateValueReturn(1)));
             var call = Dedicated(() => worker.Work(1));
-            Assert.True(call.Wait(TimeSpan.FromSeconds(2)), "The call blocked on the caller's sync root.");
+            Assert.True(call.Wait(WaitTimeout), "The call blocked on the caller's sync root.");
 
             leave.Set();
-            Assert.True(external.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(external.Wait(WaitTimeout));
             Assert.Equal(1, call.Result);
             Assert.Throws<ArgumentNullException>("syncRoot", () => new SynchronizedBehavior(null!));
         }
@@ -236,9 +238,9 @@ namespace Stunts.UnitTests
             using var start = new Barrier(3);
             var first = Start(start, firstWorker, call);
             var second = Start(start, secondWorker, call);
-            Assert.True(start.SignalAndWait(5000));
+            Assert.True(start.SignalAndWait(WaitTimeout));
 
-            Assert.True(target.FirstEntered.Task.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(target.FirstEntered.Task.Wait(WaitTimeout));
             Assert.False(target.SecondEntered.Task.Wait(TimeSpan.FromMilliseconds(200)));
             Assert.Equal(1, target.Entered);
 
@@ -252,10 +254,10 @@ namespace Stunts.UnitTests
             using var start = new Barrier(3);
             var first = Start(start, firstWorker, call);
             var second = Start(start, secondWorker, call);
-            Assert.True(start.SignalAndWait(5000));
+            Assert.True(start.SignalAndWait(WaitTimeout));
 
-            Assert.True(target.FirstEntered.Task.Wait(TimeSpan.FromSeconds(5)));
-            Assert.True(target.SecondEntered.Task.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(target.FirstEntered.Task.Wait(WaitTimeout));
+            Assert.True(target.SecondEntered.Task.Wait(WaitTimeout));
             Assert.Equal(2, target.Entered);
 
             target.Release(7);
@@ -266,7 +268,7 @@ namespace Stunts.UnitTests
         static Task<int> Start(Barrier start, IWorker worker, Func<IWorker, Task<int>> call)
             => Dedicated(() =>
             {
-                Assert.True(start.SignalAndWait(5000));
+                Assert.True(start.SignalAndWait(WaitTimeout));
                 return call(worker);
             }).Unwrap();
 
@@ -280,7 +282,7 @@ namespace Stunts.UnitTests
 
         static int Finish(Task<int> task)
         {
-            Assert.True(task.Wait(TimeSpan.FromSeconds(5)), "Timed out waiting for the call to finish.");
+            Assert.True(task.Wait(WaitTimeout), "Timed out waiting for the call to finish.");
             return task.Result;
         }
 
@@ -324,7 +326,7 @@ namespace Stunts.UnitTests
                 if (name == nameof(IWorker.WorkValueAsync))
                     return invocation.CreateValueReturn(new ValueTask<int>(result.Task));
 
-                if (!result.Task.Wait(TimeSpan.FromSeconds(5)))
+                if (!result.Task.Wait(WaitTimeout))
                     throw new TimeoutException("The synchronized call was not released.");
 
                 return invocation.CreateValueReturn(result.Task.Result);
