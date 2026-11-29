@@ -293,25 +293,68 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
-        public void DoesNotReportADelegate()
+        public void ReportsADelegateParameterWhenUnsafeBlocksAreOff()
         {
-            // A delegate stunt has no use for the holders or for unsafe blocks.
-            Assert.Empty(Analyze("""
-                using System;
-                using System.Buffers;
+            var diagnostic = Assert.Single(Analyze(SpanDelegate, compileTimeStunts: true, allowUnsafe: false));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Equal(
+                "'Sum.Invoke' uses a ref struct or pointer and requires compile-time stunts and AllowUnsafeBlocks",
+                diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void ReportsADelegateParameterWithoutTheHolders()
+        {
+            var diagnostic = Assert.Single(Analyze(SpanDelegate, languageVersion: LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Equal(
+                "'Sum.Invoke' uses a ref struct, which requires .NET 9 and C# 13 or later. Set LangVersion to 13 or later.",
+                diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void ReportsAFrameworkDelegateClosedOverARefStruct()
+        {
+            var diagnostic = Assert.Single(Analyze(
+                SpanDelegate.Replace("Stunt.Of<Sum>()", "Stunt.Of<System.Buffers.SpanAction<int, int>>()"),
+                compileTimeStunts: true, allowUnsafe: false));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Contains("'SpanAction.Invoke'", diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void ReportsADelegateReturningAPointer()
+        {
+            var diagnostic = Assert.Single(Analyze("""
                 using Stunts;
 
-                public delegate int Sum(Span<int> data);
+                public unsafe delegate int* Next(int* value);
 
                 public class Test
                 {
-                    public void Run()
-                    {
-                        Stunt.Of<Sum>();
-                        Stunt.Of<SpanAction<int, int>>();
-                    }
+                    public void Run() => Stunt.Of<Next>();
                 }
-                """, compileTimeStunts: true, allowUnsafe: false, LanguageVersion.CSharp12));
+                """, compileTimeStunts: false, allowUnsafe: true));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Contains("'Next.Invoke'", diagnostic.GetMessage());
+        }
+
+        [Fact]
+        public void DoesNotReportADelegateWhenBothFlagsAreOn()
+        {
+            Assert.Empty(Analyze(SpanDelegate));
+        }
+
+        [Fact]
+        public void DoesNotReportAnOrdinaryDelegate()
+        {
+            Assert.Empty(Analyze(
+                SpanDelegate.Replace("Span<int> data", "int[] data"),
+                compileTimeStunts: false, allowUnsafe: false, LanguageVersion.CSharp12));
         }
 
         const string SpanStunt = """
@@ -341,6 +384,18 @@ namespace Stunts.UnitTests
             public class Test
             {
                 public void Run() => Stunt.Of<Buffer>();
+            }
+            """;
+
+        const string SpanDelegate = """
+            using System;
+            using Stunts;
+
+            public delegate int Sum(Span<int> data);
+
+            public class Test
+            {
+                public void Run() => Stunt.Of<Sum>();
             }
             """;
 

@@ -139,10 +139,9 @@ namespace Stunts
 
         static ISymbol? Find(INamedTypeSymbol type, IAssemblySymbol assembly, bool constructors, Func<ITypeSymbol, bool> matches)
         {
-            // A delegate stunt does not pass a ref struct or pointer through the pipeline: no
-            // build property or language version makes its generated code compile.
+            // A delegate stunt intercepts the Invoke method of the delegate.
             if (type.TypeKind == TypeKind.Delegate)
-                return null;
+                return type.DelegateInvokeMethod is IMethodSymbol invoke && Uses(invoke, matches) ? invoke : null;
 
             if (type.TypeKind == TypeKind.Interface)
             {

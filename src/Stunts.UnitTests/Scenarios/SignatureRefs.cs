@@ -1,5 +1,6 @@
 #pragma warning disable CS0436
 using System;
+using System.Buffers;
 using System.Reflection;
 using Xunit;
 
@@ -62,6 +63,14 @@ namespace Stunts.Scenarios.SignatureRefs
         public virtual void Reset(out int* value) => value = null;
     }
 
+    public delegate int Sum(Span<int> data);
+
+    public delegate Span<int> Slice(Span<int> data, int start);
+
+    public delegate bool TryRead(ReadOnlySpan<int> data, ref Token token, out int value);
+
+    public unsafe delegate int* Advance(int* value, ref int* cursor);
+
     public unsafe class Test : IRunnable
     {
         public void Run()
@@ -74,6 +83,12 @@ namespace Stunts.Scenarios.SignatureRefs
             SpanAndOutArgumentsRoundTrip();
             RefStructPropertyReturnsThroughHolder();
             PointerOutputsRoundTrip();
+            DelegateSpanIsVisibleToTheBehavior();
+            DelegateWithoutImplementationLeavesTheSpanToTheBehavior();
+            DelegateSpanReturnProceedsThroughStructRef();
+            DelegateRefStructByReferenceRoundTrips();
+            DelegatePointersRoundTrip();
+            FrameworkDelegatesClosedOverASpanForward();
         }
 
         static void RefReadonlyKeepsTheModifierAndTheValue()
@@ -200,6 +215,114 @@ namespace Stunts.Scenarios.SignatureRefs
                 invocation => invocation.MethodBase.Name == nameof(Reader.Reset));
             reader.Reset(out current);
             Assert.Equal(address, (nint)current);
+        }
+
+        static void DelegateSpanIsVisibleToTheBehavior()
+        {
+            Sum implementation = data =>
+            {
+                var total = 0;
+                foreach (var item in data)
+                    total += item;
+                return total;
+            };
+            Sum sum = Stunt.For<Sum>(implementation).AddBehavior((invocation, next) =>
+            {
+                var span = (SpanRef<int>)invocation.Arguments.GetValue("data")!;
+                span.Value[0] = 10;
+                return next(invocation, next);
+            }).ToObject();
+
+            Assert.Equal(15, sum(new[] { 1, 2, 3 }));
+        }
+
+        static void DelegateWithoutImplementationLeavesTheSpanToTheBehavior()
+        {
+            Sum sum = Stunt.For<Sum>().AddBehavior((invocation, next) =>
+                invocation.CreateValueReturn(invocation.Arguments.Get<SpanRef<int>>("data").Value.Length),
+                invocation => !invocation.MethodBase.IsConstructor).ToObject();
+
+            Assert.Equal(3, sum(new[] { 1, 2, 3 }));
+
+            Sum unhandled = Stunt.Of<Sum>();
+            Assert.Throws<NotImplementedException>(() => unhandled(new[] { 1 }));
+        }
+
+        static void DelegateSpanReturnProceedsThroughStructRef()
+        {
+            Slice implementation = (data, start) => data[start..];
+            Slice slice = Stunt.For<Slice>(implementation).AddBehavior((invocation, next) =>
+            {
+                invocation.Arguments.SetValue("start", 2);
+                return next(invocation, next);
+            }).ToObject();
+
+            var values = new[] { 4, 5, 6 };
+            var rest = slice(values, 1);
+
+            Assert.Equal(1, rest.Length);
+            Assert.Equal(6, rest[0]);
+        }
+
+        static void DelegateRefStructByReferenceRoundTrips()
+        {
+            TryRead implementation = (ReadOnlySpan<int> data, ref Token token, out int value) =>
+            {
+                value = data[token.Value];
+                token = new Token(token.Value + 1);
+                return true;
+            };
+            TryRead read = Stunt.Of<TryRead>(implementation);
+
+            var token = new Token(1);
+            Assert.True(read(new[] { 7, 8, 9 }, ref token, out var value));
+            Assert.Equal(8, value);
+            Assert.Equal(2, token.Value);
+
+            TryRead handled = Stunt.For<TryRead>().AddBehavior((invocation, next) =>
+            {
+                invocation.Arguments.Get<StructRef<Token>>("token").Value = new Token(5);
+                return invocation.CreateValueReturn(false, invocation.Arguments.SetValue("value", 42));
+            }, invocation => !invocation.MethodBase.IsConstructor).ToObject();
+
+            Assert.False(handled(new[] { 7 }, ref token, out value));
+            Assert.Equal(42, value);
+            Assert.Equal(5, token.Value);
+        }
+
+        static void DelegatePointersRoundTrip()
+        {
+            int* values = stackalloc int[] { 3, 5, 8 };
+            Advance implementation = (int* value, ref int* cursor) =>
+            {
+                cursor = value + 1;
+                return value + 2;
+            };
+            Advance advance = Stunt.For<Advance>(implementation).AddBehavior((invocation, next) =>
+            {
+                var pointer = (PointerRef)invocation.Arguments.GetValue("value")!;
+                *(int*)pointer.Value = 4;
+                return next(invocation, next);
+            }).ToObject();
+
+            int* cursor = null;
+            var last = advance(values, ref cursor);
+
+            Assert.Equal(4, values[0]);
+            Assert.Equal(5, *cursor);
+            Assert.Equal(8, *last);
+        }
+
+        static void FrameworkDelegatesClosedOverASpanForward()
+        {
+            SpanAction<int, int> fill = Stunt.Of<SpanAction<int, int>>((span, value) => span.Fill(value));
+            var filled = new int[2];
+            fill(filled, 7);
+            Assert.Equal(new[] { 7, 7 }, filled);
+
+            Func<int[], Span<int>> implementation = array => array;
+            Func<int[], Span<int>> wrap = Stunt.Of<Func<int[], Span<int>>>(implementation);
+            Assert.Equal(2, wrap(filled).Length);
         }
     }
 }

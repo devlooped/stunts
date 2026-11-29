@@ -219,10 +219,8 @@ runtime for Native AOT consumers.
 `UnsafeSignatureAnalyzer` reports `ST009` and `ST023` where a stunt is asked for: a call to a
 generator method, or a registration attribute of the assembly (`SymbolExtensions.IsRegistrationAttribute`,
 shared with the generator). It walks what the generator intercepts: overridable and interface
-members, and for compile-time stunts the accessible constructors of the base class (run-time
-stunts do not intercept constructors). Delegate stunts are left out: `DelegateScaffold` passes the
-arguments of `Invoke` to `MethodInvocation.Create` without holders, so a ref struct or pointer in
-a delegate signature does not compile under any setting.
+members, the `Invoke` method of a delegate, and for compile-time stunts the accessible constructors
+of the base class (run-time stunts do not intercept constructors).
 
 Visual Basic only supports run-time stunts: `Stunts.targets` forces `EnableCompileTimeStunts`
 to false for VB and warns (`ST011`) unless Stunts.DynamicProxy is installed. `GenericWrapperAnalyzer`
@@ -345,6 +343,9 @@ overload limit use an `ArgumentCollection` instead. Ref-struct and pointer acces
 holder path as methods. Ref-struct holders are invalidated in `finally`, including constructor
 interception; constructor output arguments already initialized by the base call must be preserved.
 Mixed holder and ordinary `ref`/`out` signatures copy pipeline outputs back to the caller.
+`DelegateScaffold` writes the `Invoke` of a delegate stunt itself (`CSharpRewrite` skips it), with
+the same holders (`CSharpRewrite.CreateHolder`, `HolderType`). Its implementation lambda reads
+every argument, holders included, from the invocation, so a behavior can replace them.
 
 `InterfaceImplementation` is shared by the analyzer and generator. `ST012` rejects abstract
 interface members inaccessible to the consuming assembly, including internal setters:

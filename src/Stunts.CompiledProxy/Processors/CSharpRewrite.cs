@@ -56,6 +56,66 @@ namespace Stunts.Processors
             return syntax = new CSharpRewriteVisitor(virtualEvents).Visit(syntax);
         }
 
+        // The holder that carries a ref struct or pointer parameter through the pipeline.
+        internal static ExpressionSyntax CreateHolder(ParameterSyntax parameter)
+        {
+            if (parameter.HasAnnotation(Annotations.PointerRef))
+            {
+                return ObjectCreationExpression(
+                    IdentifierName("PointerRef"),
+                    Argument(CastExpression(
+                        PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))),
+                        IdentifierName(parameter.Identifier))));
+            }
+
+            return ObjectCreationExpression(
+                HolderType(parameter.Type!),
+                RefSlot(parameter));
+        }
+
+        // The slot of a ref struct parameter, which its holder points at.
+        internal static ArgumentSyntax RefSlot(ParameterSyntax parameter)
+        {
+            ExpressionSyntax target = IdentifierName(parameter.Identifier);
+            if (parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) || parameter.Modifiers.Any(SyntaxKind.InKeyword))
+            {
+                target = InvocationExpression(
+                    MemberAccessExpression(ParseName("global::System.Runtime.CompilerServices.Unsafe"), IdentifierName("AsRef")),
+                    Argument(target).WithRefKindKeyword(Token(SyntaxKind.InKeyword)));
+            }
+
+            return Argument(target).WithRefKindKeyword(Token(SyntaxKind.RefKeyword));
+        }
+
+        internal static TypeSyntax HolderType(TypeSyntax type)
+        {
+            var inner = type is RefTypeSyntax refType ? refType.Type : type;
+            if (TrySpan(inner, "Span", out var argument))
+                return GenericName("SpanRef", argument);
+            if (TrySpan(inner, "ReadOnlySpan", out argument))
+                return GenericName("ReadOnlySpanRef", argument);
+            if (inner is PointerTypeSyntax || inner is FunctionPointerTypeSyntax)
+                return IdentifierName("PointerRef");
+            return GenericName("StructRef", inner);
+        }
+
+        static bool TrySpan(TypeSyntax type, string name, out TypeSyntax argument)
+        {
+            switch (type)
+            {
+                case GenericNameSyntax generic when generic.Identifier.ValueText == name && generic.TypeArgumentList.Arguments.Count == 1:
+                    argument = generic.TypeArgumentList.Arguments[0];
+                    return true;
+                case QualifiedNameSyntax qualified:
+                    return TrySpan(qualified.Right, name, out argument);
+                case AliasQualifiedNameSyntax alias:
+                    return TrySpan(alias.Name, name, out argument);
+                default:
+                    argument = type;
+                    return false;
+            }
+        }
+
         class EventVisitor : CSharpSyntaxWalker
         {
             public List<TypeDeclarationSyntax> Types { get; } = new();
@@ -932,64 +992,6 @@ namespace Stunts.Processors
 
             static string HolderName(string parameter, string prefix)
                 => prefix + prefix + "argument_" + parameter;
-
-            static ExpressionSyntax CreateHolder(ParameterSyntax parameter)
-            {
-                if (parameter.HasAnnotation(Annotations.PointerRef))
-                {
-                    return ObjectCreationExpression(
-                        IdentifierName("PointerRef"),
-                        Argument(CastExpression(
-                            PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))),
-                            IdentifierName(parameter.Identifier))));
-                }
-
-                return ObjectCreationExpression(
-                    HolderType(parameter.Type!),
-                    RefSlot(parameter));
-            }
-
-            static ArgumentSyntax RefSlot(ParameterSyntax parameter)
-            {
-                ExpressionSyntax target = IdentifierName(parameter.Identifier);
-                if (parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) || parameter.Modifiers.Any(SyntaxKind.InKeyword))
-                {
-                    target = InvocationExpression(
-                        MemberAccessExpression(ParseName("global::System.Runtime.CompilerServices.Unsafe"), IdentifierName("AsRef")),
-                        Argument(target).WithRefKindKeyword(Token(SyntaxKind.InKeyword)));
-                }
-
-                return Argument(target).WithRefKindKeyword(Token(SyntaxKind.RefKeyword));
-            }
-
-            static TypeSyntax HolderType(TypeSyntax type)
-            {
-                var inner = type is RefTypeSyntax refType ? refType.Type : type;
-                if (TrySpan(inner, "Span", out var argument))
-                    return GenericName("SpanRef", argument);
-                if (TrySpan(inner, "ReadOnlySpan", out argument))
-                    return GenericName("ReadOnlySpanRef", argument);
-                if (inner is PointerTypeSyntax || inner is FunctionPointerTypeSyntax)
-                    return IdentifierName("PointerRef");
-                return GenericName("StructRef", inner);
-            }
-
-            static bool TrySpan(TypeSyntax type, string name, out TypeSyntax argument)
-            {
-                switch (type)
-                {
-                    case GenericNameSyntax generic when generic.Identifier.ValueText == name && generic.TypeArgumentList.Arguments.Count == 1:
-                        argument = generic.TypeArgumentList.Arguments[0];
-                        return true;
-                    case QualifiedNameSyntax qualified:
-                        return TrySpan(qualified.Right, name, out argument);
-                    case AliasQualifiedNameSyntax alias:
-                        return TrySpan(alias.Name, name, out argument);
-                    default:
-                        argument = type;
-                        return false;
-                }
-            }
 
             static InvocationExpressionSyntax RewriteCall(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string prefix)
             {
