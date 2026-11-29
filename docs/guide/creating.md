@@ -1,0 +1,155 @@
+---
+title: Creating stunts
+---
+
+# Creating stunts
+
+The `Stunt` class has four entry points:
+
+{.table}
+| API | Returns | Use it to |
+| --- | --- | --- |
+| `Stunt.Of<T>(...)` | `T` | Get a stunt, with no behavior to configure yet. |
+| `Stunt.For<T>(...)` | `StuntReference<T>` | Create a stunt and configure its behaviors. |
+| `Stunt.Get<T>(T stunt)` | `StuntReference<T>` | Configure a stunt created earlier. |
+| `Stunt.Builder()` | `StuntBuilder` | Configure behaviors once, and build many stunts with them. |
+
+## Of, For and Get
+
+`StuntReference<T>` implements `IStunt`, so `AddBehavior` and `InsertBehavior` apply to it and
+return it for chaining. `ToObject()` returns the stunt:
+
+```csharp
+var stunt = Stunt.For<ICalculator>();
+ICalculator calc = stunt.ToObject();
+
+stunt.AddBehavior((call, next) => ...);
+```
+
+`Stunt.Of<T>` returns the stunt directly, and `Stunt.Get` gets a reference to it later:
+
+```csharp
+ICalculator calc = Stunt.Of<ICalculator>();
+
+Stunt.Get(calc).AddBehavior((call, next) => ...);
+```
+
+Behaviors added after the stunt exists change its live pipeline: the next call already sees them.
+
+> [!NOTE]
+> `StuntReference<T>` also converts implicitly to `T`, but C# doesn't allow user-defined
+> conversions to interfaces, so the conversion only applies to class and delegate stunts.
+> `ToObject()` always works. Members called on the reference itself (`ToString`, `Equals`,
+> `GetHashCode`) are the reference's, not the stunt's.
+
+## When the stunt is constructed
+
+`Stunt.For<T>` doesn't construct the stunt right away: the first `ToObject()` call does, with
+the behaviors added so far already in place. Those behaviors see the constructor call, and virtual
+members a base class constructor invokes:
+
+```csharp
+public class Greeter
+{
+    public Greeter() => Seen = Name();
+    public string Seen { get; }
+    public virtual string Name() => "base";
+}
+
+Greeter greeter = Stunt.For<Greeter>()
+    .AddBehavior((call, next) => call.MethodBase.Name == nameof(Greeter.Name)
+        ? call.CreateValueReturn("stunt")
+        : next(call, next))
+    .ToObject();
+
+// greeter.Seen == "stunt"
+```
+
+## Classes and constructor arguments
+
+A class stunt overrides the virtual and abstract members of its base class. Arguments passed to
+`Of`, `For` or `Build` go to the base class constructor with matching parameters:
+
+```csharp
+Repository repository = Stunt.Of<Repository>("Server=.;Database=test");
+```
+
+The base class can't be sealed (`ST003`) and needs an accessible constructor (`ST006`).
+Non-virtual members can't be intercepted: they run as declared.
+
+## Additional interfaces
+
+The `T1` to `T8` type parameters add interfaces to the stunt. A base class, when there is one,
+goes first, as in a C# type declaration (`ST001`):
+
+```csharp
+var stunt = Stunt.For<Repository, IDisposable>("Server=.;Database=test");
+IDisposable disposable = (IDisposable)stunt.ToObject();
+```
+
+## Delegates
+
+A delegate stunt is a delegate whose invocations go through the pipeline. The delegate must be the
+only type argument (`ST010`). Pass an implementation, and `next` reaches it:
+
+```csharp
+var add = Stunt.For<Func<int, int, int>>((x, y) => x + y)
+    .AddBehavior((call, next) =>
+    {
+        call.Arguments.Set(0, 10);
+        return next(call, next);
+    })
+    .ToObject();
+
+add(1, 2); // 12
+```
+
+## The builder
+
+When several stunts need the same behaviors, `Stunt.Builder()` collects them once. Its `Build<T>`
+overloads mirror `Stunt.Of<T>` (constructor arguments, delegates, additional interfaces):
+
+```csharp
+var builder = Stunt.Builder()
+    .AddBehavior(new RecordingBehavior())
+    .AddBehavior(new DefaultValueBehavior());
+
+ICalculator calculator = builder.Build<ICalculator>();
+IServiceProvider services = builder.Build<IServiceProvider>();
+```
+
+The behaviors are in the pipeline before each stunt is constructed, so they also intercept virtual
+members called from base class constructors.
+
+Each `Build` call takes a snapshot of the behaviors configured at that point: behaviors added to the
+builder afterwards don't reach the stunts already built. The behavior *instances* are shared, so a
+single `RecordingBehavior` records the calls of every stunt from that builder. A behavior with state
+of its own per stunt is registered as a factory instead, and each stunt gets a new instance:
+
+```csharp
+var builder = Stunt.Builder()
+    .AddBehavior(() => new RecordingBehavior())        // one recorder per stunt
+    .AddBehavior<NotifyPropertyChangeBehavior>();     // the same, for a parameterless constructor
+```
+
+Behaviors that implement `ICloneable`, such as `NotifyPropertyChangeBehavior` and
+`SynchronizedBehavior`, are cloned for each built stunt even when added as instances.
+
+## Visual Basic
+
+`Stunt.vb` has the same API. Two differences come from the language:
+
+- The `Widening` conversion to `T` has the same interface limitation as in C#, so use `ToObject()`.
+- VB can't constrain a type parameter to `System.Delegate`, so the delegate overloads of `Of` and
+  `For` take any `T`. A call passing a lone `Nothing` is ambiguous: write
+  `Stunt.Of(Of IFoo)(New Object() {Nothing})` instead.
+
+```vbnet
+Dim stunt = Stunt.For(Of ICalculator)()
+Dim calc As ICalculator = stunt.ToObject()
+
+stunt.AddBehavior(New DefaultValueBehavior())
+```
+
+Visual Basic projects create stunts at run time, with the Stunts.DynamicProxy package: see
+[Compile time and run time](generation.md).

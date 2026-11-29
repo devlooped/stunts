@@ -1,0 +1,66 @@
+---
+title: Compile time and run time
+---
+
+# Compile time and run time
+
+By default, a Roslyn source generator writes the stunts at compile time. Nothing is generated while
+your program runs, which is what makes Stunts work where `Reflection.Emit` is forbidden or limited:
+physical iOS devices, game consoles and [Native AOT](aot.md).
+
+## Seeing the generated code
+
+The generated stunts are regular C#. To keep them on disk, set:
+
+```xml
+<PropertyGroup>
+  <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+</PropertyGroup>
+```
+
+They are written under `obj/`, in the folder of the Stunts generator.
+
+## What compile-time stunts support
+
+Optional parameters, inherited generic constraints, long signatures, `ref` and `out` arguments,
+spans and other ref structs, default interface members, events, indexers, and nested types.
+Ref-struct and pointer signatures need `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` (`ST009`).
+
+What can't be proxied is reported at the call that asks for it: see [Diagnostics](diagnostics.md).
+Internal interface members are supported when the stunt is in the same assembly, or in a friend
+assembly through `InternalsVisibleTo`.
+
+## The generation cache
+
+Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard
+.NET `.gitignore` already excludes. A later build reuses a stunt as long as the types it implements
+keep the same declarations and member signatures, so changing method bodies, tests or unrelated
+types doesn't generate it again. Every project of the repository shares the cache, so an interface
+used by several test projects is generated once.
+
+{.table}
+| Property | Effect |
+| --- | --- |
+| `StuntsCacheDir` | Another folder for the cache. |
+| `EnableStuntsCache` | `false` generates every stunt on every build. |
+
+## Run-time stunts
+
+Projects that can't or don't want to use compile-time stunts install Stunts.DynamicProxy, which
+creates the proxies at run time with Castle.Core:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Stunts.DynamicProxy" Version="..." />
+</ItemGroup>
+```
+
+The package sets `EnableCompileTimeStunts` to `false`. A project without compile-time stunts and
+without Stunts.DynamicProxy gets warning `ST011`.
+
+Visual Basic only supports run-time stunts, so VB projects always need Stunts.DynamicProxy.
+
+## Proxies by hand
+
+The pipeline doesn't need generated proxies: the [ManualStunts](https://www.nuget.org/packages/ManualStunts)
+package has the behavior pipeline alone, for proxies you write yourself.

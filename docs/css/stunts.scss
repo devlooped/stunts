@@ -1,0 +1,526 @@
+// The styles of this site, loaded after the theme's (template_theme_override_styles in
+// config.scriban). The palette comes from the logo: the .NET purple of the helmet
+// (docs/images/icon.svg) and the violet-to-teal gradient of the artwork (docs/images/hero.jpg).
+// Everything else reads the theme's variables, so both modes follow.
+
+// ---------------------------------------------------------------------------
+// The palette
+// ---------------------------------------------------------------------------
+// The same tokens as the theme's lunet-theme-vars mixin (dist/.lunet/css/main.scss), plus the
+// brand ones: Bootstrap compiles its own blue into buttons and focus rings, so `primary` and
+// `accent` repaint those below.
+
+$stunts-light: (
+    background: #fbfaff,
+    foreground: #17122e,
+    cursor: #512bd4,
+    border: rgba(23, 18, 46, 0.12),
+    borderStrong: rgba(23, 18, 46, 0.24),
+    surface1: #f3f0fd,
+    surface2: #e8e2fb,
+    codeBg: #f4f1fd,
+    codeInlineBg: #ece7fb,
+    codeSelectionBg: #d9cff8,
+    blockquoteBg: rgba(81, 43, 212, 0.05),
+    blockquoteBorder: #0a7c88,
+
+    black: #e8e2fb,
+    red: #c92a52,
+    green: #1d7f4a,
+    yellow: #9a5f00,
+    blue: #512bd4,
+    magenta: #8b2fc9,
+    cyan: #0a7c88,
+    white: #4a4470,
+    brightBlack: #a59fc7,
+    brightRed: #e0476b,
+    brightGreen: #2a9a5c,
+    brightYellow: #b87400,
+    brightBlue: #6a46e6,
+    brightMagenta: #a24fdb,
+    brightCyan: #0aa2b0,
+    brightWhite: #17122e,
+
+    prismText: #221c40,
+    prismInline: #8b2fc9,
+    prismComment: #6f6a8f,
+    prismPunctuation: #575173,
+    prismNumber: #a35200,
+    prismString: #0f7a5a,
+    prismOperator: #3d3760,
+    prismKeyword: #512bd4,
+    prismKeywordAlt: #a3237f,
+    prismFunction: #0f62a8,
+    prismClassName: #0a7c88,
+    prismTag: #512bd4,
+    prismTagPunctuation: #6f6a8f,
+    prismAttrName: #0a7c88,
+    prismAttrValue: #0f7a5a,
+    prismRegex: #c92a52,
+    prismImportant: #512bd4,
+    prismLineHighlightBg: rgba(81, 43, 212, 0.08),
+    prismLineHighlightBorder: #512bd4,
+    prismToolbar: #575173,
+
+    primary: #512bd4,
+    primaryHover: #4322b5,
+    onPrimary: #ffffff,
+    accent: #0a7c88,
+    accentHover: #086570,
+    onAccent: #ffffff,
+    glowA: rgba(139, 59, 232, 0.22),
+    glowB: rgba(20, 184, 196, 0.18)
+);
+
+$stunts-dark: (
+    background: #0c0a1d,
+    foreground: #e7e4f7,
+    cursor: #a78bfa,
+    border: rgba(231, 228, 247, 0.14),
+    borderStrong: rgba(231, 228, 247, 0.26),
+    surface1: #141130,
+    surface2: #1d1944,
+    codeBg: #110e27,
+    codeInlineBg: #1c1840,
+    codeSelectionBg: #3b3080,
+    blockquoteBg: rgba(167, 139, 250, 0.07),
+    blockquoteBorder: #2dd4d4,
+
+    black: #1d1944,
+    red: #ff6b8b,
+    green: #4fd18b,
+    yellow: #f5b84d,
+    blue: #a78bfa,
+    magenta: #d38cf5,
+    cyan: #2dd4d4,
+    white: #b9b4d6,
+    brightBlack: #4a4470,
+    brightRed: #ff8fa6,
+    brightGreen: #74e0a6,
+    brightYellow: #ffcc70,
+    brightBlue: #c4b5fd,
+    brightMagenta: #e3b0fa,
+    brightCyan: #67e8e8,
+    brightWhite: #f1eefc,
+
+    prismText: #e7e4f7,
+    prismInline: #e3a6ff,
+    prismComment: #8580a8,
+    prismPunctuation: #b9b4d6,
+    prismNumber: #f5b84d,
+    prismString: #7ee2c0,
+    prismOperator: #c9c4e6,
+    prismKeyword: #a78bfa,
+    prismKeywordAlt: #f08bd0,
+    prismFunction: #8fd3ff,
+    prismClassName: #2dd4d4,
+    prismTag: #a78bfa,
+    prismTagPunctuation: #8a85ad,
+    prismAttrName: #8fd3ff,
+    prismAttrValue: #7ee2c0,
+    prismRegex: #ff8fa6,
+    prismImportant: #c4b5fd,
+    prismLineHighlightBg: rgba(167, 139, 250, 0.12),
+    prismLineHighlightBorder: #a78bfa,
+    prismToolbar: #b9b4d6,
+
+    primary: #6d4aff,
+    primaryHover: #8467ff,
+    onPrimary: #ffffff,
+    accent: #2dd4d4,
+    accentHover: #67e8e8,
+    onAccent: #0c0a1d,
+    glowA: rgba(139, 59, 232, 0.35),
+    glowB: rgba(45, 212, 212, 0.22)
+);
+
+@function rgb-list($color) {
+    @return red($color), green($color), blue($color);
+}
+
+@mixin stunts-theme($t) {
+    $background: map-get($t, background);
+    $foreground: map-get($t, foreground);
+
+    --lunet-color-background: #{$background};
+    --lunet-color-background-rgb: #{rgb-list($background)};
+    --lunet-color-foreground: #{$foreground};
+    --lunet-color-foreground-rgb: #{rgb-list($foreground)};
+    --lunet-color-cursor: #{map-get($t, cursor)};
+    --lunet-color-surface-1: #{map-get($t, surface1)};
+    --lunet-color-surface-2: #{map-get($t, surface2)};
+    --lunet-color-border: #{map-get($t, border)};
+    --lunet-color-border-strong: #{map-get($t, borderStrong)};
+
+    --lunet-color-black: #{map-get($t, black)};
+    --lunet-color-red: #{map-get($t, red)};
+    --lunet-color-green: #{map-get($t, green)};
+    --lunet-color-yellow: #{map-get($t, yellow)};
+    --lunet-color-blue: #{map-get($t, blue)};
+    --lunet-color-magenta: #{map-get($t, magenta)};
+    --lunet-color-cyan: #{map-get($t, cyan)};
+    --lunet-color-white: #{map-get($t, white)};
+    --lunet-color-bright-black: #{map-get($t, brightBlack)};
+    --lunet-color-bright-red: #{map-get($t, brightRed)};
+    --lunet-color-bright-green: #{map-get($t, brightGreen)};
+    --lunet-color-bright-yellow: #{map-get($t, brightYellow)};
+    --lunet-color-bright-blue: #{map-get($t, brightBlue)};
+    --lunet-color-bright-magenta: #{map-get($t, brightMagenta)};
+    --lunet-color-bright-cyan: #{map-get($t, brightCyan)};
+    --lunet-color-bright-white: #{map-get($t, brightWhite)};
+
+    --lunet-code-bg: #{map-get($t, codeBg)};
+    --lunet-code-inline-bg: #{map-get($t, codeInlineBg)};
+    --lunet-code-selection-bg: #{map-get($t, codeSelectionBg)};
+    --lunet-blockquote-bg: #{map-get($t, blockquoteBg)};
+    --lunet-blockquote-border: #{map-get($t, blockquoteBorder)};
+
+    --lunet-prism-text: #{map-get($t, prismText)};
+    --lunet-prism-inline-color: #{map-get($t, prismInline)};
+    --lunet-prism-comment: #{map-get($t, prismComment)};
+    --lunet-prism-punctuation: #{map-get($t, prismPunctuation)};
+    --lunet-prism-number: #{map-get($t, prismNumber)};
+    --lunet-prism-string: #{map-get($t, prismString)};
+    --lunet-prism-operator: #{map-get($t, prismOperator)};
+    --lunet-prism-keyword: #{map-get($t, prismKeyword)};
+    --lunet-prism-keyword-alt: #{map-get($t, prismKeywordAlt)};
+    --lunet-prism-function: #{map-get($t, prismFunction)};
+    --lunet-prism-class-name: #{map-get($t, prismClassName)};
+    --lunet-prism-tag: #{map-get($t, prismTag)};
+    --lunet-prism-tag-punctuation: #{map-get($t, prismTagPunctuation)};
+    --lunet-prism-attr-name: #{map-get($t, prismAttrName)};
+    --lunet-prism-attr-value: #{map-get($t, prismAttrValue)};
+    --lunet-prism-regex: #{map-get($t, prismRegex)};
+    --lunet-prism-important: #{map-get($t, prismImportant)};
+    --lunet-prism-line-highlight-bg: #{map-get($t, prismLineHighlightBg)};
+    --lunet-prism-line-highlight-border: #{map-get($t, prismLineHighlightBorder)};
+    --lunet-prism-toolbar-foreground: #{map-get($t, prismToolbar)};
+
+    --stunts-primary: #{map-get($t, primary)};
+    --stunts-primary-rgb: #{rgb-list(map-get($t, primary))};
+    --stunts-primary-hover: #{map-get($t, primaryHover)};
+    --stunts-on-primary: #{map-get($t, onPrimary)};
+    --stunts-accent: #{map-get($t, accent)};
+    --stunts-accent-hover: #{map-get($t, accentHover)};
+    --stunts-on-accent: #{map-get($t, onAccent)};
+    --stunts-glow-a: #{map-get($t, glowA)};
+    --stunts-glow-b: #{map-get($t, glowB)};
+
+    --bs-primary: var(--stunts-primary);
+    --bs-primary-rgb: var(--stunts-primary-rgb);
+    // Bootstrap paints links with the -rgb variables, which the theme leaves at Bootstrap's blue.
+    --bs-link-color-rgb: #{rgb-list(map-get($t, blue))};
+    --bs-link-hover-color-rgb: #{rgb-list(map-get($t, brightBlue))};
+    --bs-code-color: var(--lunet-prism-inline-color);
+}
+
+// The same selectors as the theme, so these win by coming later.
+:root,
+:root[data-bs-theme="light"] {
+    @include stunts-theme($stunts-light);
+}
+
+:root[data-bs-theme="dark"] {
+    @include stunts-theme($stunts-dark);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root[data-lunet-theme-mode="system"]:not([data-bs-theme]) {
+        @include stunts-theme($stunts-dark);
+    }
+}
+
+::selection {
+    background-color: var(--lunet-code-selection-bg);
+}
+
+// ---------------------------------------------------------------------------
+// Bootstrap colors compiled into the theme
+// ---------------------------------------------------------------------------
+
+.btn-primary {
+    --bs-btn-bg: var(--stunts-primary);
+    --bs-btn-border-color: var(--stunts-primary);
+    --bs-btn-color: var(--stunts-on-primary);
+    --bs-btn-hover-bg: var(--stunts-primary-hover);
+    --bs-btn-hover-border-color: var(--stunts-primary-hover);
+    --bs-btn-hover-color: var(--stunts-on-primary);
+    --bs-btn-active-bg: var(--stunts-primary-hover);
+    --bs-btn-active-border-color: var(--stunts-primary-hover);
+    --bs-btn-active-color: var(--stunts-on-primary);
+    --bs-btn-focus-shadow-rgb: var(--stunts-primary-rgb);
+}
+
+.btn-info {
+    --bs-btn-bg: var(--stunts-accent);
+    --bs-btn-border-color: var(--stunts-accent);
+    --bs-btn-color: var(--stunts-on-accent);
+    --bs-btn-hover-bg: var(--stunts-accent-hover);
+    --bs-btn-hover-border-color: var(--stunts-accent-hover);
+    --bs-btn-hover-color: var(--stunts-on-accent);
+    --bs-btn-active-bg: var(--stunts-accent-hover);
+    --bs-btn-active-border-color: var(--stunts-accent-hover);
+    --bs-btn-active-color: var(--stunts-on-accent);
+}
+
+.form-control:focus {
+    border-color: var(--stunts-primary);
+    box-shadow: 0 0 0 0.2rem rgba(var(--stunts-primary-rgb), 0.25);
+}
+
+.nav-pills {
+    --bs-nav-pills-link-active-bg: var(--stunts-primary);
+    --bs-nav-pills-link-active-color: var(--stunts-on-primary);
+}
+
+// ---------------------------------------------------------------------------
+// Top navigation bar right-side icon buttons (theme toggle, Sponsor, NuGet, GitHub)
+// ---------------------------------------------------------------------------
+// Match the box spacing of the search magnifying glass (.input-group-text: 0.375rem 0.75rem
+// around a 1rem icon) and clear the template's text-button margins and padding on icons.
+
+#lunet .navbar .navbar-right {
+    .navbar-nav {
+        flex-direction: row;
+        gap: 0.5rem;
+
+        li {
+            margin-right: 0;
+        }
+    }
+
+    .btn,
+    .navbar-nav a.btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
+        gap: 0;
+        padding: 0.375rem 0.75rem;
+        font-size: 1rem;
+        line-height: 1.5;
+        border: var(--bs-border-width) solid transparent;
+
+        i.bi,
+        .bi {
+            margin-right: 0;
+            padding: 0;
+        }
+    }
+
+    .btn-outline-secondary,
+    .lunet-theme-toggle {
+        border-color: var(--lunet-color-border-strong);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The home page (readme.md)
+// ---------------------------------------------------------------------------
+
+.stunts-gradient-text {
+    background-image: linear-gradient(90deg, var(--lunet-color-magenta), var(--lunet-color-cyan));
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+}
+
+.stunts-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    align-items: center;
+    padding: 3rem 0 2rem;
+
+    @media (min-width: 992px) {
+        grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+    }
+
+    h1 {
+        margin: 0 0 1rem;
+        font-size: clamp(2rem, 4.2vw, 3.1rem);
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+    }
+
+    .lead {
+        max-width: 40rem;
+    }
+
+    // The install command: Prism wraps the block in div.code-toolbar, which carries the copy button,
+    // so the wrapper is what gets narrow.
+    div.code-toolbar {
+        max-width: 26rem;
+        margin-top: 1.5rem;
+    }
+
+    pre[class*="language-"] {
+        margin: 0;
+    }
+}
+
+.stunts-eyebrow {
+    margin-bottom: 0.75rem;
+    color: var(--lunet-color-cyan);
+    font-family: var(--bs-font-monospace);
+    font-size: 0.85rem;
+    letter-spacing: 0.04em;
+}
+
+// The artwork, on a glow of the two brand colors.
+.stunts-hero-art {
+    position: relative;
+    z-index: 0;
+    justify-self: center;
+    width: min(100%, 22rem);
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: -12%;
+        z-index: -1;
+        background:
+            radial-gradient(circle at 30% 30%, var(--stunts-glow-a), transparent 60%),
+            radial-gradient(circle at 70% 75%, var(--stunts-glow-b), transparent 60%);
+        filter: blur(2.5rem);
+        pointer-events: none;
+    }
+
+    img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border: 1px solid var(--lunet-color-border-strong);
+        border-radius: 1.5rem;
+    }
+}
+
+.stunts-section-title {
+    margin: 3rem 0 0.35rem;
+    font-size: 1.5rem;
+    font-weight: 700;
+}
+
+.stunts-section-lead {
+    max-width: 46rem;
+    margin-bottom: 1.5rem;
+    opacity: 0.85;
+}
+
+.stunts-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 1rem;
+}
+
+.stunts-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 1.1rem 1.2rem;
+    border: 1px solid var(--lunet-color-border);
+    border-radius: 0.75rem;
+    background-color: var(--lunet-color-surface-1);
+    color: var(--bs-body-color);
+    text-decoration: none;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+
+    &:hover,
+    &:focus-visible {
+        border-color: var(--lunet-color-blue);
+        color: var(--bs-body-color);
+        transform: translateY(-2px);
+    }
+
+    .stunts-card-title {
+        display: flex;
+        align-items: center;
+        font-size: 1.1rem;
+        font-weight: 600;
+    }
+
+    .stunts-card-package {
+        color: var(--lunet-color-cyan);
+        font-family: var(--bs-font-monospace);
+        font-size: 0.8rem;
+        overflow-wrap: anywhere;
+    }
+
+    .stunts-card-note {
+        font-size: 0.9rem;
+        opacity: 0.85;
+    }
+
+    .bi {
+        margin-right: 0.6rem;
+        color: var(--lunet-color-blue);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .stunts-card {
+        transition: none;
+
+        &:hover,
+        &:focus-visible {
+            transform: none;
+        }
+    }
+}
+
+// Code samples in Bootstrap tabs (the home page and the install instructions).
+.stunts-tabs {
+    margin-bottom: 1.5rem;
+
+    .nav-tabs {
+        border-bottom-color: var(--lunet-color-border);
+    }
+
+    .nav-link {
+        color: var(--bs-body-color);
+        text-decoration: none;
+    }
+
+    .nav-link.active {
+        border-color: var(--lunet-color-border) var(--lunet-color-border) var(--lunet-code-bg);
+        background-color: var(--lunet-code-bg);
+        color: var(--lunet-color-blue);
+    }
+
+    pre[class*="language-"] {
+        margin-top: 0;
+        border-top-left-radius: 0;
+        border-top-right-radius: 0;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pages
+// ---------------------------------------------------------------------------
+
+// Wide tables (diagnostics, options) scroll inside the page instead of widening it.
+.js-toc-content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.js-toc-content img {
+    max-width: 100%;
+    height: auto;
+}
+
+// The .NET API reference: the summaries of this API are sentences, not labels, so in the lists of
+// members they read from the left, beside a column of names.
+@media (min-width: 576px) {
+    .api-dotnet-members .api-dotnet-member-title {
+        flex: 0 0 15rem;
+        max-width: none;
+    }
+
+    .api-dotnet-members .api-dotnet-member-summary {
+        max-width: none;
+        text-align: left;
+    }
+}

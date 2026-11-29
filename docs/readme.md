@@ -1,0 +1,194 @@
+---
+title: Home
+layout: simple
+og_type: website
+---
+
+<section class="stunts-hero">
+  <div>
+    <p class="stunts-eyebrow">Interception for .NET</p>
+    <h1>Objects that pull any <span class="stunts-gradient-text">stunt</span> you choreograph.</h1>
+    <p class="lead">
+      Stunts generates proxies at compile time and lets you configure them in code with a pipeline of
+      behaviors. Nothing is emitted at run time, so it runs everywhere .NET does: Native AOT, iOS devices
+      and game consoles included.
+    </p>
+    <div class="d-flex gap-3 mt-4 flex-wrap">
+      <a href="{{site.basepath}}/guide/" class="btn btn-primary btn-lg"><i class="bi bi-rocket-takeoff" aria-hidden="true"></i> Get started</a>
+      <a href="{{site.basepath}}/api/" class="btn btn-outline-secondary btn-lg"><i class="bi bi-braces" aria-hidden="true"></i> API reference</a>
+    </div>
+
+```bash
+dotnet add package Stunts
+```
+
+  </div>
+  <div class="stunts-hero-art">
+    <img src="{{site.basepath}}/images/hero.jpg" alt="The Stunts helmet" width="1024" height="1024">
+  </div>
+</section>
+
+<h2 class="stunts-section-title">Create, choreograph, call</h2>
+<p class="stunts-section-lead">
+  A stunt implements the interface, class or delegate you ask for. Every call goes through its behaviors,
+  in order, and any of them can answer, change the arguments, call the next one or throw.
+</p>
+<div class="stunts-tabs">
+  <ul class="nav nav-tabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" id="sample-tab-interface" data-bs-toggle="tab" data-bs-target="#sample-interface" type="button" role="tab" aria-controls="sample-interface" aria-selected="true">Interface</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="sample-tab-class" data-bs-toggle="tab" data-bs-target="#sample-class" type="button" role="tab" aria-controls="sample-class" aria-selected="false">Class</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="sample-tab-delegate" data-bs-toggle="tab" data-bs-target="#sample-delegate" type="button" role="tab" aria-controls="sample-delegate" aria-selected="false">Delegate</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="sample-tab-builder" data-bs-toggle="tab" data-bs-target="#sample-builder" type="button" role="tab" aria-controls="sample-builder" aria-selected="false">Builder</button>
+    </li>
+  </ul>
+  <div class="tab-content">
+    <div class="tab-pane show active" id="sample-interface" role="tabpanel" aria-labelledby="sample-tab-interface" tabindex="0">
+
+```csharp
+var stunt = Stunt.For<ICalculator>();
+ICalculator calc = stunt.ToObject();
+
+stunt.AddBehavior(
+    (call, next) => call.CreateValueReturn(call.Arguments.Get<int>("x") + call.Arguments.Get<int>("y")),
+    appliesTo: call => call.MethodBase.Name == nameof(ICalculator.Add));
+
+calc.Add(2, 3); // 5
+```
+
+</div>
+    <div class="tab-pane" id="sample-class" role="tabpanel" aria-labelledby="sample-tab-class" tabindex="0">
+
+```csharp
+public class Greeter
+{
+    public virtual string Greet(string name) => $"Hello, {name}";
+}
+
+Greeter greeter = Stunt.For<Greeter>()
+    .AddBehavior((call, next) =>
+    {
+        call.Arguments.Set(0, "Stunts");
+        return next(call, next);  // runs the base implementation
+    })
+    .ToObject();
+
+greeter.Greet("world"); // "Hello, Stunts"
+```
+
+</div>
+    <div class="tab-pane" id="sample-delegate" role="tabpanel" aria-labelledby="sample-tab-delegate" tabindex="0">
+
+```csharp
+var add = Stunt.For<Func<int, int, int>>((x, y) => x + y)
+    .AddBehavior((call, next) =>
+    {
+        call.Arguments.Set(0, 10);
+        return next(call, next);
+    })
+    .ToObject();
+
+add(1, 2); // 12
+```
+
+</div>
+    <div class="tab-pane" id="sample-builder" role="tabpanel" aria-labelledby="sample-tab-builder" tabindex="0">
+
+```csharp
+var recorder = new RecordingBehavior();
+var builder = Stunt.Builder()
+    .AddBehavior(recorder)
+    .AddBehavior(new DefaultValueBehavior());
+
+ICalculator calculator = builder.Build<ICalculator>();
+IServiceProvider services = builder.Build<IServiceProvider>();
+
+calculator.Add(2, 3);                   // 0, from DefaultValueBehavior
+services.GetService(typeof(string));    // null
+// recorder.Invocations has the calls of both: one recorder for every stunt the builder built
+```
+
+</div>
+  </div>
+</div>
+
+<h2 class="stunts-section-title">What you get</h2>
+<div class="stunts-cards">
+  <a class="stunts-card" href="{{site.basepath}}/guide/generation/">
+    <span class="stunts-card-title"><i class="bi bi-cpu" aria-hidden="true"></i>Compile-time proxies</span>
+    <span class="stunts-card-note">A Roslyn source generator writes the proxy for each type you create a stunt of, and caches it between builds.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/aot/">
+    <span class="stunts-card-title"><i class="bi bi-lightning-charge" aria-hidden="true"></i>Native AOT ready</span>
+    <span class="stunts-card-note">Stunts are created without reflection, from typed constructors a module initializer registers.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/behaviors/">
+    <span class="stunts-card-title"><i class="bi bi-diagram-3" aria-hidden="true"></i>Behavior pipeline</span>
+    <span class="stunts-card-note">A chain of responsibility you configure with lambdas or reusable IStuntBehavior classes.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/built-in/">
+    <span class="stunts-card-title"><i class="bi bi-boxes" aria-hidden="true"></i>Built-in behaviors</span>
+    <span class="stunts-card-note">Default values, equality, recording, exception mapping, property change notifications, forwarding.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/extensions/">
+    <span class="stunts-card-title"><i class="bi bi-plug" aria-hidden="true"></i>Production behaviors</span>
+    <span class="stunts-card-note">Logging, metrics and tracing, synchronization, data annotations and guards, in Stunts.Extensions.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/factories/">
+    <span class="stunts-card-title"><i class="bi bi-tools" aria-hidden="true"></i>Your own API</span>
+    <span class="stunts-card-note">Mark a factory with [StuntGenerator] and the generator follows it, generic wrappers included.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/diagnostics/">
+    <span class="stunts-card-title"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>Errors at build time</span>
+    <span class="stunts-card-note">Analyzers report what cannot be proxied at the call that asks for it, before anything runs.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/debugging/">
+    <span class="stunts-card-title"><i class="bi bi-bug" aria-hidden="true"></i>Debugger friendly</span>
+    <span class="stunts-card-note">Behaviors, invocations and results show up concisely in the debugger.</span>
+  </a>
+</div>
+
+<h2 class="stunts-section-title">Packages</h2>
+<p class="stunts-section-lead">
+  <code>Stunts</code> is all most projects need. The others add behaviors, switch to run-time proxies, or
+  give you the pipeline without any proxy generation.
+</p>
+<div class="stunts-cards">
+  <a class="stunts-card" href="https://www.nuget.org/packages/Stunts">
+    <span class="stunts-card-title"><i class="bi bi-box-seam" aria-hidden="true"></i>Stunts</span>
+    <span class="stunts-card-package">dotnet add package Stunts</span>
+    <span class="stunts-card-note">The runtime, the Stunt factory API, the source generator and the analyzers.</span>
+  </a>
+  <a class="stunts-card" href="https://www.nuget.org/packages/Stunts.Extensions">
+    <span class="stunts-card-title"><i class="bi bi-plug" aria-hidden="true"></i>Stunts.Extensions</span>
+    <span class="stunts-card-package">dotnet add package Stunts.Extensions</span>
+    <span class="stunts-card-note">Observability, synchronization, data annotation and guard behaviors.</span>
+  </a>
+  <a class="stunts-card" href="https://www.nuget.org/packages/Stunts.DynamicProxy">
+    <span class="stunts-card-title"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Stunts.DynamicProxy</span>
+    <span class="stunts-card-package">dotnet add package Stunts.DynamicProxy</span>
+    <span class="stunts-card-note">Run-time proxies on Castle.Core, for Visual Basic and projects without compile-time stunts.</span>
+  </a>
+  <a class="stunts-card" href="https://www.nuget.org/packages/ManualStunts">
+    <span class="stunts-card-title"><i class="bi bi-hand-index" aria-hidden="true"></i>ManualStunts</span>
+    <span class="stunts-card-package">dotnet add package ManualStunts</span>
+    <span class="stunts-card-note">The behavior pipeline alone, for proxies you write by hand.</span>
+  </a>
+</div>
+
+<p class="stunts-section-lead mt-5">
+  The name comes from <a href="http://xunitpatterns.com/Test%20Double.html">test doubles</a>, which in turn
+  come from the <a href="https://en.wikipedia.org/wiki/Stunt_double">stunt doubles</a> of film making.
+  Stunts provides the low-level building blocks; higher-level APIs, such as mocking libraries, are built on top.
+</p>
+<p class="stunts-section-lead">
+  Stunts is open source under the <a href="https://github.com/devlooped/stunts/blob/main/license.txt">MIT license</a>.
+  Its use is subject to the <a href="https://github.com/devlooped/stunts/blob/main/osmfeula.txt">Open Source Maintenance Fee EULA</a>:
+  if you use it to generate revenue, <a href="https://github.com/sponsors/devlooped">sponsoring</a> is required.
+</p>

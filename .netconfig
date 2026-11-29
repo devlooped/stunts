@@ -1,6 +1,5 @@
 [file]
 	url = https://github.com/devlooped/oss
-	url = https://github.com/clarius/pages
 
 [file ".netconfig"]
 	url = https://github.com/devlooped/oss/blob/main/.netconfig
@@ -74,18 +73,6 @@
 	url = https://github.com/devlooped/oss/blob/main/src/kzu.snk
 	sha = 0683ee777d7d878d4bf013d7deea352685135a05
 	etag = b8d789b5b6bea017cdcc8badcea888ad78de3e34298efca922054e9fb0e7b6b9
-	weak
-
-[file ".github/workflows/pages.yml"]
-	url = https://github.com/clarius/pages/blob/main/.github/workflows/pages.yml
-	sha = afcb0421af6507eba5ceba913b8fc37261efc085
-	etag = c52b3f0463b88abf696ddf2c6902675e0bc9d1e812bb317cb758221d75330b56
-	weak
-
-[file "Gemfile"]
-	url = https://github.com/clarius/pages/blob/main/Gemfile
-	sha = 90fa16ed0e7300a78a38ee1d23c34a7e875aab27
-	etag = 3dd7febc8ae6760f19abfe787711f469c288cd803a6f1c545edec34264d48e71
 	weak
 
 [file "assets/css/style.scss"]

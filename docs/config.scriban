@@ -1,0 +1,66 @@
+# The Stunts website, built with Lunet (https://lunet.io). From this folder:
+#   pwsh build.ps1          builds the site into .lunet/build/www
+#   pwsh build.ps1 -Serve   serves it at http://localhost:4000 and rebuilds on changes
+# How the site is organized: the section "Website" of AGENTS.md.
+
+# The theme: layouts, styles, search, light and dark modes.
+extend "lunet-io/templates"
+
+# -----------------------------------------------------------------------------
+# The project
+# -----------------------------------------------------------------------------
+# devlooped.github.io is served from www.devlooped.com, and this is a project site: /stunts.
+site_project_baseurl = "https://www.devlooped.com"
+site_project_basepath = "/stunts"
+
+site_project_name = "Stunts"
+site_project_description = "Interception for .NET that runs everywhere: proxies generated at compile time, configured with a pipeline of behaviors, ready for Native AOT."
+site_project_logo_path = "/img/logo.svg"
+site_project_favicon_path = "/img/logo.svg"
+site_project_package_id = "Stunts"
+site_project_github_user = "devlooped"
+site_project_github_repo = "stunts"
+site_project_owner_name = "Daniel Cazzulino"
+site_project_owner_alias = "kzu"
+site_project_owner_url = "https://github.com/kzu"
+
+# The brand palette (light and dark) and the styles of the home page.
+template_theme_override_styles = ["/css/stunts.scss"]
+# Visual Basic (Stunt.vb ships beside Stunt.cs); prism-vbnet extends prism-basic.
+template_prism_components = template_prism_components | array.add "prism-basic.min.js" | array.add "prism-vbnet.min.js"
+template_footer_ownership_html = "Copyright &copy; Daniel Cazzulino and Contributors"
+template_footer_content_license_html = "- <a href=\"https://github.com/devlooped/stunts/blob/main/license.txt\">MIT</a> license, use under the <a href=\"https://github.com/devlooped/stunts/blob/main/osmfeula.txt\">OSMF EULA</a>"
+
+site_project_init
+
+# The social cards show the square helmet artwork beside the title and the description.
+with cards
+    twitter.card = "summary"
+    twitter.user = null
+    twitter.image = "/images/hero.jpg"
+    og.image = "/images/hero.jpg"
+end
+
+# -----------------------------------------------------------------------------
+# The .NET API reference, from the XML documentation of the libraries
+# -----------------------------------------------------------------------------
+# Stunt.Of, Stunt.For, StuntReference and StuntBuilder are compiled into each consuming project
+# (src/Stunts.Package/Stunt.cs), so they are documented by the guide, not here.
+with api.dotnet
+    title = "Stunts API reference"
+    path = "/api"
+    menu_name = "api"
+    menu_title = "<i class='bi bi-braces' aria-hidden='true'></i> API reference"
+    config = "Release"
+    projects = [
+        { name: "Stunts", path: "../src/Stunts/Stunts.csproj", properties: { TargetFramework: "net8.0" } },
+        { name: "Stunts.Extensions", path: "../src/Stunts.Extensions/Stunts.Extensions.csproj", properties: { TargetFramework: "net10.0" } }
+    ]
+end
+
+# -----------------------------------------------------------------------------
+# Content
+# -----------------------------------------------------------------------------
+# The notes for coding agents (docs/agents, read from AGENTS.md) and the build script.
+excludes.add "/agents/**"
+excludes.add "/*.ps1"

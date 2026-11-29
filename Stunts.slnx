@@ -10,42 +10,19 @@
     <File Path=".github/workflows/build.yml" />
     <File Path=".github/workflows/changelog.yml" />
     <File Path=".github/workflows/dotnet-file.yml" />
-    <File Path=".github/workflows/pages.yml" />
     <File Path=".github/workflows/publish.yml" />
     <File Path=".github/workflows/release-artifacts.yml" />
     <File Path=".github/workflows/release-notes.yml" />
+    <File Path=".github/workflows/site.yml" />
     <File Path=".github/workflows/sponsors.ps1" />
     <File Path=".github/workflows/sponsors.yml" />
     <File Path=".github/workflows/wait-status.ps1" />
   </Folder>
   <Folder Name="/docs/">
-    <File Path="docs/docfx.json" />
-    <File Path="docs/favicon.ico" />
-    <File Path="docs/filter.yml" />
-    <File Path="docs/index.md" />
-    <File Path="docs/logo.svg" />
-    <File Path="docs/toc.yml" />
-  </Folder>
-  <Folder Name="/docs/api/">
-    <File Path="docs/api/.gitignore" />
-    <File Path="docs/api/index.md" />
-  </Folder>
-  <Folder Name="/docs/favicon/">
-    <File Path="docs/favicon/android-chrome-192x192.png" />
-    <File Path="docs/favicon/android-chrome-512x512.png" />
-    <File Path="docs/favicon/apple-touch-icon.png" />
-    <File Path="docs/favicon/favicon-16x16.png" />
-    <File Path="docs/favicon/favicon-32x32.png" />
-    <File Path="docs/favicon/site.webmanifest" />
-  </Folder>
-  <Folder Name="/docs/styles/">
-    <File Path="docs/styles/main.css" />
-    <File Path="docs/styles/main.js" />
-  </Folder>
-  <Folder Name="/docs/template/" />
-  <Folder Name="/docs/template/partials/">
-    <File Path="docs/template/partials/head.tmpl.partial" />
-    <File Path="docs/template/partials/scripts.tmpl.partial" />
+    <File Path="docs/build.ps1" />
+    <File Path="docs/config.scriban" />
+    <File Path="docs/menu.yml" />
+    <File Path="docs/readme.md" />
   </Folder>
   <Folder Name="/src/" />
   <Folder Name="/src/Acceptance/">
