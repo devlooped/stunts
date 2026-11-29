@@ -20,6 +20,7 @@ namespace Stunts.UnitTests
             ClosedGenericUsesTheSubstitutedSignature();
             VirtualPropertyOnAClassIsChecked();
             StuntFactoryClosesItsReturnType();
+            AsyncValidationFailureReturnsFaultedAwaitables().GetAwaiter().GetResult();
         }
 
         public void RejectsAnInvalidPropertyBeforeTheTarget()
@@ -131,6 +132,30 @@ namespace Stunts.UnitTests
             Assert.Equal("kept", store.Values["Label"]);
         }
 
+        public async System.Threading.Tasks.Task AsyncValidationFailureReturnsFaultedAwaitables()
+        {
+            var store = new Store();
+            IAccount account = Create(store);
+
+            var task = account.SaveAsync(null);
+            Assert.True(task.IsFaulted);
+            await Assert.ThrowsAsync<ValidationException>(() => task);
+
+            var taskOfT = account.SaveAndCountAsync(" ");
+            Assert.True(taskOfT.IsFaulted);
+            await Assert.ThrowsAsync<ValidationException>(() => taskOfT);
+
+            var valueTask = account.CheckAsync(null);
+            Assert.True(valueTask.IsFaulted);
+            await Assert.ThrowsAsync<ValidationException>(async () => await valueTask);
+
+            var valueTaskOfT = account.CheckCountAsync(0);
+            Assert.True(valueTaskOfT.IsFaulted);
+            await Assert.ThrowsAsync<ValidationException>(async () => await valueTaskOfT);
+
+            Assert.False(store.Called);
+        }
+
         [StuntGenerator]
         static StuntReference<ILabeled<T>> Labeled<T>() => Stunt.For<ILabeled<T>>();
 
@@ -183,6 +208,11 @@ namespace Stunts.UnitTests
                     return invocation.CreateValueReturn((object?)null);
                 }
 
+                if (name is nameof(IAccount.SaveAsync) or nameof(IAccount.SaveAndCountAsync) or nameof(IAccount.CheckAsync) or nameof(IAccount.CheckCountAsync))
+                {
+                    Called = true;
+                }
+
                 return invocation.CreateValueReturn((object?)null);
             }
         }
@@ -208,6 +238,14 @@ namespace Stunts.UnitTests
         void Pay([CreditCard] string card);
 
         void Label([CustomValidation(typeof(AccountChecks), nameof(AccountChecks.RejectBlank))] string label);
+
+        System.Threading.Tasks.Task SaveAsync([Required] string name);
+
+        System.Threading.Tasks.Task<int> SaveAndCountAsync([Required] string name);
+
+        System.Threading.Tasks.ValueTask CheckAsync([Required] string name);
+
+        System.Threading.Tasks.ValueTask<int> CheckCountAsync([Range(1, 10)] int count);
     }
 
     public static class AccountChecks

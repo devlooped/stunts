@@ -15,6 +15,9 @@ namespace Stunts.UnitTests
         [InlineData("System.Threading.Tasks.Task<System.String>")]
         [InlineData("System.Collections.Generic.IEnumerable<System.Environment+SpecialFolder>")]
         [InlineData("System.Collections.Generic.IDictionary<System.Int32[], System.Collections.Generic.KeyValuePair<System.Environment+SpecialFolder, System.Nullable<System.Boolean>>>")]
+        [InlineData("System.Collections.Generic.List<System.Int32>[]")]
+        [InlineData("System.Int32[][]")]
+        [InlineData("System.Int32[][,]")]
         [Theory]
         public async Task GivenAFullName_ThenCanResolveSymbolAndRoundtrip(string fullName)
         {
@@ -25,11 +28,25 @@ namespace Stunts.UnitTests
 
             Assert.NotNull(symbol);
 
-            var symbol2 = compilation!.GetTypeByFullName(symbol.ToFullName());
+            var symbol2 = compilation!.GetTypeByFullName(symbol!.ToFullName());
 
             Assert.NotNull(symbol2);
 
             Assert.Equal(symbol, symbol2);
+        }
+
+        [Fact]
+        public async Task GivenLeadingUnderscoreAndUnknownType_ThenResolvesCorrectly()
+        {
+            var (_, project) = CreateWorkspaceAndProject(LanguageNames.CSharp);
+            project = project.AddDocument("Underscore.cs", "namespace _Ns { public class _Foo { } }").Project;
+            var compilation = await project.GetCompilationAsync() ?? throw new XunitException("Unexpected null.");
+
+            var resolved = compilation.GetTypeByFullName("_Ns._Foo");
+            Assert.NotNull(resolved);
+            Assert.Equal("_Foo", resolved!.Name);
+
+            Assert.Null(compilation.GetTypeByFullName("Does.Not.Exist"));
         }
 
         [Fact]

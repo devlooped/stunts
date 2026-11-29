@@ -128,7 +128,13 @@ namespace Stunts
                 var directory = Path.Combine(root, version);
                 Directory.CreateDirectory(directory);
                 var cache = new StuntCache(root, directory);
-                cache.Prune();
+                try
+                {
+                    cache.Prune();
+                }
+                catch (Exception ex) when (IsIOException(ex))
+                {
+                }
                 return cache;
             }
             catch (Exception ex) when (IsIOException(ex))
@@ -232,7 +238,18 @@ namespace Stunts
             if (File.Exists(marker) && now - File.GetLastWriteTimeUtc(marker) < PruneInterval)
                 return;
 
-            File.WriteAllText(marker, now.ToString("o", CultureInfo.InvariantCulture));
+            var tempMarker = marker + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(tempMarker, now.ToString("o", CultureInfo.InvariantCulture));
+                try { File.Delete(marker); } catch (Exception ex) when (IsIOException(ex)) { }
+                File.Move(tempMarker, marker);
+            }
+            catch (Exception ex) when (IsIOException(ex))
+            {
+                try { File.Delete(tempMarker); } catch (Exception e) when (IsIOException(e)) { }
+                return;
+            }
             foreach (var version in Directory.EnumerateDirectories(root))
             {
                 try

@@ -30,19 +30,19 @@ namespace Stunts.CodeAnalysis
         /// <summary>
         /// Resolves a symbol given its full name, as returned by <see cref="ToFullName(ITypeSymbol)"/>.
         /// </summary>
-        public static ITypeSymbol GetTypeByFullName(this Compilation compilation, string symbolFullName)
+        public static ITypeSymbol? GetTypeByFullName(this Compilation compilation, string symbolFullName)
             => new SymbolResolver(compilation).Resolve(symbolFullName ?? throw new ArgumentNullException(nameof(symbolFullName)));
 
         class SymbolResolver
         {
-            TextParser<ITypeSymbol[]>? symbolArguments;
-            TextParser<ITypeSymbol>? typeSymbol;
+            TextParser<ITypeSymbol?[]>? symbolArguments;
+            TextParser<ITypeSymbol?>? typeSymbol;
             readonly Compilation compilation;
 
             public SymbolResolver(Compilation compilation) => this.compilation = compilation;
 
             static TextParser<string> Identifier { get; } =
-                from first in Character.Letter
+                from first in Character.Letter.Or(Character.EqualTo('_'))
                 from rest in Character.LetterOrDigit.Or(Character.EqualTo('_')).Many()
                 select first + new string(rest);
 
@@ -56,21 +56,21 @@ namespace Stunts.CodeAnalysis
                 from identifiers in Identifier.ManyDelimitedBy(Character.EqualTo('.').Or(Character.EqualTo('+')))
                 select string.Join(".", identifiers);
 
-            TextParser<ITypeSymbol[]> SymbolArguments => LazyInitializer.EnsureInitialized(ref symbolArguments, () =>
+            TextParser<ITypeSymbol?[]> SymbolArguments => LazyInitializer.EnsureInitialized(ref symbolArguments, () =>
                 from open in Character.EqualTo('<')
-                from arguments in TypeSymbol.ManyDelimitedBy(Character.EqualTo(',').IgnoreThen(Character.WhiteSpace))
+                from arguments in TypeSymbol.ManyDelimitedBy(Character.EqualTo(',').IgnoreThen(Character.WhiteSpace.Many()))
                 from close in Character.EqualTo('>')
                 select arguments)!;
 
-            TextParser<ITypeSymbol> TypeSymbol => LazyInitializer.EnsureInitialized(ref typeSymbol, () =>
+            TextParser<ITypeSymbol?> TypeSymbol => LazyInitializer.EnsureInitialized(ref typeSymbol, () =>
                 from name in FullName
-                from dimensions in ArrayRank.OptionalOrDefault()
-                from arguments in SymbolArguments.OptionalOrDefault(Array.Empty<ITypeSymbol>())
+                from arguments in SymbolArguments.OptionalOrDefault(Array.Empty<ITypeSymbol?>())
+                from dimensions in ArrayRank.Many()
                 select ResolveSymbol(name, dimensions, arguments))!;
 
-            public ITypeSymbol Resolve(string typeName) => TypeSymbol.Parse(typeName);
+            public ITypeSymbol? Resolve(string typeName) => TypeSymbol.Parse(typeName);
 
-            ITypeSymbol? ResolveSymbol(string fullName, int arrayRank, ITypeSymbol[] typeArguments)
+            ITypeSymbol? ResolveSymbol(string fullName, int[] arrayRanks, ITypeSymbol?[] typeArguments)
             {
                 var metadataName = fullName;
                 if (typeArguments.Length > 0)
@@ -97,12 +97,17 @@ namespace Stunts.CodeAnalysis
                     return null;
 
                 if (typeArguments.Length > 0)
-                    symbol = symbol.Construct(typeArguments);
+                {
+                    if (typeArguments.Any(arg => arg == null))
+                        return null;
+                    symbol = symbol.Construct(typeArguments!);
+                }
 
-                if (arrayRank > 0 && symbol != null)
-                    return compilation.CreateArrayTypeSymbol(symbol, arrayRank);
+                ITypeSymbol result = symbol;
+                for (var i = arrayRanks.Length - 1; i >= 0; i--)
+                    result = compilation.CreateArrayTypeSymbol(result, arrayRanks[i]);
 
-                return symbol;
+                return result;
             }
         }
     }

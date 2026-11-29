@@ -56,7 +56,7 @@
       <StuntsAnalyzerDir>$([MSBuild]::NormalizePath($(MSBuildThisFileDirectory)..\..\tools\5.0))</StuntsAnalyzerDir>
     </PropertyGroup>
 
-    <Error Condition="!Exists('$(StuntsAnalyzerDir)\Stunts.CompiledProxy.dll')" Code="ST010"
+    <Error Condition="!Exists('$(StuntsAnalyzerDir)\Stunts.CompiledProxy.dll')" Code="ST024"
            Text="Stunts.CompiledProxy was not found under tools\5.0. Install the Stunts.DynamicProxy package to use run-time stunts." />
 
     <ItemGroup>

@@ -394,6 +394,131 @@ namespace Stunts.UnitTests
             Assert.NotSame(factory2, BehaviorPipelineFactory.Default);
         }
 
+        [Fact]
+        public void WhenBehaviorRetriesWithNext_ThenDownstreamBehaviorsRunEachTime()
+        {
+            var downstreamCalls = 0;
+            var targetCalls = 0;
+
+            var pipeline = new BehaviorPipeline(
+                new ExecuteHandler((m, n) =>
+                {
+                    var first = n(m, n);
+                    return first.Exception != null ? n(m, n) : first;
+                }),
+                new ExecuteHandler((m, n) =>
+                {
+                    downstreamCalls++;
+                    return n(m, n);
+                }));
+
+            Action a = WhenBehaviorRetriesWithNext_ThenDownstreamBehaviorsRunEachTime;
+            var result = pipeline.Invoke(MethodInvocation.Create(this, a.GetMethodInfo(), (target, m) =>
+            {
+                targetCalls++;
+                return targetCalls == 1
+                    ? m.CreateExceptionReturn(new InvalidOperationException("transient"))
+                    : m.CreateReturn();
+            }), throwOnException: true);
+
+            Assert.Null(result.Exception);
+            Assert.Equal(2, targetCalls);
+            Assert.Equal(2, downstreamCalls);
+        }
+
+        [Fact]
+        public void WhenInvokeWithThrowOnExceptionFalse_ThenReturnsExceptionWithoutThrowing()
+        {
+            var expected = new InvalidOperationException("boom");
+            var pipeline = new BehaviorPipeline(
+                new ExecuteHandler((m, n) => m.CreateExceptionReturn(expected)));
+
+            Action a = WhenInvokeWithThrowOnExceptionFalse_ThenReturnsExceptionWithoutThrowing;
+            var result = pipeline.Invoke(MethodInvocation.Create(this, a.GetMethodInfo()), throwOnException: false);
+
+            Assert.Same(expected, result.Exception);
+        }
+
+        [Fact]
+        public void WhenInvokeThrowsExceptionReturn_ThenPreservesOriginalStackTrace()
+        {
+            static Exception CreateCapturedException()
+            {
+                try { ThrowOriginMarker(); }
+                catch (Exception ex) { return ex; }
+                throw new InvalidOperationException();
+            }
+
+            static void ThrowOriginMarker() => throw new InvalidOperationException("origin");
+
+            var captured = CreateCapturedException();
+            var pipeline = new BehaviorPipeline(
+                new ExecuteHandler((m, n) => m.CreateExceptionReturn(captured)));
+
+            Action a = WhenInvokeThrowsExceptionReturn_ThenPreservesOriginalStackTrace;
+            var thrown = Assert.Throws<InvalidOperationException>(() =>
+                pipeline.Invoke(MethodInvocation.Create(this, a.GetMethodInfo()), throwOnException: true));
+
+            Assert.Same(captured, thrown);
+            Assert.Contains(nameof(ThrowOriginMarker), thrown.StackTrace);
+        }
+
+        [Fact]
+        public async Task WhenMutatingBehaviorsConcurrentlyWithInvoke_ThenDoesNotThrow()
+        {
+            var pipeline = new BehaviorPipeline();
+            var method = ((Func<Task>)WhenMutatingBehaviorsConcurrentlyWithInvoke_ThenDoesNotThrow).GetMethodInfo();
+            var behavior = new TestBehavior();
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+
+            var writer = Task.Run(() =>
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    pipeline.Behaviors.Add(behavior);
+                    pipeline.Behaviors.Remove(behavior);
+                }
+            });
+
+            var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+            {
+                while (!cts.IsCancellationRequested)
+                    pipeline.Invoke(MethodInvocation.Create(this, method, (_, m) => m.CreateReturn()), throwOnException: true);
+            })).ToArray();
+
+            await Task.WhenAll(readers.Append(writer));
+        }
+
+        [Fact]
+        public async Task WhenRecordingBehaviorRecordsConcurrently_ThenPreservesAllInvocations()
+        {
+            var recorder = new RecordingBehavior();
+            var pipeline = new BehaviorPipeline(recorder);
+            var method = ((Func<Task>)WhenRecordingBehaviorRecordsConcurrently_ThenPreservesAllInvocations).GetMethodInfo();
+
+            const int workers = 8;
+            const int perWorker = 100;
+            await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => Task.Run(() =>
+            {
+                for (var i = 0; i < perWorker; i++)
+                    pipeline.Invoke(MethodInvocation.Create(this, method, (_, m) => m.CreateReturn()));
+            })));
+
+            Assert.Equal(workers * perWorker, recorder.Invocations.Count);
+        }
+
+        [Fact]
+        public async Task WhenAsyncRegistryBadCastOccurs_ThenTaskFaultsInsteadOfHanging()
+        {
+            AsyncRegistry.Register<int>();
+            var tcs = new TaskCompletionSource<(object? Value, Exception? Error)>();
+            var result = AsyncRegistry.Start(typeof(Task<int>), tcs.Task);
+            tcs.SetResult(("not-an-int", null));
+
+            var task = Assert.IsType<Task<int>>(result);
+            await Assert.ThrowsAsync<InvalidCastException>(() => task);
+        }
+
         class TestBehaviorPipelineFactory : IBehaviorPipelineFactory
         {
             public BehaviorPipeline CreatePipeline<TStunt>()

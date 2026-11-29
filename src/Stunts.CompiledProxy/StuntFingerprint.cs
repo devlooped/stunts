@@ -228,7 +228,7 @@ namespace Stunts
                     builder.Append("|parameter ").Append(parameter.Ordinal).Append(' ').Append(parameter.TypeParameterKind);
                     break;
                 case INamedTypeSymbol named:
-                    builder.Append("|arity ").Append(named.Arity).Append(Flag(named.IsGenericType)).Append(Flag(named.IsUnboundGenericType));
+                    builder.Append("|arity ").Append(named.Arity).Append(Flag(named.IsGenericType)).Append(Flag(named.IsUnboundGenericType)).Append(Flag(named.IsFileLocal));
                     foreach (var argument in named.TypeArguments)
                         builder.Append("|argument ").Append(Reference(argument));
                     if (named.DelegateInvokeMethod is IMethodSymbol invoke)

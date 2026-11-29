@@ -12,9 +12,9 @@ static class RuntimeSignature
     /// The <see cref="StuntDiagnostics.UnsupportedRuntimeSignature"/> of the first member the
     /// stunt of the type intercepts with such a signature, or null when it has none.
     /// </summary>
-    public static Diagnostic? Unsupported(INamedTypeSymbol type, Compilation compilation, Location location)
+    public static Diagnostic? Unsupported(INamedTypeSymbol type, Compilation compilation, Location location, bool constructors = true)
     {
-        foreach (var member in InterceptedMembers.Of(type, compilation.Assembly, constructors: true))
+        foreach (var member in InterceptedMembers.Of(type, compilation.Assembly, constructors))
         {
             var reason =
                 InterceptedMembers.Uses(member, IsSpecial) ? "uses TypedReference, ArgIterator, or RuntimeArgumentHandle" :
@@ -41,5 +41,5 @@ static class RuntimeSignature
     };
 
     static bool IsHeld(ITypeSymbol type)
-        => type.IsRefLikeType || type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
+        => type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true } || type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer;
 }

@@ -32,5 +32,12 @@ namespace Stunts.UnitTests
                 },
                 expected);
         }
+
+        [Fact]
+        public void DescriptorTitleUsesLocalizedResource()
+        {
+            Assert.NotEqual("Title", StuntDiagnostics.BaseTypeNotFirst.Title.ToString());
+            Assert.Equal(Resources.BaseTypeNotFirst_Title, StuntDiagnostics.BaseTypeNotFirst.Title.ToString());
+        }
     }
 }

@@ -37,6 +37,8 @@ namespace Stunts.UnitTests
             Assert.False(behavior.AppliesTo(MethodInvocation.Create(stunt, typeof(object).GetMethod(nameof(object.Equals), new[] { typeof(object) })!, stunt)));
             Assert.False(behavior.AppliesTo(MethodInvocation.Create(stunt, typeof(object).GetMethod(nameof(object.GetHashCode))!)));
             Assert.False(behavior.AppliesTo(MethodInvocation.Create(stunt, typeof(object).GetMethod(nameof(object.ToString))!)));
+            Assert.True(behavior.AppliesTo(MethodInvocation.Create(stunt, typeof(IFormattable).GetMethod(nameof(IFormattable.ToString), new[] { typeof(string), typeof(IFormatProvider) })!, "G", (IFormatProvider?)null)));
+            Assert.True(behavior.AppliesTo(MethodInvocation.Create(stunt, typeof(IEquatable<string>).GetMethod(nameof(IEquatable<string>.Equals), new[] { typeof(string) })!, "a")));
             Assert.True(behavior.AppliesTo(MethodInvocation.Create(stunt, Add, Invoker, 1, 2)));
         }
 

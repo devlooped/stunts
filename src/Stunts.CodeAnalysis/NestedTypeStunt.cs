@@ -23,17 +23,22 @@ namespace Stunts.CodeAnalysis
         /// must be nested to be inherited.
         /// </summary>
         public static INamedTypeSymbol? NonPartialContainer(INamedTypeSymbol type)
+            => NonPartialContainers(type).FirstOrDefault();
+
+        /// <summary>
+        /// All enclosing types that are not declared partial (innermost first), when
+        /// <paramref name="type"/> must be nested to be inherited.
+        /// </summary>
+        public static System.Collections.Generic.IEnumerable<INamedTypeSymbol> NonPartialContainers(INamedTypeSymbol type)
         {
             if (!MustNest(type))
-                return null;
+                yield break;
 
             for (var current = type.ContainingType; current != null; current = current.ContainingType)
             {
                 if (!IsPartial(current))
-                    return current;
+                    yield return current;
             }
-
-            return null;
         }
 
         /// <summary>

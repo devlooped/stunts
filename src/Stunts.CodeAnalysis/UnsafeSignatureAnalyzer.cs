@@ -110,7 +110,7 @@ namespace Stunts
                     member.ContainingType.Name,
                     Name(member)));
 
-            if (holders != null && Find(types, compilation.Assembly, constructors, type => type.IsRefLikeType) is ISymbol held)
+            if (holders != null && Find(types, compilation.Assembly, constructors, IsRefLike) is ISymbol held)
                 report(Diagnostic.Create(
                     StuntDiagnostics.RefStructSignature,
                     source.GetLocation(),
@@ -118,6 +118,9 @@ namespace Stunts
                     Name(held),
                     holders));
         }
+
+        static bool IsRefLike(ITypeSymbol type)
+            => type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };
 
         // A constructor has the name of its type, as it is written.
         static string Name(ISymbol member)
@@ -141,7 +144,7 @@ namespace Stunts
 
         static bool IsUnsafe(ITypeSymbol type)
         {
-            if (type.IsRefLikeType || type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
+            if (IsRefLike(type) || type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
                 return true;
 
             if (type is IArrayTypeSymbol array)

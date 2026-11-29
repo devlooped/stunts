@@ -43,7 +43,9 @@ namespace Stunts.CodeAnalysis
                 StuntDiagnostics.ContainingTypeNotPartial,
                 StuntDiagnostics.DelegateWithOtherTypes,
                 StuntDiagnostics.InaccessibleInterfaceMember,
-                StuntDiagnostics.UnsupportedRuntimeSignature);
+                StuntDiagnostics.UnsupportedRuntimeSignature,
+                StuntDiagnostics.StaticAbstractInterfaceMember,
+                StuntDiagnostics.FileLocalType);
 
         /// <summary>
         /// Registers the analyzer to take action on method invocation expressions.
@@ -55,11 +57,14 @@ namespace Stunts.CodeAnalysis
             context.RegisterCompilationStartAction(start =>
             {
                 if (StuntClosure.Create(start.Compilation, generatorAttribute) is StuntClosure closure)
-                    start.RegisterOperationAction(operation => AnalyzeOperation(operation, closure), OperationKind.Invocation);
+                {
+                    var compileTimeDisabled = BuildProperties.CompileTimeStuntsDisabled(start.Options.AnalyzerConfigOptionsProvider.GlobalOptions);
+                    start.RegisterOperationAction(operation => AnalyzeOperation(operation, closure, compileTimeDisabled), OperationKind.Invocation);
+                }
             });
         }
 
-        void AnalyzeOperation(OperationAnalysisContext context, StuntClosure closure)
+        void AnalyzeOperation(OperationAnalysisContext context, StuntClosure closure, bool compileTimeDisabled)
         {
             var invocation = (IInvocationOperation)context.Operation;
             if (!closure.IsGenerator(invocation.TargetMethod))
@@ -67,20 +72,35 @@ namespace Stunts.CodeAnalysis
 
             // Generic wrappers are validated with the stunt types they create, not their type arguments.
             foreach (var (types, _) in closure.Close(invocation.TargetMethod, context.CancellationToken))
-                Validate(context, invocation, types);
+                Validate(context, invocation, types, compileTimeDisabled);
         }
 
-        static void Validate(OperationAnalysisContext context, IInvocationOperation invocation, ImmutableArray<ITypeSymbol> types)
+        static void Validate(OperationAnalysisContext context, IInvocationOperation invocation, ImmutableArray<ITypeSymbol> types, bool compileTimeDisabled)
         {
             foreach (var type in types.OfType<INamedTypeSymbol>())
             {
-                if (InterfaceImplementation.InaccessibleMember(type, context.Compilation) is ISymbol member)
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        StuntDiagnostics.InaccessibleInterfaceMember,
-                        invocation.Syntax.GetLocation(),
-                        type.Name,
-                        member.ToDisplayString()));
-                if (RuntimeSignature.Unsupported(type, context.Compilation, invocation.Syntax.GetLocation()) is Diagnostic unsupported)
+                if (!compileTimeDisabled)
+                {
+                    if (InterfaceImplementation.InaccessibleMember(type, context.Compilation) is ISymbol member)
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            StuntDiagnostics.InaccessibleInterfaceMember,
+                            invocation.Syntax.GetLocation(),
+                            type.Name,
+                            member.ToDisplayString()));
+                    if (InterfaceImplementation.StaticAbstractMember(type) is ISymbol staticAbstract)
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            StuntDiagnostics.StaticAbstractInterfaceMember,
+                            invocation.Syntax.GetLocation(),
+                            type.Name,
+                            staticAbstract.ToDisplayString()));
+                    if (InterfaceImplementation.FileLocalType(type) is INamedTypeSymbol fileLocal)
+                        context.ReportDiagnostic(Diagnostic.Create(
+                            StuntDiagnostics.FileLocalType,
+                            invocation.Syntax.GetLocation(),
+                            fileLocal.Name));
+                }
+
+                if (RuntimeSignature.Unsupported(type, context.Compilation, invocation.Syntax.GetLocation(), constructors: !compileTimeDisabled) is Diagnostic unsupported)
                     context.ReportDiagnostic(unsupported);
             }
 
@@ -100,7 +120,8 @@ namespace Stunts.CodeAnalysis
                     invocation.Syntax.GetLocation(),
                     delegateTypes[0].Name));
             }
-            else if (delegateTypes.Length == 1 &&
+            else if (!compileTimeDisabled &&
+                delegateTypes.Length == 1 &&
                 delegateTypes[0] is INamedTypeSymbol delegateType &&
                 NestedTypeStunt.NonPartialContainer(delegateType) is INamedTypeSymbol delegateContainer)
             {
@@ -134,7 +155,8 @@ namespace Stunts.CodeAnalysis
                         invocation.Syntax.GetLocation(),
                         classes[0].Name));
                 }
-                else if (classes[0] is INamedTypeSymbol named &&
+                else if (!compileTimeDisabled &&
+                    classes[0] is INamedTypeSymbol named &&
                     NestedTypeStunt.NonPartialContainer(named) is INamedTypeSymbol container)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(

@@ -252,6 +252,17 @@ namespace Stunts.UnitTests
             Assert.Equal(24, second.Value);
         }
 
+        [Fact]
+        public void WhenFormattingTypedArgument_ThenIncludesParameterAndValue()
+        {
+            var intParam = typeof(ArgumentTests).GetMethod(nameof(Arguments))!.GetParameters()[0];
+            var strParam = typeof(ArgumentTests).GetMethod(nameof(Arguments))!.GetParameters()[2];
+
+            Assert.Equal("int arg0: 42", Argument.Create(intParam, 42).ToString());
+            Assert.Equal("string arg2: \"hi\"", Argument.Create(strParam, "hi").ToString());
+            Assert.Equal("string arg2: null", Argument.Create<string?>(strParam, null).ToString());
+        }
+
 
 #pragma warning disable xUnit1013 // Public method should be marked as test
         public void Arguments(int arg0, int? arg1, string arg2, ref string? arg3, object arg4, out PlatformID? arg5)

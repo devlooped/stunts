@@ -141,6 +141,19 @@ namespace Stunts.UnitTests
         public void StuntOfNonStuntThrows()
             => Assert.Throws<ArgumentException>(() => new StuntReference<object>(new object()));
 
+        [Fact]
+        public void StuntReferenceOfNullThrowsArgumentNullException()
+            => Assert.Throws<ArgumentNullException>(() => new StuntReference<ITestStunt>((ITestStunt)null!));
+
+        [Fact]
+        public void AddAndInsertNullBehaviorThrowArgumentNullException()
+        {
+            IStunt stunt = new TestStunt();
+
+            Assert.Throws<ArgumentNullException>(() => stunt.AddBehavior((IStuntBehavior)null!));
+            Assert.Throws<ArgumentNullException>(() => stunt.InsertBehavior(0, (IStuntBehavior)null!));
+        }
+
         class TestBehavior : IStuntBehavior
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;

@@ -72,7 +72,8 @@ namespace Stunts
 
         public override AnalyzerConfigOptions GlobalOptions => globalOptions;
 
-        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => throw new NotSupportedException();
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
+            => fileOptions.TryGetValue(tree.FilePath, out var options) ? options : EditorConfigOptions.Empty;
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
             => fileOptions.TryGetValue(textFile.Path, out var options) ? options : EditorConfigOptions.Empty;

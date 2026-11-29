@@ -91,6 +91,45 @@ namespace Stunts.CodeAnalysis
             "(.NET 9 or later) and the language version (C# 13 or later) support it. Without them, the generated stunt does not compile.");
 
         /// <summary>
+        /// Diagnostic reported when an interface has a <c>static abstract</c> member that
+        /// cannot be implemented through an instance behavior pipeline.
+        /// </summary>
+        public static DiagnosticDescriptor StaticAbstractInterfaceMember { get; } = new DiagnosticDescriptor(
+            "ST025",
+            "Interface has static abstract members",
+            "'{0}' cannot be proxied because interface member '{1}' is static abstract",
+            "Build",
+            DiagnosticSeverity.Error,
+            true,
+            "Static abstract interface members cannot be implemented through an instance behavior pipeline.");
+
+        /// <summary>
+        /// Diagnostic reported when a stunt target or one of its type arguments is declared
+        /// with the <c>file</c> modifier and therefore inaccessible from generated source files.
+        /// </summary>
+        public static DiagnosticDescriptor FileLocalType { get; } = new DiagnosticDescriptor(
+            "ST026",
+            "File-local type cannot be proxied",
+            "'{0}' cannot be proxied because it is declared file-local and is inaccessible from generated source files",
+            "Build",
+            DiagnosticSeverity.Error,
+            true,
+            "Types declared with the file modifier are only visible within their declaring file, so a compile-time stunt in a generated file cannot reference or inherit from them.");
+
+        /// <summary>
+        /// Diagnostic reported when generating a specific stunt fails unexpectedly, isolating
+        /// the failure so other stunts in the compilation can still be generated.
+        /// </summary>
+        public static DiagnosticDescriptor GenerationFailed { get; } = new DiagnosticDescriptor(
+            "ST027",
+            "Stunt generation failed",
+            "Failed to generate stunt for '{0}': {1}",
+            "Build",
+            DiagnosticSeverity.Error,
+            true,
+            "An unexpected error occurred while generating the stunt for this type combination.");
+
+        /// <summary>
         /// Diagnostic reported whenever type parameters specified for a
         /// <see cref="StuntGeneratorAttribute"/>-annotated method contain a base 
         /// type but it is not the first provided type parameter. This matches 
@@ -98,7 +137,7 @@ namespace Stunts.CodeAnalysis
         /// </summary>
         public static DiagnosticDescriptor BaseTypeNotFirst { get; } = new DiagnosticDescriptor(
             "ST001",
-            nameof(Strings.BaseTypeNotFirst.Title),
+            Strings.BaseTypeNotFirst.Title,
             Resources.BaseTypeNotFirst_Message,
             "Build",
             DiagnosticSeverity.Error,

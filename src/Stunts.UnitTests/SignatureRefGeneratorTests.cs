@@ -24,7 +24,7 @@ namespace Stunts.UnitTests
 
             var sources = Generate(compilation);
 
-            Assert.Contains(sources, source => source.HintName == "SignatureRef.cs");
+            Assert.Contains(sources, source => source.HintName == "SignatureRef.g.cs");
         }
 
         [Theory]

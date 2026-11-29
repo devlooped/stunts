@@ -189,13 +189,31 @@ public static class INamedTypeSymbolExtensions
             return false;
         if (left.Kind != right.Kind)
             return true;
+        if (left is IPropertySymbol leftProperty && right is IPropertySymbol rightProperty)
+        {
+            if (!leftProperty.IsIndexer && !rightProperty.IsIndexer)
+                return true;
+            if (leftProperty.IsIndexer != rightProperty.IsIndexer)
+                return false;
+            return SameParameters(leftProperty.Parameters, rightProperty.Parameters);
+        }
         if (left is not IMethodSymbol leftMethod || right is not IMethodSymbol rightMethod)
             return true;
-        if (leftMethod.Parameters.Length != rightMethod.Parameters.Length || leftMethod.TypeParameters.Length != rightMethod.TypeParameters.Length)
+        if (leftMethod.TypeParameters.Length != rightMethod.TypeParameters.Length)
             return false;
-        for (var i = 0; i < leftMethod.Parameters.Length; i++)
+
+        return SameParameters(leftMethod.Parameters, rightMethod.Parameters);
+    }
+
+    static bool SameParameters(ImmutableArray<IParameterSymbol> left, ImmutableArray<IParameterSymbol> right)
+    {
+        if (left.Length != right.Length)
+            return false;
+        for (var i = 0; i < left.Length; i++)
         {
-            if (!SymbolEqualityComparer.Default.Equals(leftMethod.Parameters[i].Type, rightMethod.Parameters[i].Type))
+            if ((left[i].RefKind == RefKind.None) != (right[i].RefKind == RefKind.None))
+                return false;
+            if (!SymbolEqualityComparer.Default.Equals(left[i].Type, right[i].Type))
                 return false;
         }
 

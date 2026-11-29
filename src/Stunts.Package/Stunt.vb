@@ -112,6 +112,10 @@ Namespace Global.Stunts
         End Operator
 
         Private Shared Function Unwrap(ByVal value As T) As IStunt
+            If value Is Nothing Then
+                Throw New ArgumentNullException(NameOf(value))
+            End If
+
             ' A delegate stunt is the bound delegate; its target is the generated instance.
             Dim instance = TryCast(DirectCast(value, Object), IStunt)
             If instance Is Nothing Then

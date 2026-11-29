@@ -89,6 +89,13 @@ namespace Stunts.CodeAnalysis
         }
 
         /// <summary>
+        /// Creates the closure for the given compilation using <see cref="StuntGeneratorAttribute"/>,
+        /// or <see langword="null"/> if it is not available in the compilation.
+        /// </summary>
+        public static StuntClosure? Create(Compilation compilation)
+            => Create(compilation, typeof(StuntGeneratorAttribute));
+
+        /// <summary>
         /// Creates the closure for the given compilation, or <see langword="null"/> if 
         /// the <paramref name="generatorAttribute"/> is not available in it.
         /// </summary>
@@ -413,9 +420,14 @@ namespace Stunts.CodeAnalysis
                     return Compilation.CreatePointerTypeSymbol(Substitute(pointer.PointedAtType, map));
                 case INamedTypeSymbol named when ContainsTypeParameter(named):
                     var definition = named.OriginalDefinition;
-                    if (named.ContainingType is INamedTypeSymbol container && ContainsTypeParameter(container) &&
-                        Substitute(container, map) is INamedTypeSymbol substituted)
-                        definition = substituted.GetTypeMembers(named.Name, named.Arity).FirstOrDefault() ?? definition;
+                    if (named.ContainingType is INamedTypeSymbol container)
+                    {
+                        var substituted = ContainsTypeParameter(container)
+                            ? Substitute(container, map) as INamedTypeSymbol
+                            : container;
+                        if (substituted != null)
+                            definition = substituted.GetTypeMembers(named.Name, named.Arity).FirstOrDefault() ?? definition;
+                    }
 
                     return definition.Arity == 0
                         ? definition

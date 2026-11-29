@@ -105,11 +105,24 @@ namespace Stunts
             return false;
         }
 
+#if !NET8_0_OR_GREATER
+        static readonly PropertyInfo? isByRefLikeProperty = typeof(Type).GetProperty("IsByRefLike");
+        static readonly PropertyInfo? isFunctionPointerProperty = typeof(Type).GetProperty("IsFunctionPointer");
+#endif
+
         static bool IsByRefLike(Type type)
-            => typeof(Type).GetProperty("IsByRefLike")?.GetValue(type) is true;
+#if NET8_0_OR_GREATER
+            => type.IsByRefLike;
+#else
+            => isByRefLikeProperty?.GetValue(type) is true;
+#endif
 
         static bool IsFunctionPointer(Type type)
-            => typeof(Type).GetProperty("IsFunctionPointer")?.GetValue(type) is true;
+#if NET8_0_OR_GREATER
+            => type.IsFunctionPointer;
+#else
+            => isFunctionPointerProperty?.GetValue(type) is true;
+#endif
     }
 
     /// <summary>
@@ -200,8 +213,8 @@ namespace Stunts
         public override string ToString() =>
             // Render as: [ref|out]? [type] [name]: [value|null]
             (Parameter.IsOut ? Parameter.ParameterType.GetDisplayName().Replace("ref ", "out ") : Parameter.ParameterType.GetDisplayName()) +
-            " " + Parameter.Name +
-            (": " + Value == null ? "null" :
+            " " + Parameter.Name + ": " +
+            (Value == null ? "null" :
                 (IsString(Parameter.ParameterType) ? "\"" + Value + "\"" :
                     // render boolean as lowercase to match C#
                     (Value is bool b) ? b.ToString().ToLowerInvariant() :

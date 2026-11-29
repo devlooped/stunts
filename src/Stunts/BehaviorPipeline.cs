@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 
 namespace Stunts
 {
@@ -12,6 +13,8 @@ namespace Stunts
     /// </summary>
     public class BehaviorPipeline
     {
+        readonly BehaviorsCollection behaviors;
+
         /// <summary>
         /// Creates a new <see cref="BehaviorPipeline"/> with the given set of 
         /// <see cref="ExecuteHandler"/> delegates.
@@ -46,13 +49,13 @@ namespace Stunts
         /// </summary>
         /// <param name="behaviors">Behaviors to add to the pipeline.</param>
         public BehaviorPipeline(IEnumerable<IStuntBehavior> behaviors)
-            => Behaviors = new BehaviorsCollection(behaviors);
+            => this.behaviors = new BehaviorsCollection(behaviors);
 
         /// <summary>
         /// Creates a new <see cref="BehaviorPipeline"/>.
         /// </summary>
         public BehaviorPipeline()
-            => Behaviors = new BehaviorsCollection();
+            => behaviors = new BehaviorsCollection();
 
         /// <summary>
         /// Materializes behavior registrations into the behavior instances for one
@@ -104,7 +107,7 @@ namespace Stunts
         /// to perform batches of changes to the behaviors and avoid excessive collection change
         /// notifications.
         /// </remarks>
-        public IList<IStuntBehavior> Behaviors { get; }
+        public IList<IStuntBehavior> Behaviors => behaviors;
 
         /// <summary>
         /// Invoke the pipeline with the given input.
@@ -115,48 +118,33 @@ namespace Stunts
         /// <returns>Return value from the pipeline.</returns>
         public IMethodReturn Invoke(IMethodInvocation invocation, bool throwOnException = false)
         {
-            IMethodReturn InvokeTargetOrThrow(IMethodInvocation invocation) => invocation.HasImplementation ?
-                invocation.CreateInvokeReturn() :
-                throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(invocation));
+            // Snapshot once so behaviors can be modified for subsequent executions without affecting
+            // an in-flight invocation or racing with concurrent writers.
+            var snapshot = behaviors.Snapshot;
 
-            if (Behaviors.Count == 0)
-                return InvokeTargetOrThrow(invocation);
+            var result = ExecuteFrom(snapshot, 0, invocation);
 
-            // We convert to array so that the collection of behaviors can potentially 
-            // be modified by behaviors themselves for a subsequent pipeline execution. 
-            // The current pipeline execution, once started, cannot be modified, though.
-            var behaviors = Behaviors.ToArray();
+            if (throwOnException && result.Exception != null)
+                ExceptionDispatchInfo.Capture(result.Exception).Throw();
 
-            var index = -1;
-            for (var i = 0; i < behaviors.Length; i++)
+            return result;
+        }
+
+        static IMethodReturn ExecuteFrom(IStuntBehavior[] snapshot, int startIndex, IMethodInvocation invocation)
+        {
+            for (var i = startIndex; i < snapshot.Length; i++)
             {
-                if (!invocation.SkipBehaviors.Contains(behaviors[i].GetType()) && behaviors[i].AppliesTo(invocation))
+                var candidate = snapshot[i];
+                if (!invocation.SkipBehaviors.Contains(candidate.GetType()) && candidate.AppliesTo(invocation))
                 {
-                    index = i;
-                    break;
+                    var nextIndex = i + 1;
+                    return candidate.Execute(invocation, (m, _) => ExecuteFrom(snapshot, nextIndex, m));
                 }
             }
 
-            if (index == -1)
-                return InvokeTargetOrThrow(invocation);
-
-            ExecuteHandler GetNext()
-            {
-                for (index++; index < behaviors.Length; index++)
-                    if (!invocation.SkipBehaviors.Contains(behaviors[index].GetType()) && behaviors[index].AppliesTo(invocation))
-                        break;
-
-                return (index < behaviors.Length) ?
-                    behaviors[index].Execute :
-                    (m, n) => InvokeTargetOrThrow(m);
-            }
-
-            var result = behaviors[index].Execute(invocation, (m, n) => GetNext().Invoke(m, n));
-
-            if (throwOnException && result.Exception != null)
-                throw result.Exception;
-
-            return result;
+            return invocation.HasImplementation
+                ? invocation.CreateInvokeReturn()
+                : throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(invocation));
         }
     }
 }

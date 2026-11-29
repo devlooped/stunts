@@ -78,6 +78,24 @@ namespace Stunts.UnitTests
             Assert.True(nextCalled);
         }
 
+        [Fact]
+        public void DoesNotApplyToOverloadedEqualsOrGetHashCode()
+        {
+            var behavior = new DefaultEqualityBehavior();
+            var comparer = new CustomComparer();
+            var equals2 = typeof(CustomComparer).GetMethod(nameof(CustomComparer.Equals), new[] { typeof(string), typeof(string) })!;
+            var hashCode1 = typeof(CustomComparer).GetMethod(nameof(CustomComparer.GetHashCode), new[] { typeof(string) })!;
+
+            Assert.False(behavior.AppliesTo(MethodInvocation.Create(comparer, equals2, "a", "b")));
+            Assert.False(behavior.AppliesTo(MethodInvocation.Create(comparer, hashCode1, "a")));
+        }
+
+        public class CustomComparer
+        {
+            public bool Equals(string x, string y) => x == y;
+            public int GetHashCode(string obj) => obj.GetHashCode();
+        }
+
         public class Foo
         {
             public override string? ToString()

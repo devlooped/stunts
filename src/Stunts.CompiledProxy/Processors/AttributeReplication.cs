@@ -39,6 +39,7 @@ namespace Stunts.Processors
         static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.Ordinal)
         {
             "System.ParamArrayAttribute",
+            "System.Reflection.DefaultMemberAttribute",
             "System.Runtime.CompilerServices.AsyncStateMachineAttribute",
             "System.Runtime.CompilerServices.CompilerGeneratedAttribute",
             "System.Runtime.CompilerServices.DynamicAttribute",

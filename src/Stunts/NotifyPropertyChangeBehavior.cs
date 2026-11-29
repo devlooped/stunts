@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Reflection;
 
 namespace Stunts
 {
@@ -74,10 +75,16 @@ namespace Stunts
         /// </summary>
         public bool AppliesTo(IMethodInvocation invocation)
         {
-            var name = invocation.MethodBase.Name;
-            return name.StartsWith("set_", StringComparison.Ordinal)
-                || name == "add_PropertyChanged" || name == "remove_PropertyChanged"
-                || name == "add_PropertyChanging" || name == "remove_PropertyChanging";
+            if (invocation.MethodBase is not MethodInfo method || !method.IsSpecialName || invocation.Arguments.Count != 1)
+                return false;
+
+            var name = method.Name;
+            if (name.StartsWith("set_", StringComparison.Ordinal))
+                return true;
+
+            var parameterType = invocation.Arguments[0].Parameter.ParameterType;
+            return ((name == "add_PropertyChanged" || name == "remove_PropertyChanged") && parameterType == typeof(PropertyChangedEventHandler))
+                || ((name == "add_PropertyChanging" || name == "remove_PropertyChanging") && parameterType == typeof(PropertyChangingEventHandler));
         }
 
         /// <summary>

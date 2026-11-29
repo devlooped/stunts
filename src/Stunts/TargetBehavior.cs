@@ -38,8 +38,10 @@ namespace Stunts
         /// Skips constructors and the object identity members.
         /// </summary>
         public bool AppliesTo(IMethodInvocation invocation)
-            => invocation.MethodBase is not ConstructorInfo
-                && invocation.MethodBase.Name is not (nameof(Equals) or nameof(GetHashCode) or nameof(ToString));
+            => invocation.MethodBase is MethodInfo info
+                && !(info.Name is nameof(Equals) or nameof(GetHashCode) or nameof(ToString)
+                    && !info.IsGenericMethod
+                    && info.GetBaseDefinition().DeclaringType == typeof(object));
 
         /// <summary>
         /// Invokes the same member on the target. The target's exception propagates unchanged.

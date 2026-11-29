@@ -58,9 +58,13 @@ namespace Stunts.CodeAnalysis
                     return;
 
                 start.RegisterOperationAction(operation => AnalyzeInvocation(operation, closure), OperationKind.Invocation);
-                start.RegisterSymbolAction(symbol => AnalyzeMethod(symbol, closure), SymbolKind.Method);
+                start.RegisterOperationAction(operation => AnalyzeLocalFunction(operation, closure), OperationKind.LocalFunction);
+                start.RegisterSymbolAction(symbol => AnalyzeMethod((IMethodSymbol)symbol.Symbol, closure, symbol.ReportDiagnostic, symbol.CancellationToken), SymbolKind.Method);
             });
         }
+
+        static void AnalyzeLocalFunction(OperationAnalysisContext context, StuntClosure closure)
+            => AnalyzeMethod(((ILocalFunctionOperation)context.Operation).Symbol, closure, context.ReportDiagnostic, context.CancellationToken);
 
         static void AnalyzeInvocation(OperationAnalysisContext context, StuntClosure closure)
         {
@@ -106,13 +110,12 @@ namespace Stunts.CodeAnalysis
             }
         }
 
-        static void AnalyzeMethod(SymbolAnalysisContext context, StuntClosure closure)
+        static void AnalyzeMethod(IMethodSymbol method, StuntClosure closure, Action<Diagnostic> report, System.Threading.CancellationToken cancellationToken)
         {
-            var method = (IMethodSymbol)context.Symbol;
             if (method.DeclaringSyntaxReferences.IsEmpty || !closure.IsGenerator(method))
                 return;
 
-            var result = closure.GetDefinitions(method, context.CancellationToken);
+            var result = closure.GetDefinitions(method, cancellationToken);
             var diagnostic = result.Error switch
             {
                 StuntClosureError.VirtualWrapper => Diagnostic.Create(
@@ -127,7 +130,7 @@ namespace Stunts.CodeAnalysis
             };
 
             if (diagnostic != null)
-                context.ReportDiagnostic(diagnostic);
+                report(diagnostic);
         }
 
         static void Collect(ITypeSymbol type, HashSet<ITypeParameterSymbol> parameters)
