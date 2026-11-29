@@ -64,7 +64,8 @@ public interface IMocked
 
 public static class Mock
 {
-    static readonly IStuntFactory factory = new CompiledStuntFactory();
+    // Creates the proxies of the generator that looks for [MockGenerator], not plain stunts.
+    static readonly IStuntFactory factory = new CompiledStuntFactory(typeof(MockGeneratorAttribute));
 
     [MockGenerator]
     public static T Of<T>(params object[] constructorArgs) where T : class
@@ -232,9 +233,13 @@ A processor reaches its own receiver with `context.SyntaxReceivers.OfType<MyRece
 
 Generated proxies are created without reflection: the generator emits a module initializer that
 registers a typed factory for each one with the `CompiledStuntFactory`, under the assembly that
-requests it. Your runtime passes that same assembly to `CreateStunt`. `StuntFactory.Default` is
-assigned by the `Stunt` class of each project when it is first used, so a library that doesn't go
-through `Stunt` creates a `CompiledStuntFactory` of its own. All instances share the registrations.
+requests it. Your runtime passes that same assembly to `CreateStunt`.
+
+Registrations are kept per generator, which its generator attribute identifies. Your runtime
+creates its factory with that attribute, `new CompiledStuntFactory(typeof(MockGeneratorAttribute))`,
+and gets the proxies of your generator only. `StuntFactory.Default` and the parameterless
+constructor create the stunts of the Stunts generator, so a project can have a stunt and a mock of
+the same type.
 
 - A proxy named by a call to a generator method is requested by the assembly that declares the
   method. `Mock.Of<T>` lives in `Moq.dll`, so it passes `typeof(Mock).Assembly`, even though the
@@ -248,9 +253,9 @@ is why Stunts ships its `Stunt` class as source in each project, and passes
 `typeof(Stunt).Assembly`.
 
 A proxy that wasn't generated throws `NotSupportedException`. Its message suggests Stunts' own
-`[assembly: Stunt<...>]`, which your generator doesn't read when it has a registration attribute
-of its own: catch it in your runtime and name yours (`[assembly: Mock<IRepository>]` with the
-generator above).
+`[assembly: Stunt<...>]`, which only the Stunts generator reads: catch it in your runtime and name
+your registration attribute (`[assembly: Mock<IRepository>]` with the generator above). A generator
+without one reads no assembly attribute.
 
 ## Keeping the generation cache
 
