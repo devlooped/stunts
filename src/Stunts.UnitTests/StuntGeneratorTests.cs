@@ -34,6 +34,16 @@ namespace Stunts.UnitTests
         object Subject { get; internal set; }
     }
 
+    /// <summary>Generator attribute of a second generator, as a library built on the stunt generator has.</summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public class FakeGeneratorAttribute : Attribute { }
+
+    public class FakeNamingConvention : NamingConvention
+    {
+        public override string RootNamespace => "Fakes";
+        public override string NameSuffix => "Fake";
+    }
+
     public class BaseClass
     {
         public virtual bool TryMixed(int x, int? y, ref string name, out int? z)
@@ -221,6 +231,173 @@ public static class Test { }");
             var dictionary = factory.CreateStunt(assembly, typeof(IDictionary<string, int>), new[] { typeof(IDisposable) }, Array.Empty<object>());
             Assert.IsAssignableFrom<IDisposable>(dictionary);
             Assert.IsAssignableFrom<IList<Guid>>(factory.CreateStunt(assembly, typeof(IList<Guid>), Array.Empty<Type>(), Array.Empty<object>()));
+        }
+
+        const string FakeFactory = """
+            using System;
+            using Stunts;
+            using Stunts.UnitTests;
+
+            public static class Fake
+            {
+                [FakeGenerator]
+                public static T Of<T>() => (T)new CompiledStuntFactory(typeof(FakeGeneratorAttribute)).CreateStunt(
+                    typeof(Fake).Assembly, typeof(T), Type.EmptyTypes, Array.Empty<object>());
+
+                [FakeGenerator]
+                public static System.Collections.Generic.IList<T> ListOf<T>() => Of<System.Collections.Generic.IList<T>>();
+            }
+            """;
+
+        static ISourceGenerator FakeGenerator => new FakeStuntGenerator();
+
+        // A generator of its own that configures a StuntGenerator and delegates to it, as libraries do.
+        // StuntGenerator is an ISourceGenerator, which RS1042 reports as obsolete.
+#pragma warning disable RS1042
+        class FakeStuntGenerator : ISourceGenerator
+#pragma warning restore RS1042
+        {
+            readonly StuntGenerator generator = new StuntGenerator()
+                .WithNamingConvention(new FakeNamingConvention())
+                .WithGeneratorAttribute(typeof(FakeGeneratorAttribute));
+
+            public void Initialize(GeneratorInitializationContext context) => generator.Initialize(context);
+
+            public void Execute(GeneratorExecutionContext context) => generator.Execute(context);
+        }
+
+        [Fact]
+        public void RunsTwoGeneratorsOverOneCompilation()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System;
+                using System.Collections.Generic;
+                using Stunts;
+
+                [assembly: Stunt<IFormattable>]
+
+                public partial class Outer
+                {
+                    class Hidden { public virtual int Value() => 1; }
+                    public static object Stunted() => Stunt.Of<Hidden>();
+                    public static object Faked() => Fake.Of<Hidden>();
+                }
+
+                public static class Test
+                {
+                    [StuntGenerator]
+                    public static IDictionary<string, T> Make<T>() => Stunt.Of<IDictionary<string, T>>();
+
+                    public static IDisposable Stunted() => Stunt.Of<IDisposable>();
+                    public static IDisposable Faked() => Fake.Of<IDisposable>();
+                    public static object FakedList() => Fake.ListOf<Guid>();
+                }
+                """, additionalSources: new[] { FakeFactory }, generators: new[] { FakeGenerator });
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            var assembly = compilation.Emit(false);
+            object Invoke(string type, string method) => assembly.GetType(type)!.GetMethod(method)!.Invoke(null, null);
+
+            // A stunt and a fake of the same type are registered side by side.
+            Assert.Equal("Stunts.System.IDisposableStunt", Assert.IsAssignableFrom<IStunt>(Invoke("Test", "Stunted")).GetType().FullName);
+            Assert.Equal("Fakes.System.IDisposableFake", Assert.IsAssignableFrom<IStunt>(Invoke("Test", "Faked")).GetType().FullName);
+            Assert.IsAssignableFrom<IList<Guid>>(Invoke("Test", "FakedList"));
+
+            // So are the forwarders both generators nest in the same containing type.
+            Assert.Equal("Outer+HiddenStunt", Invoke("Outer", "Stunted").GetType().FullName);
+            Assert.Equal("Outer+HiddenFake", Invoke("Outer", "Faked").GetType().FullName);
+
+            // [assembly: Stunt<T>] asks for a stunt, so only the default generator reads it.
+            Assert.NotNull(assembly.GetType("Stunts.System.IFormattableStunt"));
+            Assert.Null(assembly.GetType("Fakes.System.IFormattableFake"));
+            Assert.IsAssignableFrom<IStunt>(new CompiledStuntFactory().CreateStunt(
+                assembly, typeof(IFormattable), Array.Empty<Type>(), Array.Empty<object>()));
+            Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory(typeof(FakeGeneratorAttribute)).CreateStunt(
+                assembly, typeof(IFormattable), Array.Empty<Type>(), Array.Empty<object>()));
+
+            // Each generator describes its own wrappers.
+            Assert.Equal("IDictionary`2", Definition(assembly, "Stunts.Generated.StuntDefinitions").Name);
+            Assert.Equal("IList`1", Definition(assembly, "Stunts.Generated.StuntDefinitions_Stunts_UnitTests_FakeGeneratorAttribute").Name);
+        }
+
+        static Type Definition(Assembly assembly, string type)
+            => Assert.Single(assembly.GetType(type)!.GetMethods(BindingFlags.Public | BindingFlags.Static),
+                method => method.GetCustomAttribute<StuntDefinitionAttribute>() != null).GetParameters().Single().ParameterType;
+
+        [Fact]
+        public void ClosesWrappersOfAnotherGeneratorFromReferencedAssemblies()
+        {
+            var (libraryDiagnostics, library) = GetGeneratedOutput("public class Unused { }",
+                additionalSources: new[] { FakeFactory }, test: "FakeLibrary", generators: new[] { FakeGenerator });
+
+            Assert.Empty(libraryDiagnostics);
+            Assert.Empty(library.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            using var stream = new MemoryStream();
+            library.Emit(stream).AssertSuccess();
+            var image = stream.ToArray();
+            var libraryAssembly = Assembly.Load(image);
+
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System;
+
+                public static class Test
+                {
+                    public static object Faked() => Fake.Of<IDisposable>();
+                    public static object FakedList() => Fake.ListOf<Guid>();
+                }
+                """, test: "FakeConsumer", references: new[] { MetadataReference.CreateFromImage(image) }, generators: new[] { FakeGenerator });
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            ResolveEventHandler resolve = (_, args) => new AssemblyName(args.Name).Name == "FakeLibrary" ? libraryAssembly : null;
+            AppDomain.CurrentDomain.AssemblyResolve += resolve;
+            try
+            {
+                var assembly = compilation.Emit(false);
+                var test = assembly.GetType("Test")!;
+                var fake = Assert.IsAssignableFrom<IStunt>(test.GetMethod("Faked")!.Invoke(null, null));
+                Assert.Equal("Fakes.System.IDisposableFake", fake.GetType().FullName);
+                Assert.Same(assembly, fake.GetType().Assembly);
+                Assert.IsAssignableFrom<IList<Guid>>(test.GetMethod("FakedList")!.Invoke(null, null));
+
+                // The fakes requested by the library are not stunts of the consumer.
+                Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory().CreateStunt(
+                    libraryAssembly, typeof(IDisposable), Array.Empty<Type>(), Array.Empty<object>()));
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.AssemblyResolve -= resolve;
+            }
+        }
+
+        [Fact]
+        public void ModuleInitializerPolyfillsOfTwoGeneratorsMerge()
+        {
+            var options = new CSharpParseOptions(LanguageVersion.CSharp9);
+            var compilation = CSharpCompilation.Create(nameof(ModuleInitializerPolyfillsOfTwoGeneratorsMerge),
+                new[]
+                {
+                    CSharpSyntaxTree.ParseText(StuntRegistrations.ModuleInitializerPolyfill, options, "First.cs"),
+                    CSharpSyntaxTree.ParseText(StuntRegistrations.ModuleInitializerPolyfill, options, "Second.cs"),
+                    CSharpSyntaxTree.ParseText("""
+                        public static class Initialized
+                        {
+                            public static bool Ran;
+                            [System.Runtime.CompilerServices.ModuleInitializer]
+                            internal static void Initialize() => Ran = true;
+                        }
+                        """, options, "Initialized.cs"),
+                },
+                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) },
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            // The framework of the tests has the attribute, which the source declaration hides (CS0436).
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.True((bool)compilation.Emit(false).GetType("Initialized")!.GetField("Ran")!.GetValue(null)!);
         }
 
         [Fact]
@@ -1193,7 +1370,7 @@ public class BaseTypeInternalCtor
         }
 
         static (ImmutableArray<Diagnostic>, Compilation) GetGeneratedOutput(string source, string[] additionalSources = null, [CallerMemberName] string? test = null, string aotProperty = null, bool aotEnabled = true,
-            LanguageVersion languageVersion = LanguageVersion.Latest, MetadataReference[] references = null)
+            LanguageVersion languageVersion = LanguageVersion.Latest, MetadataReference[] references = null, ISourceGenerator[] generators = null)
         {
             var libs = new HashSet<string>(File.ReadAllLines("lib.txt"), StringComparer.OrdinalIgnoreCase)
                 .Distinct(FileNameEqualityComparer.Default)
@@ -1255,7 +1432,8 @@ public class BaseTypeInternalCtor
             if (aotProperty != null)
                 optionsProvider = new AotOptionsProvider(optionsProvider, "build_property." + aotProperty, aotEnabled);
             var driver = CSharpGeneratorDriver.Create(
-                new ISourceGenerator[] { new StuntGenerator(), new SignatureRefGenerator().AsSourceGenerator() },
+                new ISourceGenerator[] { new StuntGenerator(), new SignatureRefGenerator().AsSourceGenerator() }
+                    .Concat(generators ?? Array.Empty<ISourceGenerator>()),
                 parseOptions: parseOptions,
                 optionsProvider: optionsProvider);
 

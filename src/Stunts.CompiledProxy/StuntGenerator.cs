@@ -27,6 +27,7 @@ namespace Stunts
     public record StuntGenerator : ISourceGenerator
     {
         ImmutableArray<Func<ISyntaxReceiver>> receivers = ImmutableArray<Func<ISyntaxReceiver>>.Empty;
+        Type? registrationAttribute;
 
         /// <summary>
         /// Default naming convention used when generating documents, unless overridden
@@ -117,7 +118,17 @@ namespace Stunts
         /// Attributes with the same namespace and name and any arity are considered too, 
         /// so the stunt can implement additional interfaces.
         /// </summary>
-        public Type RegistrationAttribute { get; init; } = DefaultRegistrationAttribute;
+        /// <remarks>
+        /// Unless set, it is the <see cref="DefaultRegistrationAttribute"/> for the
+        /// <see cref="DefaultGeneratorAttribute"/> and <see langword="null"/> (none) for any other
+        /// generator attribute: <c>[assembly: Stunt&lt;IFoo&gt;]</c> requests a stunt, which the
+        /// default generator creates.
+        /// </remarks>
+        public Type? RegistrationAttribute
+        {
+            get => registrationAttribute ?? (GeneratorAttribute == DefaultGeneratorAttribute ? DefaultRegistrationAttribute : null);
+            init => registrationAttribute = value;
+        }
 
         /// <inheritdoc/>
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -158,7 +169,7 @@ namespace Stunts
         /// <summary>
         /// Replaces the <see cref="RegistrationAttribute"/> in use.
         /// </summary>
-        public StuntGenerator WithRegistrationAttribute(Type registrationAttribute)
+        public StuntGenerator WithRegistrationAttribute(Type? registrationAttribute)
             => this with { RegistrationAttribute = registrationAttribute };
 
         /// <summary>
@@ -409,7 +420,7 @@ namespace Stunts
                 if (((CSharpParseOptions)context.ParseOptions).LanguageVersion < LanguageVersion.CSharp9)
                     context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.LanguageVersionNotSupported, generated[0].Source.GetLocation()));
                 else
-                    registrations = StuntRegistrations.Register(context, generated);
+                    registrations = StuntRegistrations.Register(context, closure, generated);
             }
             profile.Add(ref profile.Register);
 
@@ -444,11 +455,11 @@ namespace Stunts
             }
 
             if (registrations != null)
-                context.AddSource(UniqueHintName("Stunts.Generated.StuntRegistrations", hintNames), SourceText.From(registrations, Encoding.UTF8));
+                context.AddSource(UniqueHintName("Stunts.Generated." + StuntRegistrations.ClassName(closure), hintNames), SourceText.From(registrations, Encoding.UTF8));
 
             if (generatorReceiver != null &&
                 StuntRegistrations.Definitions(context, closure, generatorReceiver.GetGeneratorMethods(context, closure)) is string definitions)
-                context.AddSource(UniqueHintName("Stunts.Generated.StuntDefinitions", hintNames), SourceText.From(definitions, Encoding.UTF8));
+                context.AddSource(UniqueHintName(closure.DefinitionsTypeName, hintNames), SourceText.From(definitions, Encoding.UTF8));
 
             profile.Write(generated.Count);
         }
@@ -726,12 +737,12 @@ namespace Stunts
         /// </summary>
         class StuntGeneratorReceiver : IStuntCandidatesReceiver
         {
-            readonly Type registrationAttribute;
+            readonly Type? registrationAttribute;
             readonly List<(InvocationExpressionSyntax Invocation, string? Name)> invocations = new();
             readonly List<AttributeSyntax> attributes = new();
             readonly List<SyntaxNode> methods = new();
 
-            public StuntGeneratorReceiver(Type registrationAttribute) => this.registrationAttribute = registrationAttribute;
+            public StuntGeneratorReceiver(Type? registrationAttribute) => this.registrationAttribute = registrationAttribute;
 
             public IEnumerable<(SyntaxNode source, INamedTypeSymbol[] candidate)> GetCandidates(ProcessorContext context)
                 => StuntClosure.Create(context.Compilation, StuntGenerator.DefaultGeneratorAttribute) is StuntClosure closure
@@ -762,7 +773,7 @@ namespace Stunts
                     _ => "",
                 }));
                 foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
-                    foreach (var id in StuntClosure.DefinitionMethods(assembly).Select(group => group.Key))
+                    foreach (var id in closure.DefinitionMethods(assembly).Select(group => group.Key))
                         names.Add(MethodName(id));
 
                 // Identity forwards are omitted from the definition methods, so their names come from the attribute.
@@ -791,6 +802,7 @@ namespace Stunts
                     context.CancellationToken.ThrowIfCancellationRequested();
                     if (Model(attribute.SyntaxTree).GetSymbolInfo(attribute, context.CancellationToken).Symbol is IMethodSymbol constructor &&
                         constructor.ContainingType is { IsGenericType: true } type &&
+                        registrationAttribute != null &&
                         type.IsRegistrationAttribute(registrationAttribute) &&
                         Candidate(type.TypeArguments) is INamedTypeSymbol[] candidate)
                         yield return (attribute, candidate, own);
@@ -847,7 +859,8 @@ namespace Stunts
                         if (name != "")
                             invocations.Add((invocation, name));
                         break;
-                    case AttributeSyntax attribute when attribute.Parent is AttributeListSyntax { Target.Identifier.RawKind: (int)SyntaxKind.AssemblyKeyword } &&
+                    case AttributeSyntax attribute when registrationAttribute != null &&
+                        attribute.Parent is AttributeListSyntax { Target.Identifier.RawKind: (int)SyntaxKind.AssemblyKeyword } &&
                         attribute.Name.DescendantNodesAndSelf().OfType<GenericNameSyntax>().Any():
                         attributes.Add(attribute);
                         break;

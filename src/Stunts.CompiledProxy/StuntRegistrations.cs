@@ -42,11 +42,22 @@ namespace Stunts
     /// <summary>
     /// Emits the module initializer that registers the typed factories of generated stunts 
     /// with the <c>CompiledStuntFactory</c>, and the stunt definitions of the externally visible 
-    /// generic wrappers so referencing projects can close them.
+    /// generic wrappers so referencing projects can close them. A generator with its own
+    /// generator attribute adds the <see cref="StuntClosure.GeneratedSuffix"/> to the names
+    /// it emits and registers under its <see cref="StuntClosure.GeneratorName"/>, so it can
+    /// run on the same compilation as other generators.
     /// </summary>
     static class StuntRegistrations
     {
         const string ModuleInitializer = "System.Runtime.CompilerServices.ModuleInitializerAttribute";
+
+        /// <summary>
+        /// Declares the attribute where the framework lacks it. Partial and without attributes, 
+        /// so the declarations of several generators merge.
+        /// </summary>
+        internal const string ModuleInitializerPolyfill =
+            "namespace System.Runtime.CompilerServices { sealed partial class ModuleInitializerAttribute : global::System.Attribute { } }";
+
         static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
             .WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions & ~SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
@@ -54,7 +65,7 @@ namespace Stunts
         /// Adds the registration of each stunt, nesting forwarders in the containing types 
         /// of stunts that cannot be accessed from the top-level registration class.
         /// </summary>
-        public static string? Register(ProcessorContext context, IReadOnlyList<GeneratedStunt> stunts)
+        public static string? Register(ProcessorContext context, StuntClosure closure, IReadOnlyList<GeneratedStunt> stunts)
         {
             if (stunts.Count == 0)
                 return null;
@@ -63,6 +74,8 @@ namespace Stunts
             var assemblyName = context.Compilation.Assembly.Name;
             var body = new StringBuilder();
             var slow = new List<GeneratedStunt>();
+            // The default generator keeps the overloads without a generator name.
+            var generator = closure.GeneratedSuffix.Length == 0 ? "" : SymbolDisplay.FormatLiteral(closure.GeneratorName, true) + ", ";
 
             // Top-level stunts can be registered from the types that were already bound.
             // Re-parsing every generated tree is most of the cost once there are thousands of them.
@@ -75,7 +88,7 @@ namespace Stunts
                     continue;
                 }
 
-                foreach (var statement in Statements(context.Compilation, null, stunt, assemblyName))
+                foreach (var statement in Statements(context.Compilation, null, stunt, assemblyName, generator))
                     body.Append("            ").AppendLine(statement);
             }
 
@@ -86,20 +99,24 @@ namespace Stunts
                     : SyntaxTree(stunt.Syntax, options));
                 var compilation = context.Compilation.AddSyntaxTrees(trees.Values);
                 for (var index = 0; index < slow.Count; index++)
-                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, body, index);
+                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, body,
+                        closure.GeneratedSuffix.Length == 0 ? "__RegisterStunt" + index : $"__RegisterStunt{closure.GeneratedSuffix}_{index}");
             }
 
             if (body.Length == 0)
                 return null;
 
-            return RegistrationText(context, body);
+            return RegistrationText(context, ClassName(closure), body);
         }
+
+        /// <summary>The name of the class that registers the stunts of a generator, in <c>Stunts.Generated</c>.</summary>
+        public static string ClassName(StuntClosure closure) => "StuntRegistrations" + closure.GeneratedSuffix;
 
         static bool NeedsGeneratedSymbols(GeneratedStunt stunt)
             => stunt.Types.Any(type => type.TypeKind == TypeKind.Delegate ||
                 (type.TypeKind != TypeKind.Interface && NestedTypeStunt.MustNest(type)));
 
-        static void AppendBound(ProcessorContext context, GeneratedStunt stunt, SyntaxTree tree, Compilation compilation, string assemblyName, StringBuilder body, int index)
+        static void AppendBound(ProcessorContext context, GeneratedStunt stunt, SyntaxTree tree, Compilation compilation, string assemblyName, string generator, StringBuilder body, string method)
         {
             var root = tree.GetRoot(context.CancellationToken);
             var declaration = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
@@ -108,7 +125,7 @@ namespace Stunts
                 compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol symbol)
                 return;
 
-            var statements = Statements(compilation, symbol, stunt, assemblyName).ToArray();
+            var statements = Statements(compilation, symbol, stunt, assemblyName, generator).ToArray();
             if (statements.Length == 0)
                 return;
 
@@ -120,7 +137,6 @@ namespace Stunts
                 return;
             }
 
-            var method = "__RegisterStunt" + index;
             var updated = root.ReplaceNodes(containers, (original, rewritten) =>
             {
                 var inner = Array.IndexOf(containers, original) - 1;
@@ -141,7 +157,7 @@ namespace Stunts
             body.Append("            ").Append(outermost.ToDisplayString(TypeFormat)).Append('.').Append(method).AppendLine("();");
         }
 
-        static string RegistrationText(ProcessorContext context, StringBuilder body)
+        static string RegistrationText(ProcessorContext context, string className, StringBuilder body)
         {
             var code = new StringBuilder()
                 .AppendLine("// <auto-generated />")
@@ -149,7 +165,7 @@ namespace Stunts
                 .AppendLine("#pragma warning disable CA2255")
                 .AppendLine("namespace Stunts.Generated")
                 .AppendLine("{")
-                .AppendLine("    static partial class StuntRegistrations")
+                .Append("    static partial class ").AppendLine(className)
                 .AppendLine("    {")
                 .AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]")
                 .AppendLine("        internal static void Initialize()")
@@ -162,12 +178,7 @@ namespace Stunts
             if (context.Compilation.GetTypeByMetadataName(ModuleInitializer) is not INamedTypeSymbol attribute ||
                 !context.Compilation.IsSymbolAccessibleWithin(attribute, context.Compilation.Assembly))
             {
-                code.AppendLine()
-                    .AppendLine("namespace System.Runtime.CompilerServices")
-                    .AppendLine("{")
-                    .AppendLine("    [global::System.AttributeUsage(global::System.AttributeTargets.Method, Inherited = false)]")
-                    .AppendLine("    sealed class ModuleInitializerAttribute : global::System.Attribute { }")
-                    .AppendLine("}");
+                code.AppendLine().AppendLine(ModuleInitializerPolyfill);
             }
 
             return code.ToString();
@@ -210,7 +221,7 @@ namespace Stunts
                 _ => false,
             };
 
-        static IEnumerable<string> Statements(Compilation compilation, INamedTypeSymbol? symbol, GeneratedStunt stunt, string assemblyName)
+        static IEnumerable<string> Statements(Compilation compilation, INamedTypeSymbol? symbol, GeneratedStunt stunt, string assemblyName, string generator)
         {
             var stuntName = symbol?.ToDisplayString(TypeFormat) ?? "global::" + stunt.Name;
             var types = "new global::System.Type[] { " + string.Join(", ", stunt.Types.Select(type => $"typeof({type.ToDisplayString(TypeFormat)})")) + " }";
@@ -282,7 +293,7 @@ namespace Stunts
                     ? $"typeof({stuntName}).Assembly"
                     : SymbolDisplay.FormatLiteral(assembly, true);
 
-                yield return $"global::Stunts.CompiledStuntFactory.Register({requester}, typeof({stuntName}), {types}, {string.Join(", ", constructors)});";
+                yield return $"global::Stunts.CompiledStuntFactory.Register({generator}{requester}, typeof({stuntName}), {types}, {string.Join(", ", constructors)});";
             }
         }
 
@@ -294,6 +305,9 @@ namespace Stunts
         {
             if (context.Compilation.GetTypeByMetadataName(StuntClosure.DefinitionAttributeName) == null)
                 return null;
+
+            var typeName = closure.DefinitionsTypeName;
+            var separator = typeName.LastIndexOf('.');
 
             var assemblyName = context.Compilation.Assembly.Name;
             var members = new StringBuilder();
@@ -332,11 +346,11 @@ namespace Stunts
             return new StringBuilder()
                 .AppendLine("// <auto-generated />")
                 .AppendLine("#nullable disable")
-                .AppendLine("namespace Stunts.Generated")
+                .Append("namespace ").AppendLine(typeName.Substring(0, separator))
                 .AppendLine("{")
                 .AppendLine("    /// <summary>Describes the stunts created by the generic wrappers in this assembly.</summary>")
                 .AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]")
-                .AppendLine("    public static class StuntDefinitions")
+                .Append("    public static class ").AppendLine(typeName.Substring(separator + 1))
                 .AppendLine("    {")
                 .Append(members)
                 .AppendLine("    }")

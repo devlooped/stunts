@@ -85,9 +85,9 @@ Consumers read them from metadata, generate the closed stunts, and register them
 assembly's name.
 
 Combinations no call site reveals (e.g. a runtime `Type`) are registered explicitly with
-`[assembly: Stunt<T, T1..T8>]` (`StuntAttribute<...>` in `Stunts.dll`). The generator's
-registration attribute is configurable alongside the generator attribute
-(`StuntGenerator.WithRegistrationAttribute`).
+`[assembly: Stunt<T, T1..T8>]` (`StuntAttribute<...>` in `Stunts.dll`). That attribute asks for a
+stunt, so only a generator with the default generator attribute reads it. A generator with its
+own generator attribute reads the one set with `StuntGenerator.WithRegistrationAttribute`, or none.
 
 `StuntGeneratorTests.CreatesConstructedGenericStuntsFromGenericMethod` and
 `ClosesGenericWrappersFromReferencedAssemblies` cover single and cross-assembly closure;
@@ -191,7 +191,8 @@ containers; they cannot be nested in generic types (`ST021`). `Register`'s `stun
 members, which roots invocation metadata for trimming.
 
 `CompiledStuntFactory` keeps an order-insensitive base+interfaces registry per requesting
-assembly (and by assembly name for cross-assembly registrations). On a miss it runs the
+assembly (and by assembly name for cross-assembly registrations), partitioned by generator (see
+"Several generators"). On a miss it runs the
 requester's module constructor once and retries, then throws `NotSupportedException` with the
 exact `[assembly: Stunt<...>]` line to add (formatted by `CSharpTypeName`). No matching or
 multiple matching constructors throw `MissingMethodException`/`AmbiguousMatchException`.
@@ -255,6 +256,28 @@ Array arguments are named `ArrayOfInt32`/`Array2DOfInt32`, in `StuntNaming` too.
 Roslyn compares source hint names case-insensitively; qualify them and disambiguate
 case-only collisions without changing generated type names. Sealed targets report
 `ST003` while other candidates continue generating.
+
+### Several generators
+
+A library builds its own generator by configuring a `StuntGenerator` (Moq's `MockGenerator`), and
+its consumers load the Stunts generator too, so both run on one compilation. The generator
+attribute tells them apart: `StuntClosure.GeneratorName` is its full name.
+
+- A generator with its own attribute appends `StuntClosure.GeneratedSuffix`
+  (`_Moq_MockGeneratorAttribute`) to the names it emits besides its stunts: `StuntRegistrations`,
+  `StuntDefinitions` and the forwarders (`__RegisterStunt_Moq_MockGeneratorAttribute_{n}`). The
+  names of the default generator have no suffix. `StuntClosure.DefinitionsTypeName` is therefore an
+  instance member, so analyzers read the definitions of their own generator attribute.
+- It passes its name as the first argument of `CompiledStuntFactory.Register`. The registry key is
+  the generator name and the set of types, so a stunt and a mock of the same types coexist in one
+  assembly. Its runtime creates them with `new CompiledStuntFactory(typeof(MockGeneratorAttribute))`.
+- The `ModuleInitializerAttribute` polyfill is a partial class without attributes, so the
+  declarations of several generators merge.
+
+Stunt names still come from each generator's `NamingConvention`: two generators that share the root
+namespace and the suffix collide on the types both generate. `StuntGeneratorTests`
+(`RunsTwoGeneratorsOverOneCompilation`, `ClosesWrappersOfAnotherGeneratorFromReferencedAssemblies`,
+`ModuleInitializerPolyfillsOfTwoGeneratorsMerge`) covers it.
 
 ### Generation cache
 

@@ -70,9 +70,6 @@ namespace Stunts.CodeAnalysis
         /// <summary>Maximum length of a chain of generic wrappers.</summary>
         public const int MaxDepth = 8;
 
-        /// <summary>Metadata name of the type that describes the externally visible generator methods of an assembly.</summary>
-        public const string DefinitionsTypeName = "Stunts.Generated.StuntDefinitions";
-
         /// <summary>Metadata name of the attribute that describes a stunt definition.</summary>
         public const string DefinitionAttributeName = "Stunts.StuntDefinitionAttribute";
 
@@ -82,8 +79,14 @@ namespace Stunts.CodeAnalysis
         readonly Dictionary<SyntaxTree, SemanticModel> models = new();
         readonly Dictionary<IAssemblySymbol, ILookup<string, IMethodSymbol>> metadata = new(SymbolEqualityComparer.Default);
 
-        StuntClosure(Compilation compilation, INamedTypeSymbol generatorAttribute)
-            => (Compilation, GeneratorAttribute) = (compilation, generatorAttribute);
+        StuntClosure(Compilation compilation, INamedTypeSymbol generatorAttribute, string generatorName)
+        {
+            Compilation = compilation;
+            GeneratorAttribute = generatorAttribute;
+            GeneratorName = generatorName;
+            GeneratedSuffix = generatorName == typeof(StuntGeneratorAttribute).FullName ? "" :
+                "_" + new string(generatorName.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+        }
 
         /// <summary>
         /// Creates the closure for the given compilation, or <see langword="null"/> if 
@@ -91,13 +94,32 @@ namespace Stunts.CodeAnalysis
         /// </summary>
         public static StuntClosure? Create(Compilation compilation, Type generatorAttribute)
             => compilation.GetTypeByMetadataName(generatorAttribute.FullName!) is INamedTypeSymbol attribute
-                ? new StuntClosure(compilation, attribute) : null;
+                ? new StuntClosure(compilation, attribute, generatorAttribute.FullName!) : null;
 
         /// <summary>The compilation being analyzed.</summary>
         public Compilation Compilation { get; }
 
         /// <summary>The attribute that flags generator methods.</summary>
         public INamedTypeSymbol GeneratorAttribute { get; }
+
+        /// <summary>
+        /// The full name of the <see cref="GeneratorAttribute"/>, which tells generators apart: 
+        /// at run time too, where it selects the stunts a <c>CompiledStuntFactory</c> creates.
+        /// </summary>
+        internal string GeneratorName { get; }
+
+        /// <summary>
+        /// Suffix of the names a generator adds to a compilation besides its stunts, made from 
+        /// the <see cref="GeneratorName"/> so generators with different attributes can run on 
+        /// the same compilation. Empty for the default generator attribute.
+        /// </summary>
+        internal string GeneratedSuffix { get; }
+
+        /// <summary>
+        /// Metadata name of the type that describes the externally visible generator methods 
+        /// of an assembly: <c>Stunts.Generated.StuntDefinitions</c> followed by the <see cref="GeneratedSuffix"/>.
+        /// </summary>
+        public string DefinitionsTypeName => "Stunts.Generated.StuntDefinitions" + GeneratedSuffix;
 
         /// <summary>Whether the method is annotated with the <see cref="GeneratorAttribute"/>.</summary>
         public bool IsGenerator(IMethodSymbol method)
@@ -249,7 +271,7 @@ namespace Stunts.CodeAnalysis
         }
 
         /// <summary>Gets the definition methods of an assembly, by the documentation id of their generator method.</summary>
-        public static ILookup<string, IMethodSymbol> DefinitionMethods(IAssemblySymbol assembly)
+        public ILookup<string, IMethodSymbol> DefinitionMethods(IAssemblySymbol assembly)
         {
             if (assembly.GetTypeByMetadataName(DefinitionsTypeName) is not INamedTypeSymbol type)
                 return Array.Empty<IMethodSymbol>().ToLookup(method => "");
