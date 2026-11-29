@@ -15,6 +15,8 @@ namespace Stunts
     public partial class MethodInvocation : IEquatable<MethodInvocation>, IMethodInvocation
     {
         readonly MethodInvoker implementation;
+        Dictionary<string, object>? context;
+        HashSet<Type>? skipBehaviors;
 
         /// <summary>
         /// Initializes the <see cref="MethodInvocation"/> for a method that has no parameters.
@@ -22,7 +24,7 @@ namespace Stunts
         /// <param name="target">The target object where the invocation is being performed.</param>
         /// <param name="method">The method being invoked.</param>
         public MethodInvocation(object target, MethodBase method)
-            : this(target, method, new ArgumentCollection())
+            : this(target, method, ArgumentCollection.Empty)
         {
         }
 
@@ -39,8 +41,9 @@ namespace Stunts
             MethodBase = method ?? throw new ArgumentNullException(nameof(method));
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
-            if (method.GetParameters().Length != Arguments.Count)
-                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, method.GetParameters().Length, Arguments.Count));
+            var paramCount = MethodMetadata.Get(method).Parameters.Length;
+            if (paramCount != Arguments.Count)
+                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
             implementation = (_, call) => throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(call.ToString()));
         }
@@ -52,7 +55,7 @@ namespace Stunts
         /// <param name="method">The method being invoked.</param>
         /// <param name="implementation">Delegate that invokes the member on a target.</param>
         public MethodInvocation(object target, MethodBase method, MethodInvoker implementation)
-            : this(target, method, implementation, new ArgumentCollection())
+            : this(target, method, implementation, ArgumentCollection.Empty)
         {
         }
 
@@ -70,8 +73,9 @@ namespace Stunts
             MethodBase = method ?? throw new ArgumentNullException(nameof(method));
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
-            if (method.GetParameters().Length != Arguments.Count)
-                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, method.GetParameters().Length, Arguments.Count));
+            var paramCount = MethodMetadata.Get(method).Parameters.Length;
+            if (paramCount != Arguments.Count)
+                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
             this.implementation = implementation ?? throw new ArgumentNullException(nameof(implementation));
             HasImplementation = true;
@@ -81,7 +85,7 @@ namespace Stunts
         public IArgumentCollection Arguments { get; }
 
         /// <inheritdoc />
-        public IDictionary<string, object> Context { get; } = new Dictionary<string, object>();
+        public IDictionary<string, object> Context => context ??= new Dictionary<string, object>();
 
         /// <inheritdoc />
         public MethodBase MethodBase { get; }
@@ -90,7 +94,9 @@ namespace Stunts
         public object Target { get; }
 
         /// <inheritdoc />
-        public HashSet<Type> SkipBehaviors { get; } = new HashSet<Type>();
+        public HashSet<Type> SkipBehaviors => skipBehaviors ??= new HashSet<Type>();
+
+        internal bool HasSkipBehaviors => skipBehaviors != null && skipBehaviors.Count > 0;
 
         /// <inheritdoc />
         public bool HasImplementation { get; }

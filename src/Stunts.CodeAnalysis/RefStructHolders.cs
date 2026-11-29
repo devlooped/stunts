@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 
 namespace Stunts
@@ -16,6 +18,7 @@ namespace Stunts
     {
         // LanguageVersion.CSharp13, the first version with the allows ref struct constraint.
         const int AllowsRefStruct = 1300;
+        static readonly ConcurrentDictionary<Type, PropertyInfo?> languageVersionProperty = new();
 
         /// <summary>Both the language version and the runtime support the holders.</summary>
         public static bool Supported(Compilation compilation, ParseOptions parseOptions)
@@ -33,7 +36,7 @@ namespace Stunts
         // cannot reference the C# compiler assembly (RS1038), so the property of
         // CSharpParseOptions is read by name.
         static int LanguageVersion(ParseOptions parseOptions)
-            => parseOptions.GetType().GetProperty("LanguageVersion")?.GetValue(parseOptions) is Enum version
+            => languageVersionProperty.GetOrAdd(parseOptions.GetType(), type => type.GetProperty("LanguageVersion"))?.GetValue(parseOptions) is Enum version
                 ? Convert.ToInt32(version, CultureInfo.InvariantCulture) : 0;
     }
 }

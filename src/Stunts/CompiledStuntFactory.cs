@@ -144,25 +144,33 @@ namespace Stunts
 
         sealed class Registrations
         {
-            readonly Dictionary<(string Generator, TypeSet Types), Registration> registrations = new();
+            readonly System.Collections.Concurrent.ConcurrentDictionary<(string Generator, TypeSet Types), Registration> registrations = new();
 
             public void Add(string generator, Type stuntType, Type[] types, StuntConstructor[] constructors)
             {
-                lock (registrations)
-                    registrations[(generator, new TypeSet(types[0], types.Skip(1).ToArray()))] = new Registration(stuntType, constructors);
+                var interfaces = types.Length <= 1 ? Array.Empty<Type>() : new Type[types.Length - 1];
+                if (types.Length > 1)
+                    Array.Copy(types, 1, interfaces, 0, types.Length - 1);
+
+                registrations[(generator, new TypeSet(types[0], interfaces))] = new Registration(stuntType, constructors);
             }
 
             public Registration? TryGet((string Generator, TypeSet Types) key)
-            {
-                lock (registrations)
-                    return registrations.TryGetValue(key, out var registration) ? registration : null;
-            }
+                => registrations.TryGetValue(key, out var registration) ? registration : null;
         }
 
         sealed class Registration
         {
+            readonly StuntConstructor? parameterless;
+            readonly System.Collections.Concurrent.ConcurrentDictionary<ArgTypeKey, StuntConstructor?> constructorCache = new();
+
             public Registration(Type stuntType, StuntConstructor[] constructors)
-                => (StuntType, Constructors) = (stuntType, constructors);
+            {
+                StuntType = stuntType;
+                Constructors = constructors;
+                if (constructors.Length == 1 && constructors[0].ParameterTypes.Length == 0)
+                    parameterless = constructors[0];
+            }
 
             public Type StuntType { get; }
 
@@ -170,34 +178,191 @@ namespace Stunts
 
             public object Create(object?[] arguments, Type baseType, Type[] interfaces)
             {
-                var candidates = Constructors.Where(constructor => constructor.Accepts(arguments)).ToArray();
-                var best = candidates.Where(candidate => candidates.All(other =>
-                    other == candidate || candidate.IsMoreSpecificThan(other, arguments))).ToArray();
+                if (arguments.Length == 0 && parameterless != null)
+                    return parameterless.Create(arguments);
 
-                if (candidates.Length == 0)
+                var key = new ArgTypeKey(arguments);
+                if (!constructorCache.TryGetValue(key, out var resolved))
+                {
+                    resolved = ResolveConstructor(arguments, baseType, interfaces);
+                    constructorCache.TryAdd(key, resolved);
+                }
+
+                return resolved!.Create(arguments);
+            }
+
+            StuntConstructor ResolveConstructor(object?[] arguments, Type baseType, Type[] interfaces)
+            {
+                StuntConstructor? best = null;
+                var candidateCount = 0;
+                List<StuntConstructor>? matches = null;
+
+                for (var i = 0; i < Constructors.Length; i++)
+                {
+                    var candidate = Constructors[i];
+                    if (!candidate.Accepts(arguments))
+                        continue;
+
+                    candidateCount++;
+                    if (candidateCount == 1)
+                    {
+                        best = candidate;
+                    }
+                    else
+                    {
+                        if (matches == null)
+                            matches = new List<StuntConstructor>(Constructors.Length) { best! };
+                        matches.Add(candidate);
+                    }
+                }
+
+                if (candidateCount == 0)
                     throw new MissingMethodException(ThisAssembly.Strings.StuntConstructorNotFound(StuntTypeName(baseType, interfaces)));
-                if (best.Length != 1)
+
+                if (candidateCount == 1)
+                    return best!;
+
+                best = null;
+                var bestCount = 0;
+                for (var i = 0; i < matches!.Count; i++)
+                {
+                    var candidate = matches[i];
+                    var dominatesAll = true;
+                    for (var j = 0; j < matches.Count; j++)
+                    {
+                        if (i != j && !candidate.IsMoreSpecificThan(matches[j], arguments))
+                        {
+                            dominatesAll = false;
+                            break;
+                        }
+                    }
+
+                    if (dominatesAll)
+                    {
+                        best = candidate;
+                        bestCount++;
+                    }
+                }
+
+                if (bestCount != 1)
                     throw new AmbiguousMatchException(ThisAssembly.Strings.AmbiguousStuntConstructor(StuntTypeName(baseType, interfaces)));
 
-                return best[0].Create(arguments);
+                return best!;
             }
+        }
+
+        readonly struct ArgTypeKey : IEquatable<ArgTypeKey>
+        {
+            readonly Type?[] types;
+            readonly int hashCode;
+
+            public ArgTypeKey(object?[] arguments)
+            {
+                if (arguments.Length == 0)
+                {
+                    types = Array.Empty<Type?>();
+                    hashCode = 0;
+                    return;
+                }
+
+                var argTypes = new Type?[arguments.Length];
+                var hash = arguments.Length;
+                for (var i = 0; i < arguments.Length; i++)
+                {
+                    var type = arguments[i]?.GetType();
+                    argTypes[i] = type;
+                    hash = (hash * 397) ^ (type?.GetHashCode() ?? 0);
+                }
+
+                types = argTypes;
+                hashCode = hash;
+            }
+
+            public bool Equals(ArgTypeKey other)
+            {
+                if (hashCode != other.hashCode || types.Length != other.types.Length)
+                    return false;
+
+                for (var i = 0; i < types.Length; i++)
+                {
+                    if (types[i] != other.types[i])
+                        return false;
+                }
+
+                return true;
+            }
+
+            public override bool Equals(object? obj) => obj is ArgTypeKey other && Equals(other);
+
+            public override int GetHashCode() => hashCode;
         }
 
         // The set of types implemented by a stunt is order-insensitive, which matches the naming 
         // convention of generated stunts, that sorts the additional interfaces.
         readonly struct TypeSet : IEquatable<TypeSet>
         {
-            readonly Type[] types;
+            readonly Type single;
+            readonly Type[]? multiple;
             readonly int hashCode;
 
             public TypeSet(Type baseType, Type[] interfaces)
             {
-                types = new[] { baseType }.Concat(interfaces).Distinct().ToArray();
-                hashCode = types.Aggregate(types.Length, (hash, type) => hash ^ type.GetHashCode());
+                if (interfaces.Length == 0)
+                {
+                    single = baseType;
+                    multiple = null;
+                    hashCode = 1 ^ baseType.GetHashCode();
+                    return;
+                }
+
+                var list = new Type[interfaces.Length + 1];
+                list[0] = baseType;
+                var count = 1;
+                for (var i = 0; i < interfaces.Length; i++)
+                {
+                    var iface = interfaces[i];
+                    if (Array.IndexOf(list, iface, 0, count) < 0)
+                        list[count++] = iface;
+                }
+
+                if (count == 1)
+                {
+                    single = baseType;
+                    multiple = null;
+                    hashCode = 1 ^ baseType.GetHashCode();
+                    return;
+                }
+
+                if (count != list.Length)
+                    Array.Resize(ref list, count);
+
+                single = baseType;
+                multiple = list;
+                var hash = count;
+                for (var i = 0; i < count; i++)
+                    hash ^= list[i].GetHashCode();
+                hashCode = hash;
             }
 
             public bool Equals(TypeSet other)
-                => types.Length == other.types.Length && types.All(type => Array.IndexOf(other.types, type) >= 0);
+            {
+                if (hashCode != other.hashCode)
+                    return false;
+
+                if (multiple == null)
+                    return other.multiple == null && single == other.single;
+
+                if (other.multiple == null || multiple.Length != other.multiple.Length)
+                    return false;
+
+                for (var i = 0; i < multiple.Length; i++)
+                {
+                    if (Array.IndexOf(other.multiple, multiple[i]) < 0)
+                        return false;
+                }
+
+                return true;
+            }
 
             public override bool Equals(object? obj) => obj is TypeSet other && Equals(other);
 

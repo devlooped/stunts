@@ -99,20 +99,39 @@ namespace Stunts
     sealed class StuntCache
     {
         const string Extension = ".stunt";
-        // Characters of cached code kept in memory before it is dropped.
-        const long MemoryBudget = 32L * 1024 * 1024;
+        // Characters of cached code kept in memory before least-recently-used entries are evicted.
+        internal const long DefaultMemoryBudget = 32L * 1024 * 1024;
+        internal static long MemoryBudget = DefaultMemoryBudget;
         static readonly TimeSpan PruneInterval = TimeSpan.FromDays(1);
         static readonly TimeSpan TouchAge = TimeSpan.FromDays(7);
         static readonly TimeSpan EntryAge = TimeSpan.FromDays(30);
         static readonly TimeSpan VersionAge = TimeSpan.FromDays(7);
 
-        static readonly ConcurrentDictionary<string, StuntCacheEntry> memory = new(StringComparer.Ordinal);
+        static readonly ConcurrentDictionary<string, CachedEntry> memory = new(StringComparer.Ordinal);
         static long memorySize;
+        static long accessSequence;
+        static int evicting;
 
         readonly string root;
         readonly string directory;
         int hits;
         int misses;
+
+        sealed class CachedEntry
+        {
+            public CachedEntry(StuntCacheEntry entry, long size, long accessOrder, long nowTicks)
+            {
+                Entry = entry;
+                Size = size;
+                LastAccessOrder = accessOrder;
+                LastDiskTouchTicks = nowTicks;
+            }
+
+            public StuntCacheEntry Entry { get; }
+            public long Size { get; }
+            public long LastAccessOrder;
+            public long LastDiskTouchTicks;
+        }
 
         StuntCache(string root, string directory) => (this.root, this.directory) = (root, directory);
 
@@ -151,12 +170,29 @@ namespace Stunts
         {
             var path = Path.Combine(directory, key + Extension);
             // Keyed by path, so each cache folder keeps its own entries.
-            if (memory.TryGetValue(path, out var entry))
+            if (memory.TryGetValue(path, out var cached))
             {
+                Volatile.Write(ref cached.LastAccessOrder, Interlocked.Increment(ref accessSequence));
+                var now = DateTime.UtcNow.Ticks;
+                var lastTouch = Volatile.Read(ref cached.LastDiskTouchTicks);
+                if (now - lastTouch > TouchAge.Ticks &&
+                    Interlocked.CompareExchange(ref cached.LastDiskTouchTicks, now, lastTouch) == lastTouch)
+                {
+                    try
+                    {
+                        if (File.Exists(path))
+                            File.SetLastWriteTimeUtc(path, new DateTime(now, DateTimeKind.Utc));
+                    }
+                    catch (Exception ex) when (IsIOException(ex))
+                    {
+                    }
+                }
+
                 Interlocked.Increment(ref hits);
-                return entry;
+                return cached.Entry;
             }
 
+            StuntCacheEntry? entry;
             try
             {
                 var info = new FileInfo(path);
@@ -222,11 +258,47 @@ namespace Stunts
             Interlocked.Exchange(ref memorySize, 0);
         }
 
+        internal static bool IsInMemory(string directory, string key)
+            => memory.ContainsKey(Path.Combine(directory, key + Extension));
+
         static void Remember(string path, StuntCacheEntry entry)
         {
-            if (memory.TryAdd(path, entry) &&
-                Interlocked.Add(ref memorySize, entry.Code?.Length ?? 0) > MemoryBudget)
-                ClearMemory();
+            var size = entry.Code?.Length ?? 0;
+            var cached = new CachedEntry(entry, size, Interlocked.Increment(ref accessSequence), DateTime.UtcNow.Ticks);
+            if (memory.TryAdd(path, cached) &&
+                Interlocked.Add(ref memorySize, size) > Volatile.Read(ref MemoryBudget))
+                Evict();
+        }
+
+        static void Evict()
+        {
+            if (Interlocked.CompareExchange(ref evicting, 1, 0) != 0)
+                return;
+
+            try
+            {
+                var budget = Volatile.Read(ref MemoryBudget);
+                if (Volatile.Read(ref memorySize) <= budget)
+                    return;
+
+                var target = (budget * 3) / 4;
+                var entries = memory.ToArray();
+                Array.Sort(entries, static (a, b) =>
+                    Volatile.Read(ref a.Value.LastAccessOrder).CompareTo(Volatile.Read(ref b.Value.LastAccessOrder)));
+
+                foreach (var pair in entries)
+                {
+                    if (Volatile.Read(ref memorySize) <= target)
+                        break;
+
+                    if (memory.TryRemove(pair.Key, out var removed))
+                        Interlocked.Add(ref memorySize, -removed.Size);
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref evicting, 0);
+            }
         }
 
         // At most once a day: entries not read for a month, temporary files, and the 

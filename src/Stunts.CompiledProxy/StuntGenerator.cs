@@ -378,6 +378,7 @@ namespace Stunts
             });
             profile.Add(ref profile.Process);
 
+            var pendingDefaults = new List<(INamedTypeSymbol Interface, string Name)>();
             var nativeAot = BuildProperties.NativeAot(options);
             foreach (var item in pending)
             {
@@ -426,9 +427,17 @@ namespace Stunts
                 foreach (var iface in item.Defaults)
                 {
                     var defaultName = DefaultImplementation.FullName(context, iface);
-                    if (!defaults.Add(defaultName))
-                        continue;
+                    if (defaults.Add(defaultName))
+                        pendingDefaults.Add((iface, defaultName));
+                }
+            }
 
+            if (pendingDefaults.Count > 0)
+            {
+                var defaultCodes = new string[pendingDefaults.Count];
+                Parallel.For(0, pendingDefaults.Count, parallel, index =>
+                {
+                    var (iface, defaultName) = pendingDefaults[index];
                     var defaultKey = fingerprint?.Default(iface, defaultName);
                     if (defaultKey == null || cache!.Get(defaultKey)?.Code is not string code)
                     {
@@ -438,8 +447,11 @@ namespace Stunts
                             cache!.Add(defaultKey, new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), code));
                     }
 
-                    AddSource(context, defaultName, code, hintNames);
-                }
+                    defaultCodes[index] = code;
+                });
+
+                for (var index = 0; index < pendingDefaults.Count; index++)
+                    AddSource(context, pendingDefaults[index].Name, defaultCodes[index], hintNames);
             }
 
             profile.Mark();

@@ -36,15 +36,28 @@ namespace Stunts
         /// by the <see cref="DefaultValueProvider"/> utility class.
         /// </summary>
         IMethodReturn IStuntBehavior.Execute(IMethodInvocation invocation, ExecuteHandler next)
-            => invocation.CreateValueReturn(
-                invocation.MethodBase is MethodInfo info && info.ReturnType != typeof(void)
-                    ? Provider.GetDefault(info.ReturnType)
-                    : default,
-                new ArgumentCollection(
-                    invocation.Arguments.Select(arg => arg.Parameter.IsOut
-                        // Only provide default values for out parameters. 
-                        // NOTE: does not touch ByRef values.
-                        ? arg.WithRawValue(Provider.GetDefault(arg.Parameter.ParameterType))
-                        : arg).ToArray()));
+        {
+            var returnValue = invocation.MethodBase is MethodInfo info && info.ReturnType != typeof(void)
+                ? Provider.GetDefault(info.ReturnType)
+                : default;
+
+            var meta = MethodMetadata.Get(invocation.MethodBase);
+            if (!meta.HasOut)
+                return invocation.CreateValueReturn(returnValue, invocation.Arguments);
+
+            var count = invocation.Arguments.Count;
+            var values = new Argument?[count];
+            for (var i = 0; i < count; i++)
+            {
+                var arg = invocation.Arguments[i];
+                // Only provide default values for out parameters.
+                // NOTE: does not touch ByRef values.
+                values[i] = arg.Parameter.IsOut
+                    ? arg.WithRawValue(Provider.GetDefault(arg.Parameter.ParameterType))
+                    : arg;
+            }
+
+            return invocation.CreateValueReturn(returnValue, new ArgumentCollection(meta.Parameters, values));
+        }
     }
 }

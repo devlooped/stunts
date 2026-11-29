@@ -17,14 +17,38 @@ namespace Stunts
     //[DebuggerDisplay("Count = {Count}")]
     public partial class ArgumentCollection : IArgumentCollection
     {
-        readonly Dictionary<string, Argument> arguments;
+        const int DictionaryThreshold = 8;
+
+        internal static readonly ArgumentCollection Empty = new(Array.Empty<ParameterInfo>(), Array.Empty<Argument?>());
+
+        readonly Argument?[] values;
+        Dictionary<string, int>? nameIndex;
+        Dictionary<string, Argument>? extra;
 
         /// <summary>
         /// Creates a new argument collection.
         /// </summary>
         public ArgumentCollection(params Argument[] arguments)
-            : this(arguments.ToDictionary(x => x.Parameter.Name), arguments.Select(x => x.Parameter).ToArray())
-        { }
+        {
+            if (arguments == null || arguments.Length == 0)
+            {
+                Parameters = Array.Empty<ParameterInfo>();
+                values = Array.Empty<Argument?>();
+                return;
+            }
+
+            var parameters = new ParameterInfo[arguments.Length];
+            var items = new Argument?[arguments.Length];
+            for (var i = 0; i < arguments.Length; i++)
+            {
+                var arg = arguments[i];
+                parameters[i] = arg.Parameter;
+                items[i] = arg;
+            }
+
+            Parameters = parameters;
+            values = items;
+        }
 
         /// <summary>
         /// Creates a new argument collection with the given parameters, where the 
@@ -47,12 +71,11 @@ namespace Stunts
         /// </example>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public ArgumentCollection(ParameterInfo[] parameters)
-            : this(new Dictionary<string, Argument>(), parameters)
+            : this(parameters, parameters.Length == 0 ? Array.Empty<Argument?>() : new Argument?[parameters.Length])
         { }
 
-        ArgumentCollection(Dictionary<string, Argument> arguments, ParameterInfo[] parameters)
-            => (this.arguments, Parameters)
-            = (arguments, parameters);
+        internal ArgumentCollection(ParameterInfo[] parameters, Argument?[] values)
+            => (Parameters, this.values) = (parameters, values);
 
         /// <summary>
         /// The <see cref="ParameterInfo"/> definitions for all arguments in the collection.
@@ -63,22 +86,38 @@ namespace Stunts
         public int Count => Parameters.Length;
 
         /// <inheritdoc />
-        public bool Contains(string name) => arguments.ContainsKey(name);
+        public bool Contains(string name)
+        {
+            var index = IndexOf(name);
+            if (index >= 0)
+                return values[index] != null;
+
+            return extra != null && extra.ContainsKey(name);
+        }
 
         /// <inheritdoc />
         public Argument this[int index] => index >= 0 && index < Parameters.Length
-                ? arguments.TryGetValue(Parameters[index].Name, out var argument)
-                ? argument
-                : throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(Parameters[index].Name))
-                : throw new IndexOutOfRangeException(ThisAssembly.Strings.ArgumentIndexNotFound(index));
+            ? values[index] ?? throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(Parameters[index].Name))
+            : throw new IndexOutOfRangeException(ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
         /// <inheritdoc />
         public Argument this[string name]
         {
-            get => arguments.TryGetValue(name, out var argument)
-                ? argument
-                : throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
-            set => arguments[name] = value;
+            get
+            {
+                if (TryGetArgument(name, out var argument))
+                    return argument!;
+
+                throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
+            }
+            set
+            {
+                var index = IndexOf(name);
+                if (index >= 0)
+                    values[index] = value;
+                else
+                    (extra ??= new Dictionary<string, Argument>(StringComparer.Ordinal))[name] = value;
+            }
         }
 
         /// <summary>
@@ -87,8 +126,8 @@ namespace Stunts
         /// <param name="name">Name of the argument to retrieve.</param>
         /// <returns>The <see cref="Argument.RawValue"/>.</returns>
         /// <exception cref="KeyNotFoundException">The collection does not contain an argument value with the given name.</exception>
-        public object? GetValue(string name) => arguments.TryGetValue(name, out var argument)
-            ? argument.RawValue
+        public object? GetValue(string name) => TryGetArgument(name, out var argument)
+            ? argument!.RawValue
             : throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
 
         /// <summary>
@@ -97,7 +136,7 @@ namespace Stunts
         /// <param name="index">Index of argument to retrieve.</param>
         /// <returns>The <see cref="Argument.RawValue"/>.</returns>
         /// <exception cref="IndexOutOfRangeException">The index is outside of the bounds of <see cref="Parameters"/>.</exception>
-        public object? GetValue(int index) => GetValue(Parameters[index].Name);
+        public object? GetValue(int index) => this[index].RawValue;
 
         /// <summary>
         /// Sets the raw value of the argument with the given name.
@@ -109,12 +148,24 @@ namespace Stunts
         /// <exception cref="KeyNotFoundException">The collection does not contain an argument value with the given name.</exception>
         public IArgumentCollection SetValue(string name, object? value)
         {
-            if (!arguments.TryGetValue(name, out var argument))
-                throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
+            var index = IndexOf(name);
+            if (index >= 0)
+            {
+                var argument = values[index];
+                if (argument == null)
+                    throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
 
-            arguments[name] = argument.WithRawValue(value);
+                values[index] = argument.WithRawValue(value);
+                return this;
+            }
 
-            return this;
+            if (extra != null && extra.TryGetValue(name, out var extraArg))
+            {
+                extra[name] = extraArg.WithRawValue(value);
+                return this;
+            }
+
+            throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
         }
 
         /// <summary>
@@ -130,7 +181,12 @@ namespace Stunts
             if (index < 0 || index >= Parameters.Length)
                 throw new IndexOutOfRangeException(ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
-            return SetValue(Parameters[index].Name, value);
+            var argument = values[index];
+            if (argument == null)
+                throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(Parameters[index].Name));
+
+            values[index] = argument.WithRawValue(value);
+            return this;
         }
 
         /// <summary>
@@ -155,23 +211,11 @@ namespace Stunts
         [EditorBrowsable(EditorBrowsableState.Never)]
         public void Add<T>(string name, T? value)
         {
-            if (!arguments.TryGetValue(name, out var argument))
-            {
-                var parameter = Parameters.FirstOrDefault(p => p.Name == name);
-                if (parameter == null)
-                    throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
+            var index = IndexOf(name);
+            if (index < 0)
+                throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
 
-                argument = Argument.Create(parameter, value);
-                arguments[name] = argument;
-            }
-            else
-            {
-                // Avoid boxing whenever possible.
-                if (argument is Argument<T> typed)
-                    arguments[name] = typed.WithValue(value);
-                else
-                    arguments[name] = argument.WithRawValue(value);
-            }
+            Add(index, value);
         }
 
         /// <summary>
@@ -193,10 +237,42 @@ namespace Stunts
         /// </code>
         /// </remarks>
         [EditorBrowsable(EditorBrowsableState.Never)]
-        public void Add<T>(int index, T? value) => Add(Parameters[index].Name, value);
+        public void Add<T>(int index, T? value)
+        {
+            if (index < 0 || index >= Parameters.Length)
+                throw new IndexOutOfRangeException(ThisAssembly.Strings.ArgumentIndexNotFound(index));
+
+            var argument = values[index];
+            if (argument == null)
+            {
+                values[index] = Argument.Create(Parameters[index], value);
+            }
+            else if (argument is Argument<T> typed)
+            {
+                // Avoid boxing whenever possible.
+                values[index] = typed.WithValue(value);
+            }
+            else
+            {
+                values[index] = argument.WithRawValue(value);
+            }
+        }
 
         /// <inheritdoc />
-        public IEnumerator<Argument> GetEnumerator() => arguments.Values.GetEnumerator();
+        public IEnumerator<Argument> GetEnumerator()
+        {
+            for (var i = 0; i < values.Length; i++)
+            {
+                if (values[i] is Argument argument)
+                    yield return argument;
+            }
+
+            if (extra != null)
+            {
+                foreach (var argument in extra.Values)
+                    yield return argument;
+            }
+        }
 
         /// <inheritdoc />
         [DebuggerNonUserCode]
@@ -209,10 +285,10 @@ namespace Stunts
             (parameter.IsOut ? parameter.ParameterType.GetDisplayName().Replace("ref ", "out ") : parameter.ParameterType.GetDisplayName()) +
             " " + parameter.Name +
             (parameter.IsOut ? "" :
-                (": " + (!arguments.TryGetValue(parameter.Name, out var argument) ? "null" :
-                    ((IsString(parameter.ParameterType) && argument.RawValue != null) ? "\"" + argument.RawValue + "\"" :
+                (": " + (!TryGetArgument(parameter.Name, out var argument) ? "null" :
+                    ((IsString(parameter.ParameterType) && argument!.RawValue != null) ? "\"" + argument.RawValue + "\"" :
                         // render boolean as lowercase to match C#
-                        (argument.RawValue is bool b) ? b.ToString().ToLowerInvariant() :
+                        (argument!.RawValue is bool b) ? b.ToString().ToLowerInvariant() :
                         argument.RawValue ?? "null"))
                 )
             );
@@ -228,13 +304,70 @@ namespace Stunts
         public override int GetHashCode()
         {
             var hash = new HashCode();
-            foreach (var arg in arguments.Values)
-                hash.Add(arg);
+            for (var i = 0; i < values.Length; i++)
+            {
+                if (values[i] is Argument arg)
+                    hash.Add(arg);
+            }
+
+            if (extra != null)
+            {
+                foreach (var arg in extra.Values)
+                    hash.Add(arg);
+            }
 
             return hash.ToHashCode();
         }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        int IndexOf(string name)
+        {
+            if (name == null)
+                return -1;
+
+            var parameters = Parameters;
+            if (parameters.Length <= DictionaryThreshold)
+            {
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
+                        return i;
+                }
+
+                return -1;
+            }
+
+            var map = nameIndex;
+            if (map == null)
+            {
+                map = new Dictionary<string, int>(parameters.Length, StringComparer.Ordinal);
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    if (parameters[i].Name is string paramName)
+                        map[paramName] = i;
+                }
+                nameIndex = map;
+            }
+
+            return map.TryGetValue(name, out var index) ? index : -1;
+        }
+
+        bool TryGetArgument(string name, out Argument? argument)
+        {
+            var index = IndexOf(name);
+            if (index >= 0)
+            {
+                argument = values[index];
+                return argument != null;
+            }
+
+            if (extra != null && extra.TryGetValue(name, out argument))
+                return true;
+
+            argument = null;
+            return false;
+        }
 
         [ExcludeFromCodeCoverage]
         [DebuggerNonUserCode]

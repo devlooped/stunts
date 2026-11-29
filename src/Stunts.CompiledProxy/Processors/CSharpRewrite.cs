@@ -138,6 +138,7 @@ namespace Stunts.Processors
         class CSharpRewriteVisitor : CSharpSyntaxRewriter
         {
             readonly HashSet<string> virtualEvents;
+            readonly Stack<List<MemberDeclarationSyntax>> methodFields = new();
             string targetName = "_target";
             string invocationName = "_invocation";
             static ExpressionSyntax Pipeline => SyntaxFactory.MemberAccessExpression(
@@ -161,10 +162,38 @@ namespace Stunts.Processors
             public CSharpRewriteVisitor(HashSet<string> virtualEvents) => this.virtualEvents = virtualEvents;
 
             public override SyntaxNode? VisitClassDeclaration(ClassDeclarationSyntax node)
-                => base.VisitClassDeclaration(PromoteEventFields(node));
+            {
+                methodFields.Push(new List<MemberDeclarationSyntax>());
+                try
+                {
+                    var visited = (ClassDeclarationSyntax?)base.VisitClassDeclaration(PromoteEventFields(node));
+                    if (visited == null)
+                        return null;
+                    var fields = methodFields.Peek();
+                    return fields.Count == 0 ? visited : visited.AddMembers(fields.ToArray());
+                }
+                finally
+                {
+                    methodFields.Pop();
+                }
+            }
 
             public override SyntaxNode? VisitRecordDeclaration(RecordDeclarationSyntax node)
-                => base.VisitRecordDeclaration(PromoteEventFields(node));
+            {
+                methodFields.Push(new List<MemberDeclarationSyntax>());
+                try
+                {
+                    var visited = (RecordDeclarationSyntax?)base.VisitRecordDeclaration(PromoteEventFields(node));
+                    if (visited == null)
+                        return null;
+                    var fields = methodFields.Peek();
+                    return fields.Count == 0 ? visited : visited.AddMembers(fields.ToArray());
+                }
+                finally
+                {
+                    methodFields.Pop();
+                }
+            }
 
             static TDeclaration PromoteEventFields<TDeclaration>(TDeclaration node)
                 where TDeclaration : TypeDeclarationSyntax
@@ -691,12 +720,26 @@ namespace Stunts.Processors
 
             // GetCurrentMethod returns the generic method definition inside a generic method,
             // whose parameter types are the open type parameters.
-            // => ((MethodInfo)MethodBase.GetCurrentMethod()).MakeGenericMethod(typeof(T), ...)
-            static ExpressionSyntax CurrentMethod(TypeParameterListSyntax? typeParameters)
+            // => ((MethodInfo)(__stunt_m0 ??= MethodBase.GetCurrentMethod())).MakeGenericMethod(typeof(T), ...)
+            ExpressionSyntax CurrentMethod(TypeParameterListSyntax? typeParameters)
             {
-                var current = InvocationExpression(
+                ExpressionSyntax current = InvocationExpression(
                     nameof(MethodBase),
                     nameof(MethodBase.GetCurrentMethod));
+
+                if (methodFields.Count > 0)
+                {
+                    var fields = methodFields.Peek();
+                    var fieldName = "__stunt_m" + fields.Count;
+                    fields.Add(FieldDeclaration(
+                            VariableDeclaration(IdentifierName(nameof(MethodBase)))
+                                .WithVariables(SingletonSeparatedList(VariableDeclarator(Identifier(fieldName)))))
+                        .WithModifiers(TokenList(Token(SyntaxKind.PrivateKeyword), Token(SyntaxKind.StaticKeyword))));
+                    current = ParenthesizedExpression(SyntaxFactory.AssignmentExpression(
+                        SyntaxKind.CoalesceAssignmentExpression,
+                        IdentifierName(fieldName),
+                        current));
+                }
 
                 if (typeParameters == null || typeParameters.Parameters.Count == 0)
                     return current;
@@ -709,14 +752,14 @@ namespace Stunts.Processors
                         .ToArray());
             }
 
-            static ExpressionSyntax CreateMethodInvocation(IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null)
+            ExpressionSyntax CreateMethodInvocation(IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null, ExpressionSyntax? method = null)
                 => CreateInvocation(parameters.ToArray(), parameters.Select(parameter =>
                     parameter.HasAnnotation(Annotations.PointerRef) || parameter.HasAnnotation(Annotations.StructRef)
-                        ? CreateHolder(parameter) : (ExpressionSyntax)IdentifierName(parameter.Identifier)).ToArray(), target, typeParameters);
+                        ? CreateHolder(parameter) : (ExpressionSyntax)IdentifierName(parameter.Identifier)).ToArray(), target, typeParameters, method);
 
-            static ExpressionSyntax CreateInvocation(IReadOnlyList<ParameterSyntax> parameters, IReadOnlyList<ExpressionSyntax> values, LambdaExpressionSyntax? target, TypeParameterListSyntax? typeParameters)
+            ExpressionSyntax CreateInvocation(IReadOnlyList<ParameterSyntax> parameters, IReadOnlyList<ExpressionSyntax> values, LambdaExpressionSyntax? target, TypeParameterListSyntax? typeParameters, ExpressionSyntax? method = null)
             {
-                var method = CurrentMethod(typeParameters);
+                method ??= CurrentMethod(typeParameters);
                 var arguments = new List<ArgumentSyntax>
                 {
                     Argument(ThisExpression()),
@@ -1049,7 +1092,7 @@ namespace Stunts.Processors
                 {
                     return new[]
                     {
-                        Argument(CreateMethodInvocation(method.ParameterList.Parameters, typeParameters: method.TypeParameterList))
+                        Argument(CreateMethodInvocation(method.ParameterList.Parameters, typeParameters: method.TypeParameterList, method: IdentifierName(prefix + prefix + "method")))
                     };
                 }
 

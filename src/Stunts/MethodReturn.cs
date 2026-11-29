@@ -24,13 +24,14 @@ namespace Stunts
         /// <param name="arguments">All arguments of the invocation, including ref/out ones.</param>
         public MethodReturn(IMethodInvocation invocation, object? returnValue, IArgumentCollection arguments)
         {
-            if (invocation.MethodBase.GetParameters().Length != arguments.Count)
-                throw new ArgumentException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, invocation.MethodBase.GetParameters().Length, arguments.Count), nameof(arguments));
+            var meta = MethodMetadata.Get(invocation.MethodBase);
+            if (meta.Parameters.Length != arguments.Count)
+                throw new ArgumentException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Length, arguments.Count), nameof(arguments));
 
             this.invocation = invocation;
 
             ReturnValue = returnValue;
-            Outputs = GetOutputs(arguments);
+            Outputs = GetOutputs(meta, arguments);
         }
 
         /// <summary>
@@ -41,7 +42,7 @@ namespace Stunts
         public MethodReturn(IMethodInvocation invocation, Exception exception)
         {
             this.invocation = invocation;
-            Outputs = GetOutputs(invocation.Arguments);
+            Outputs = GetOutputs(MethodMetadata.Get(invocation.MethodBase), invocation.Arguments);
             Exception = exception;
         }
 
@@ -89,13 +90,22 @@ namespace Stunts
             return result.ToString();
         }
 
-        IArgumentCollection GetOutputs(IArgumentCollection arguments)
+        static IArgumentCollection GetOutputs(MethodMetadata meta, IArgumentCollection arguments)
         {
-            var outputs = new ArgumentCollection(
-                arguments.Where(x => x.Parameter.ParameterType.IsByRef || x.Parameter.IsOut)
-                .ToArray());
+            if (!meta.HasByRefOrOut)
+                return ArgumentCollection.Empty;
 
-            return outputs;
+            var indices = meta.ByRefOrOutIndices;
+            var parameters = new ParameterInfo[indices.Length];
+            var values = new Argument?[indices.Length];
+            for (var i = 0; i < indices.Length; i++)
+            {
+                var arg = arguments[indices[i]];
+                parameters[i] = arg.Parameter;
+                values[i] = arg;
+            }
+
+            return new ArgumentCollection(parameters, values);
         }
     }
 }

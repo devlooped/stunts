@@ -135,7 +135,10 @@ namespace Stunts
             for (var i = startIndex; i < snapshot.Length; i++)
             {
                 var candidate = snapshot[i];
-                if (!invocation.SkipBehaviors.Contains(candidate.GetType()) && candidate.AppliesTo(invocation))
+                var skipped = invocation is MethodInvocation mi
+                    ? mi.HasSkipBehaviors && mi.SkipBehaviors.Contains(candidate.GetType())
+                    : invocation.SkipBehaviors.Contains(candidate.GetType());
+                if (!skipped && candidate.AppliesTo(invocation))
                 {
                     var nextIndex = i + 1;
                     return candidate.Execute(invocation, (m, _) => ExecuteFrom(snapshot, nextIndex, m));

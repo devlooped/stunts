@@ -26,8 +26,14 @@ namespace Stunts.Processors
                 delegateType.DelegateInvokeMethod is not IMethodSymbol invoke)
                 yield break;
 
+            var prefix = LocalPrefix(invoke);
+            var methodField = prefix + "invokeMethod";
+            yield return FieldDeclaration(
+                    VariableDeclaration(IdentifierName("MethodBase"))
+                        .WithVariables(SingletonSeparatedList(VariableDeclarator(Identifier(methodField)))))
+                .WithModifiers(TokenList(Token(SyntaxKind.PrivateKeyword), Token(SyntaxKind.StaticKeyword)));
             yield return ImplementationConstructor(declaration.Identifier.ValueText, field.Declaration.Type);
-            yield return InvokeMethod(invoke, model.Compilation.Assembly, LocalPrefix(invoke), languageVersion);
+            yield return InvokeMethod(invoke, model.Compilation.Assembly, prefix, methodField, languageVersion);
         }
 
         static string LocalPrefix(IMethodSymbol invoke)
@@ -51,7 +57,7 @@ namespace Stunts.Processors
                         IdentifierName("implementation"))))
                 .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
 
-        static MethodDeclarationSyntax InvokeMethod(IMethodSymbol invoke, IAssemblySymbol assembly, string prefix, LanguageVersion languageVersion)
+        static MethodDeclarationSyntax InvokeMethod(IMethodSymbol invoke, IAssemblySymbol assembly, string prefix, string methodField, LanguageVersion languageVersion)
         {
             var parameters = invoke.Parameters;
             var signature = parameters.Select(parameter => MemberScaffold.Parameter(parameter, assembly, languageVersion)).ToArray();
@@ -60,7 +66,10 @@ namespace Stunts.Processors
             var method = prefix + "method";
             var statements = new List<StatementSyntax>
             {
-                Var(method, Call(Dot(IdentifierName("MethodBase"), "GetCurrentMethod"))),
+                Var(method, ParenthesizedExpression(AssignmentExpression(
+                    SyntaxKind.CoalesceAssignmentExpression,
+                    IdentifierName(methodField),
+                    Call(Dot(IdentifierName("MethodBase"), "GetCurrentMethod"))))),
             };
 
             foreach (var parameter in parameters.Where(parameter => parameter.RefKind == RefKind.Out))
