@@ -80,7 +80,7 @@ jobs:
           exempt-authors: kzu
 
       - name: 🤘 checkout actions
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: 'microsoft/vscode-github-triage-actions'
           ref: v42
