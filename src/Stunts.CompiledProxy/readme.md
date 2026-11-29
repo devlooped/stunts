@@ -275,28 +275,31 @@ from an older build of them are not reused.
 
 ## Project setup and packaging
 
-The generator project targets `netstandard2.0`, like every Roslyn component, and compiles against
-the Roslyn 5.0 API this library uses:
+The generator project targets `netstandard2.0`, like every Roslyn component. This package is the
+only reference it needs:
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>latest</LangVersion>
-    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all" />
-    <PackageReference Include="Stunts.CompiledProxy" Version="..." />
-    <!-- NamingConvention -->
-    <PackageReference Include="Stunts.CodeAnalysis" Version="..." />
+    <PackageReference Include="Stunts.CompiledProxy" Version="..." PrivateAssets="all" />
     <ProjectReference Include="..\Moq\Moq.csproj" />
   </ItemGroup>
 </Project>
 ```
 
-Your generator implements `ISourceGenerator`, like `StuntGenerator`, which Roslyn marks obsolete
-since 4.14 (`RS1042`). The package suppresses that warning in the project that references it.
+The package brings the Roslyn 5.0 API this library compiles against, with the analyzers that check
+generators, `Stunts.CodeAnalysis.dll` (for `NamingConvention` and `GenericWrapperAnalyzer`), and the
+`Stunts` assembly and analyzers, which report `ST022` on your processors. In the project that
+references it, it turns on `EnforceExtendedAnalyzerRules` unless the project sets it, and suppresses
+`RS1042`: your generator implements `ISourceGenerator`, like `StuntGenerator`, which Roslyn marks
+obsolete since 4.14.
+
+`PrivateAssets="all"` keeps the package out of the dependencies of a package that the SDK packs
+from the generator project. With NuGetizer, the package already excludes itself.
 
 Your package ships the runtime in `lib/` as usual and depends on the `Stunts` package, which
 already loads the Stunts assemblies your generator needs in your consumers' projects:
