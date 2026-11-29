@@ -1,10 +1,22 @@
 <Project>
 
   <!-- Imported by the projects that reference the Stunts.CompiledProxy package to build a generator of their own.
-       StuntGenerator implements ISourceGenerator, which Roslyn 4.14 marks obsolete (RS1042), and so do the
-       generators that wrap it. Remove once StuntGenerator is an incremental generator. -->
+       The package brings the compiler API, and with it the analyzers that check analyzers and generators. -->
   <PropertyGroup>
+    <!-- StuntGenerator implements ISourceGenerator, which Roslyn 4.14 marks obsolete (RS1042), and so do the
+         generators that wrap it. Remove once StuntGenerator is an incremental generator. -->
     <NoWarn>$(NoWarn);RS1042</NoWarn>
+    <!-- Those analyzers ask every project with a generator to set it (RS1036). -->
+    <EnforceExtendedAnalyzerRules Condition="'$(EnforceExtendedAnalyzerRules)' == ''">true</EnforceExtendedAnalyzerRules>
   </PropertyGroup>
+
+  <!-- The consumers of the generator load the Stunts assemblies from the Stunts package, so this package is
+       neither a dependency nor content of the package that ships the generator. NuGetizer reads Pack.
+       The SDK reads PrivateAssets="all" at restore, which only the project itself can set. -->
+  <ItemGroup>
+    <PackageReference Update="Stunts.CompiledProxy">
+      <Pack Condition="'%(Pack)' == ''">false</Pack>
+    </PackageReference>
+  </ItemGroup>
 
 </Project>

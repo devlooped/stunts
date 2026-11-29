@@ -359,6 +359,39 @@ compiler restriction using separate metadata assemblies.
 the pipeline's boxed arguments or generic holders. Invalid candidates do not prevent unrelated
 valid stunts from being generated.
 
+### Standalone package
+
+`Stunts.CompiledProxy` is also packed on its own, as the only reference of a project that builds a
+generator on `StuntGenerator`. `Stunts.CompiledProxy.targets` shapes both packages from
+`IsPackable`. `Stunts.Package` passes false and gets the generator with its run-time closure under
+`tools/5.0`. Packed by itself, the project gets `lib/netstandard2.0` with `Stunts.CompiledProxy.dll`
+and `Stunts.CodeAnalysis.dll`, whose types its API uses, and `build/Stunts.CompiledProxy.targets`.
+
+A consumer of such a generator loads the Stunts assemblies from its own `Stunts` package, which the
+extender's runtime depends on: `analyzers/dotnet` reaches transitive consumers, and the targets add
+`tools/5.0/Stunts.CompiledProxy.dll`. The extender ships its generator and none of them. The
+standalone package therefore only serves to compile the generator and to run it in its tests, and
+whatever it adds becomes a reference of every generator built on it. Keep it to:
+
+- `Microsoft.CodeAnalysis.CSharp` at `$(RoslynVersion)`, the floor the generator itself compiles
+  against, with all its assets. Its dependencies set the versions of the assemblies the compiler
+  hosts, and its analyzers (`RS*`) check the extender's project. The build targets set what those
+  require: `EnforceExtendedAnalyzerRules` unless the project sets it (`RS1036`), and no `RS1042`,
+  since a generator that wraps `StuntGenerator` implements `ISourceGenerator`.
+- `Stunts`, for its assembly and its analyzers (`ST022` checks the extender's processors), without
+  its build targets and content.
+
+Do not depend on the `Stunts.CodeAnalysis` package instead of carrying its assembly: that package
+embeds `Stunts.dll` and the BCL assemblies its analyzers load.
+
+The build targets also set `Pack="false"` on the `Stunts.CompiledProxy` reference, so NuGetizer makes
+it neither a dependency nor content of the extender's package. The SDK's pack reads
+`PrivateAssets="all"` at restore, which only the project can set.
+
+There is no project for this in the solution. Validate changes by packing `Stunts` and
+`Stunts.CompiledProxy` with a version of their own, then building a `netstandard2.0` project whose
+only change is the package reference, and a consumer of it that references `Stunts`.
+
 ## Comparison package acceptance coverage
 
 `src/Acceptance/GenerateReferenceStunts.cs` is a .NET file-based app containing the stable

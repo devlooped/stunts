@@ -20,11 +20,13 @@
     <PackageReference Include="PolySharp" Version="1.16.0" PrivateAssets="all" />
 
     <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="$(RoslynVersion)$(RoslynLabel)" Pack="false" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(RoslynVersion)$(RoslynLabel)" Pack="false" />
+    <!-- A dependency of the standalone package. As a tool, the compiler that loads the generator supplies it. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(RoslynVersion)$(RoslynLabel)" Pack="$(IsPackable)" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Stunts\Stunts.csproj" />
+    <!-- Packed with the generator as a tool. The standalone package takes from them what AddGeneratorReferences adds. -->
+    <ProjectReference Include="..\Stunts\Stunts.csproj" Pack="!$(IsPackable)" />
     <ProjectReference Include="..\Stunts.CodeAnalysis\Stunts.CodeAnalysis.csproj" Pack="!$(IsPackable)" />
   </ItemGroup>
 
@@ -32,13 +34,30 @@
     <InternalsVisibleTo Include="Stunts.UnitTests" />
   </ItemGroup>
 
-  <!-- Only the standalone package configures the projects that build a generator on it. -->
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <!-- Configures the project that references the standalone package, not the projects that reference that one. -->
     <None Update="build\Stunts.CompiledProxy.targets" PackagePath="build\Stunts.CompiledProxy.targets" />
   </ItemGroup>
 
   <!-- Replaced by common targets, required for the multitargeting DependsOnTargets below -->
   <Target Name="ResolveReferences" />
+
+  <!-- The standalone package is the single reference of a project that builds a generator on this one.
+       It brings what that project compiles against, and nothing else: the consumers of that generator
+       run it against the assemblies the Stunts package loads in their compiler, so any other assembly
+       or dependency here would be one more reference for that compiler to resolve. -->
+  <Target Name="AddGeneratorReferences" Condition="'$(IsPackable)' == 'true'" BeforeTargets="GetPackageContents" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <!-- The API of the generator uses its types, such as NamingConvention. The Stunts package ships
+           this assembly as an analyzer, which is not a reference to compile against. -->
+      <PackageFile Include="@(ReferenceCopyLocalPaths)" PackFolder="lib"
+                   Condition="'%(Filename)%(Extension)' == 'Stunts.CodeAnalysis.dll'" />
+      <!-- Its assembly, and its analyzers for ST022 on syntax-only processors. Not its build targets and
+           content: the generator project does not create stunts. -->
+      <PackageFile Include="Stunts" Version="$(PackageVersion)" PackFolder="Dependency" IncludeAssets="compile;runtime;analyzers" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="AddDependencies" Condition="'$(IsPackable)' != 'true'" AfterTargets="Build" BeforeTargets="GetPackageContents" DependsOnTargets="ResolveReferences">
     <ItemGroup Condition="'$(TargetFramework)' != ''">
       <AnalyzerFile Include="@(ReferenceCopyLocalPaths)"
