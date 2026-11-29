@@ -32,6 +32,11 @@
     <InternalsVisibleTo Include="Stunts.UnitTests" />
   </ItemGroup>
 
+  <!-- Only the standalone package configures the projects that build a generator on it. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Update="build\Stunts.CompiledProxy.targets" PackagePath="build\Stunts.CompiledProxy.targets" />
+  </ItemGroup>
+
   <!-- Replaced by common targets, required for the multitargeting DependsOnTargets below -->
   <Target Name="ResolveReferences" />
   <Target Name="AddDependencies" Condition="'$(IsPackable)' != 'true'" AfterTargets="Build" BeforeTargets="GetPackageContents" DependsOnTargets="ResolveReferences">
