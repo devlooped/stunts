@@ -288,7 +288,7 @@ Visual Basic projects only support run-time stunts, so they always need `Stunts.
 
 Compile-time stunts support optional parameters, inherited generic constraints, long signatures,
 and `ref`/`out` arguments alongside spans and other ref structs. Ref-struct and pointer signatures
-require unsafe blocks to be enabled.
+require unsafe blocks to be enabled, and ref-struct ones .NET 9 and C# 13 or later.
 
 Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard
 .NET `.gitignore` already excludes. A later build reuses a stunt as long as the types it implements

@@ -206,7 +206,10 @@ fallbacks. Static constructors do not count as available instance constructors d
 `PublishAot`, `IsAotCompatible`, and `EnableAotAnalyzer` are compiler-visible properties.
 `ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts; `ST015`
 warns about generic intercepted methods and queryable defaults. Ref-struct holders are emitted only
-when the target runtime supports by-ref-like generics; Native AOT coverage includes .NET 8 and .NET 10.
+when the target runtime supports by-ref-like generics and the language version is C# 13 or later
+(`allows ref struct`). `SignatureRefGenerator` reads that version from the `ParseOptions` by
+reflection, since `Stunts.CodeAnalysis` cannot reference the C# compiler assembly (`RS1038`).
+Native AOT coverage includes .NET 8 and .NET 10.
 Keep the netstandard2.0 runtime for analyzer hosts and legacy consumers, and ship the net8.0
 runtime for Native AOT consumers.
 
