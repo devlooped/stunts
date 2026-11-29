@@ -1,4 +1,4 @@
-﻿name: changelog
+name: changelog
 on:
   workflow_dispatch:
   release:
@@ -17,7 +17,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           
       - name: 🤘 checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: main
