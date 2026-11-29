@@ -80,7 +80,7 @@ jobs:
           sleet push bin --config none -f --verbose -p "SLEET_FEED_CONTAINER=nuget" -p "SLEET_FEED_CONNECTIONSTRING=$SLEET_CONNECTION" -p "SLEET_FEED_TYPE=azure" || echo "No packages found"
 
   native-aot:
-    name: native-aot-${{ matrix.os }}-${{ matrix.framework }}
+    name: ${{ matrix.prefix }}-${{ matrix.framework }}
     runs-on: ${{ matrix.os }}
     needs: build
     strategy:
@@ -89,9 +89,11 @@ jobs:
         framework: [net8.0, net10.0]
         include:
           - os: ubuntu-latest
+            prefix: native-aot
             rid: linux-x64
             exe: CompiledAot
           - os: windows-latest
+            prefix: native-aot-windows
             rid: win-x64
             exe: CompiledAot.exe
     steps:
