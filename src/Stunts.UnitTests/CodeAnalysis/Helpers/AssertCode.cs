@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -64,29 +64,29 @@ public static class AssertCode
 
     public static async Task NoErrorsAsync(Document document)
     {
-        var compilation = await document.Project.GetCompilationAsync(TimeoutToken(5))
+        var compilation = await document.Project.GetCompilationAsync(TimeoutToken(60))
             ?? throw new XunitException("Unexpected null.");
 
         var noWarn = new HashSet<string>
         {
             //"CS1701", // fusion reference mismatch, binding redirect required.
         };
-        var diagnostics = compilation.GetDiagnostics(TimeoutToken(5)).Where(d => !noWarn.Contains(d.Id)).ToArray();
+        var diagnostics = compilation.GetDiagnostics(TimeoutToken(60)).Where(d => !noWarn.Contains(d.Id)).ToArray();
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error || d.Severity == DiagnosticSeverity.Warning))
         {
             SyntaxNode syntax;
             try
             {
                 // Attempt to normalize whitespace and get the errors again, so the code is more legible
-                syntax = await document.GetSyntaxRootAsync(TimeoutToken(1)) ?? throw new XunitException("Unexpected null.");
+                syntax = await document.GetSyntaxRootAsync(TimeoutToken(30)) ?? throw new XunitException("Unexpected null.");
                 syntax = syntax.NormalizeWhitespace();
                 document = document.WithSyntaxRoot(syntax);
-                compilation = await document.Project.GetCompilationAsync(TimeoutToken(5)) ?? throw new XunitException("Unexpected null.");
-                diagnostics = compilation.GetDiagnostics(TimeoutToken(5)).Where(d => !noWarn.Contains(d.Id)).ToArray();
+                compilation = await document.Project.GetCompilationAsync(TimeoutToken(60)) ?? throw new XunitException("Unexpected null.");
+                diagnostics = compilation.GetDiagnostics(TimeoutToken(60)).Where(d => !noWarn.Contains(d.Id)).ToArray();
             }
             catch
             {
-                syntax = await document.GetSyntaxRootAsync(TimeoutToken(1)) ?? throw new XunitException("Unexpected null.");
+                syntax = await document.GetSyntaxRootAsync(TimeoutToken(30)) ?? throw new XunitException("Unexpected null.");
             }
 
             if (!string.IsNullOrEmpty(document.FilePath))

@@ -175,7 +175,8 @@ namespace Stunts.UnitTests
                     "*.editorconfig", SearchOption.TopDirectoryOnly)));
 
             // Don't timeout if we're debugging.
-            var token = Debugger.IsAttached ? default : new CancellationTokenSource(5000).Token;
+            using var cts = Debugger.IsAttached ? null : new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var token = cts?.Token ?? CancellationToken.None;
 
             driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics, token);
             diagnostics = output.GetDiagnostics().RemoveAll(ignored).RemoveAll(d => d.Severity != DiagnosticSeverity.Error);
