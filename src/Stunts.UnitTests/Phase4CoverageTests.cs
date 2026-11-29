@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -381,6 +382,28 @@ namespace Stunts.UnitTests
                         return true;
                     return inner.TryGetValue(key, out value!);
                 }
+            }
+        }
+
+        [Fact]
+        public void StuntDiagnostics_AllDescriptorsHaveMatchingHelpLinkUriAndDocsAnchor()
+        {
+            var descriptors = typeof(StuntDiagnostics)
+                .GetProperties(BindingFlags.Public | BindingFlags.Static)
+                .Where(p => p.PropertyType == typeof(DiagnosticDescriptor))
+                .Select(p => (DiagnosticDescriptor)p.GetValue(null)!)
+                .ToList();
+
+            Assert.NotEmpty(descriptors);
+
+            var repoRoot = Path.GetFullPath(Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, "..", ".."));
+            var diagnosticsDoc = File.ReadAllText(Path.Combine(repoRoot, "docs", "guide", "diagnostics.md"));
+
+            foreach (var descriptor in descriptors)
+            {
+                var anchor = descriptor.Id.ToLowerInvariant();
+                Assert.Equal($"https://www.devlooped.com/stunts/guide/diagnostics/#{anchor}", descriptor.HelpLinkUri);
+                Assert.Contains($"<a id=\"{anchor}\"></a>", diagnosticsDoc, StringComparison.Ordinal);
             }
         }
 

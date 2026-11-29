@@ -8,60 +8,71 @@ namespace Stunts.CodeAnalysis
     /// </summary>
     public static class StuntDiagnostics
     {
+        const string HelpLinkBase = "https://www.devlooped.com/stunts/guide/diagnostics/#";
+
+        static string HelpLink(string id) => HelpLinkBase + id.ToLowerInvariant();
+
         /// <summary>Reports intercepted members that require runtime generic instantiation.</summary>
         public static DiagnosticDescriptor AotUnsupportedMember { get; } = new DiagnosticDescriptor(
             "ST015", "Stunt member requires dynamic code",
             "This stunt has a Native AOT limitation: {0}",
-            "Build", DiagnosticSeverity.Warning, true);
+            "Build", DiagnosticSeverity.Warning, true,
+            helpLinkUri: HelpLink("ST015"));
 
         /// <summary>
-        /// Reports a generic method that passes its own type parameters to a generator 
-        /// method without being a generator method itself, so the stunt types its 
+        /// Reports a generic method that passes its own type parameters to a generator
+        /// method without being a generator method itself, so the stunt types its
         /// callers need cannot be generated.
         /// </summary>
         public static DiagnosticDescriptor UnannotatedGenericWrapper { get; } = new DiagnosticDescriptor(
             "ST016", "Generic stunt wrapper must be a generator method",
             "'{0}' passes its type parameters to '{1}', so it must be annotated with [{2}] for its callers to get compile-time stunts",
-            "Build", DiagnosticSeverity.Error, true);
+            "Build", DiagnosticSeverity.Error, true,
+            helpLinkUri: HelpLink("ST016"));
 
         /// <summary>
-        /// Reports a generator invocation that uses type parameters of a containing type, 
+        /// Reports a generator invocation that uses type parameters of a containing type,
         /// which cannot be closed at call sites.
         /// </summary>
         public static DiagnosticDescriptor ContainingTypeParameter { get; } = new DiagnosticDescriptor(
             "ST017", "Stunt types cannot use type parameters of a containing type",
             "'{0}' uses type parameters of its containing type '{1}' to create stunts. Pass them as type parameters of a generic method annotated with [{2}] instead.",
-            "Build", DiagnosticSeverity.Error, true);
+            "Build", DiagnosticSeverity.Error, true,
+            helpLinkUri: HelpLink("ST017"));
 
         /// <summary>
-        /// Reports a virtual generic wrapper, whose actual implementation (and stunt types) 
+        /// Reports a virtual generic wrapper, whose actual implementation (and stunt types)
         /// cannot be known at its call sites.
         /// </summary>
         public static DiagnosticDescriptor VirtualGenericWrapper { get; } = new DiagnosticDescriptor(
             "ST018", "Generic stunt wrapper cannot be virtual",
             "'{0}' passes its type parameters to other generator methods, so it cannot be virtual, abstract, an override or an interface member",
-            "Build", DiagnosticSeverity.Error, true);
+            "Build", DiagnosticSeverity.Error, true,
+            helpLinkUri: HelpLink("ST018"));
 
         /// <summary>
-        /// Reports a generic wrapper whose stunt types cannot be determined by following 
+        /// Reports a generic wrapper whose stunt types cannot be determined by following
         /// the wrapper chain.
         /// </summary>
         public static DiagnosticDescriptor UnboundedGenericWrapper { get; } = new DiagnosticDescriptor(
             "ST019", "Generic stunt wrapper cannot be closed",
             "The stunt types created by '{0}' cannot be determined: {1}",
-            "Build", DiagnosticSeverity.Error, true);
+            "Build", DiagnosticSeverity.Error, true,
+            helpLinkUri: HelpLink("ST019"));
 
         /// <summary>Reports a C# language version that cannot register compile-time stunts.</summary>
         public static DiagnosticDescriptor LanguageVersionNotSupported { get; } = new DiagnosticDescriptor(
             "ST020", "Compile-time stunts require C# 9 or later",
             "Compile-time stunts require C# 9 or later to register themselves. Set LangVersion to 9 or later, or use Stunts.DynamicProxy.",
-            "Build", DiagnosticSeverity.Error, true);
+            "Build", DiagnosticSeverity.Error, true,
+            helpLinkUri: HelpLink("ST020"));
 
         /// <summary>Reports a stunt for a nested type that can only be generated inside a generic type.</summary>
         public static DiagnosticDescriptor GenericContainingType { get; } = new DiagnosticDescriptor(
             "ST021", "Stunts cannot be nested in generic types",
             "A stunt for '{0}' must be nested in the generic type '{1}', which is not supported. Make '{0}' internal or public.",
-            "Build", DiagnosticSeverity.Error, true);
+            "Build", DiagnosticSeverity.Error, true,
+            helpLinkUri: HelpLink("ST021"));
 
         /// <summary>
         /// Reports code in a <c>[SyntaxOnlyProcessor]</c> type that reads inputs the stunt
@@ -75,7 +86,8 @@ namespace Stunts.CodeAnalysis
             "They can read that syntax and ProcessorContext.Language, CancellationToken and NamingConvention. Compilations, " +
             "semantic models, symbols, operations and the other ProcessorContext members make the output depend on inputs " +
             "the cache does not track, as does code outside the processor that receives the context. Stop reading them, " +
-            "or remove the attribute.");
+            "or remove the attribute.",
+            helpLinkUri: HelpLink("ST022"));
 
         /// <summary>
         /// Reports a stunt signature that uses a ref struct in a project where the generic
@@ -88,7 +100,8 @@ namespace Stunts.CodeAnalysis
             "Build", DiagnosticSeverity.Error, true,
             "A ref struct goes through the behavior pipeline in a StructRef<T>, SpanRef<T> or ReadOnlySpanRef<T> holder. " +
             "The holders use the allows ref struct constraint, so they are added only when the target runtime " +
-            "(.NET 9 or later) and the language version (C# 13 or later) support it. Without them, the generated stunt does not compile.");
+            "(.NET 9 or later) and the language version (C# 13 or later) support it. Without them, the generated stunt does not compile.",
+            helpLinkUri: HelpLink("ST023"));
 
         /// <summary>
         /// Diagnostic reported when an interface has a <c>static abstract</c> member that
@@ -101,7 +114,8 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "Static abstract interface members cannot be implemented through an instance behavior pipeline.");
+            "Static abstract interface members cannot be implemented through an instance behavior pipeline.",
+            helpLinkUri: HelpLink("ST025"));
 
         /// <summary>
         /// Diagnostic reported when a stunt target or one of its type arguments is declared
@@ -114,7 +128,8 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "Types declared with the file modifier are only visible within their declaring file, so a compile-time stunt in a generated file cannot reference or inherit from them.");
+            "Types declared with the file modifier are only visible within their declaring file, so a compile-time stunt in a generated file cannot reference or inherit from them.",
+            helpLinkUri: HelpLink("ST026"));
 
         /// <summary>
         /// Diagnostic reported when generating a specific stunt fails unexpectedly, isolating
@@ -127,12 +142,13 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "An unexpected error occurred while generating the stunt for this type combination.");
+            "An unexpected error occurred while generating the stunt for this type combination.",
+            helpLinkUri: HelpLink("ST027"));
 
         /// <summary>
         /// Diagnostic reported whenever type parameters specified for a
-        /// <see cref="StuntGeneratorAttribute"/>-annotated method contain a base 
-        /// type but it is not the first provided type parameter. This matches 
+        /// <see cref="StuntGeneratorAttribute"/>-annotated method contain a base
+        /// type but it is not the first provided type parameter. This matches
         /// the compiler requirement of having the base class as the first type too.
         /// </summary>
         public static DiagnosticDescriptor BaseTypeNotFirst { get; } = new DiagnosticDescriptor(
@@ -142,10 +158,11 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            Strings.BaseTypeNotFirst.Description);
+            Strings.BaseTypeNotFirst.Description,
+            helpLinkUri: HelpLink("ST001"));
 
         /// <summary>
-        /// Diagnostic reported whenever the base type specified for a 
+        /// Diagnostic reported whenever the base type specified for a
         /// <see cref="StuntGeneratorAttribute"/>-annotated method is duplicated.
         /// </summary>
         public static DiagnosticDescriptor DuplicateBaseType { get; } = new DiagnosticDescriptor(
@@ -155,10 +172,11 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            Strings.DuplicateBaseType.Description);
+            Strings.DuplicateBaseType.Description,
+            helpLinkUri: HelpLink("ST002"));
 
         /// <summary>
-        /// Diagnostic reported whenever the specified base type for a 
+        /// Diagnostic reported whenever the specified base type for a
         /// <see cref="StuntGeneratorAttribute"/>-annotated method is sealed.
         /// </summary>
         public static DiagnosticDescriptor SealedBaseType { get; } = new DiagnosticDescriptor(
@@ -168,10 +186,11 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            Strings.SealedBaseType.Description);
+            Strings.SealedBaseType.Description,
+            helpLinkUri: HelpLink("ST003"));
 
         /// <summary>
-        /// Diagnostic reported whenever the specified base type for a 
+        /// Diagnostic reported whenever the specified base type for a
         /// <see cref="StuntGeneratorAttribute"/>-annotated method is an enum.
         /// </summary>
         public static DiagnosticDescriptor EnumType { get; } = new DiagnosticDescriptor(
@@ -181,11 +200,13 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            Strings.EnumType.Description);
+            Strings.EnumType.Description,
+            helpLinkUri: HelpLink("ST004"));
 
         /// <summary>
-        /// Diagnostic reported when type used contains at least one member that uses 
-        /// pointer type arguments, which are unsupported at the moment.
+        /// Reserved legacy diagnostic formerly reported for pointer members.
+        /// Pointer signatures are now supported with compile-time stunts and unsafe blocks;
+        /// see <see cref="UnsafeSignature"/> (<c>ST009</c>).
         /// </summary>
         public static DiagnosticDescriptor PointerMember { get; } = new DiagnosticDescriptor(
             "ST005",
@@ -194,11 +215,12 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            Strings.PointerMember.Description);
+            Strings.PointerMember.Description,
+            helpLinkUri: HelpLink("ST005"));
 
         /// <summary>
-        /// Diagnostic reported whenever the specified base type for a 
-        /// <see cref="StuntGeneratorAttribute"/>-annotated method is sealed.
+        /// Diagnostic reported whenever the specified base type for a
+        /// <see cref="StuntGeneratorAttribute"/>-annotated method has no accessible constructor.
         /// </summary>
         public static DiagnosticDescriptor BaseTypeNoContructor { get; } = new DiagnosticDescriptor(
             "ST006",
@@ -207,7 +229,8 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            Strings.BaseTypeNoCtor.Description);
+            Strings.BaseTypeNoCtor.Description,
+            helpLinkUri: HelpLink("ST006"));
 
         /// <summary>
         /// Diagnostic reported when a delegate type argument is combined with any other type.
@@ -220,10 +243,11 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "A delegate stunt is created with Stunt.Of<T>() where T is the delegate. It cannot be combined with a class or additional interfaces.");
+            "A delegate stunt is created with Stunt.Of<T>() where T is the delegate. It cannot be combined with a class or additional interfaces.",
+            helpLinkUri: HelpLink("ST010"));
 
         /// <summary>
-        /// Diagnostic reported when a nested type can only be inherited from inside its 
+        /// Diagnostic reported when a nested type can only be inherited from inside its
         /// containing type, and that type is not partial in this compilation.
         /// </summary>
         public static DiagnosticDescriptor ContainingTypeNotPartial { get; } = new DiagnosticDescriptor(
@@ -233,7 +257,8 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "Private, protected, and private protected nested types are proxied by a stunt nested in the containing type. That type has to be declared partial.");
+            "Private, protected, and private protected nested types are proxied by a stunt nested in the containing type. That type has to be declared partial.",
+            helpLinkUri: HelpLink("ST008"));
 
         /// <summary>
         /// Diagnostic reported when a stunt signature uses a ref struct or pointer
@@ -246,11 +271,12 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "Proxying ref structs and pointers generates unsafe code. EnableCompileTimeStunts and AllowUnsafeBlocks must both be true, or that code does not compile.");
+            "Proxying ref structs and pointers generates unsafe code. EnableCompileTimeStunts and AllowUnsafeBlocks must both be true, or that code does not compile.",
+            helpLinkUri: HelpLink("ST009"));
 
         /// <summary>
-        /// Diagnostic reported whenever the specified generator attribute to use to flag 
-        /// stunt-generating invocations cannot be located in the current compilation for some 
+        /// Diagnostic reported whenever the specified generator attribute to use to flag
+        /// stunt-generating invocations cannot be located in the current compilation for some
         /// reason.
         /// </summary>
         public static DiagnosticDescriptor GeneratorAttributeNotFound { get; } = new DiagnosticDescriptor(
@@ -260,7 +286,8 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            Strings.GeneratorAttributeNotFound.Description);
+            Strings.GeneratorAttributeNotFound.Description,
+            helpLinkUri: HelpLink("ST007"));
 
         /// <summary>
         /// Diagnostic reported when an abstract interface member cannot be implemented
@@ -273,7 +300,8 @@ namespace Stunts.CodeAnalysis
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "All abstract interface members, including property and event accessors, must be accessible to the generated implementation.");
+            "All abstract interface members, including property and event accessors, must be accessible to the generated implementation.",
+            helpLinkUri: HelpLink("ST012"));
 
         /// <summary>
         /// Diagnostic reported when a signature cannot go through the behavior pipeline under
@@ -288,6 +316,7 @@ namespace Stunts.CodeAnalysis
             DiagnosticSeverity.Error,
             true,
             "TypedReference, ArgIterator and RuntimeArgumentHandle cannot be boxed or used as generic arguments, and a ref struct " +
-            "or pointer returned by reference cannot be the type argument of Ref<T>, so the behavior pipeline cannot intercept them.");
+            "or pointer returned by reference cannot be the type argument of Ref<T>, so the behavior pipeline cannot intercept them.",
+            helpLinkUri: HelpLink("ST013"));
     }
 }

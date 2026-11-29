@@ -9,7 +9,8 @@ dotnet add package Stunts.Extensions
 ```
 
 The package adds behaviors for production code: observability, synchronization, validation and
-guards. It is Native AOT compatible.
+guards. It targets .NET 10 (matching [NativeValidation](https://www.nuget.org/packages/NativeValidation))
+and is Native AOT compatible.
 
 ## Observability
 
@@ -88,8 +89,10 @@ account.Email = "ada@example.com";
 ```
 
 Property attributes run on the setter. Method and constructor attributes run on the annotated
-parameters. Getters are not checked. The first failure is a `ValidationException`, and the rest of
-the pipeline does not run.
+parameters. Getters are not checked. On a synchronous member, the first failure throws
+`ValidationException` on the caller thread; on a `Task` or `ValueTask` member, it returns a faulted
+awaitable of the same type containing that `ValidationException` (matching `GuardBehavior`), and
+the rest of the pipeline does not run.
 
 The checks come from [NativeValidation](https://www.nuget.org/packages/NativeValidation): a source
 generator turns each attribute into a direct call, so the behavior doesn't reflect and stays valid

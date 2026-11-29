@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.Build.NoTargets/3.7.134" DefaultTargets="Pack">
+<Project Sdk="Microsoft.Build.NoTargets/3.7.134" DefaultTargets="Pack">
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <!-- NoTargets 3.7 excludes these projects from generated solutions. This one is the package project. -->
@@ -7,7 +7,7 @@
     <Title>Stunts</Title>
     <Description>Stunts is a modern interception library which implements the proxy pattern 
 and runs everywhere, even where run-time code generation (Reflection.Emit) is forbidden or 
-limitted, like physical iOS devices and game consoles, through compile-time code generation. 
+limited, like physical iOS devices and game consoles, through compile-time code generation.
 The proxy behavior is configured in code using what we call a behavior pipeline.
 
       ICalculator calculator = Stunt

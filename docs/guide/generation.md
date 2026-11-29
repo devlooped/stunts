@@ -43,8 +43,16 @@ used by several test projects is generated once.
 {.table}
 | Property | Effect |
 | --- | --- |
-| `StuntsCacheDir` | Another folder for the cache. |
+| `EnableCompileTimeStunts` | `true` by default on C#; `false` on Visual Basic or when `Stunts.DynamicProxy` is installed. |
+| `StuntsDynamicProxy` | Set to `true` by `Stunts.DynamicProxy` so run-time proxy projects do not trigger `ST011`. |
+| `StuntsCacheDir` | Another folder for the generation cache. |
 | `EnableStuntsCache` | `false` generates every stunt on every build. |
+| `EmitCompilerGeneratedFiles` | `true` writes generated `.cs` files to `obj/` (pretty-printed). |
+| `SkipCompilerExecution` | `true` skips registering the compile-time generator and cache resolution for the build. |
+| `DebugStuntGenerator` | `true` launches the debugger when `StuntGenerator` executes (`DebugSourceGenerators=true` does the same for all source generators). |
+
+Set the `STUNTS_PROFILE` environment variable to a file path to record per-compilation generator
+timings and generation cache hit/miss counts.
 
 ## Run-time stunts
 
@@ -57,10 +65,15 @@ creates the proxies at run time with Castle.Core:
 </ItemGroup>
 ```
 
-The package sets `EnableCompileTimeStunts` to `false`. A project without compile-time stunts and
-without Stunts.DynamicProxy gets warning `ST011`.
+The package sets `EnableCompileTimeStunts` to `false` and `StuntsDynamicProxy` to `true`. A project
+without compile-time stunts and without Stunts.DynamicProxy gets warning `ST011`.
 
 Visual Basic only supports run-time stunts, so VB projects always need Stunts.DynamicProxy.
+
+Assemblies using compile-time stunts and assemblies using `Stunts.DynamicProxy` can coexist in the
+same process: each assembly registers its own `IStuntFactory` via `StuntFactory.Register`, and
+`StuntFactory.GetFactory` resolves the factory per requesting assembly (with `StuntFactory.Default`
+and `StuntFactory.UseAmbient` available as process-wide and async-local overrides).
 
 ## Proxies by hand
 

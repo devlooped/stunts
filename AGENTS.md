@@ -11,6 +11,8 @@ public static TStunt AddBehavior<TStunt>(this TStunt stunt, ...) where TStunt : 
 
 The constraint makes the API discoverable only on actual stunts (instead of any object), and
 the generic type parameter preserves the concrete receiver type so calls can be chained.
+Parameterless-constructor factory overloads (`AddBehavior<TBehavior>` and
+`InsertBehavior<TBehavior>`) likewise preserve `TStunt` for chaining.
 
 ## `Stunt.Of` vs `Stunt.For` vs `Stunt.Get`
 
@@ -55,8 +57,10 @@ VB-specific notes:
 - The `Widening` conversion to `T` has the same interface limitation as C# (BC30512 under
   `Option Strict On`), so `ToObject()` is the pattern to show.
 
-There is no VB project in the solution, so changes to this file are validated by compiling it
-in a scratch VB project referencing `src/Stunts/bin/Debug/netstandard2.0/Stunts.dll`.
+There is no VB project in the main solution, so `Phase4CoverageTests.VisualBasicContentFilesCompileWithOptionStrict`
+validates `Stunt.vb` and `Stunt.DynamicFactory.vb` by compiling them in-process with Roslyn VB under
+`Option Strict On` (for both `NET5_0_OR_GREATER` true and false), and `Acceptance.slnx` includes
+`Dynamic.Basic`.
 
 Every factory overload (including the `For` and `Build` ones) must carry `[StuntGenerator]`: the source
 generator keys off that attribute on the invoked method (instance or static) and uses the call site's
@@ -122,10 +126,12 @@ the real source generator (it uses the namespace `Stunts.Scenarios.Builders` bec
 
 `DataAnnotationsBehavior` (`src/Stunts.Extensions`) rejects a call when a built-in
 `System.ComponentModel.DataAnnotations` validation attribute fails. The checks, the registry,
-and the source generator come from `NativeValidation`. Property
-attributes run on the setter. Method and constructor attributes run on the annotated parameters.
-Getters are not checked. The first failure is a `ValidationException`, and the rest of the
-pipeline does not run.
+and the source generator come from `NativeValidation` (which targets `net10.0`, so
+`Stunts.Extensions` targets `net10.0` as well). Property attributes run on the setter. Method and
+constructor attributes run on the annotated parameters. Getters are not checked. On a synchronous
+member, the first failure throws `ValidationException` on the caller thread; on a `Task` or
+`ValueTask` member, it returns a faulted awaitable of the same type via `AsyncRegistry` (matching
+`GuardBehavior`), and the rest of the pipeline does not run.
 
 `StuntGeneratorAttribute` derives from `ValidationAttribute`, so the generator treats a generic
 `[StuntGenerator]` method as a validated factory and registers the closed types that call names.
@@ -169,14 +175,42 @@ Assert.Equal(0, calculator.Add(1, 2));
 Note that calling members on the reference itself would target `StuntReference<T>` (for
 `ToString`, `GetHashCode` and `Equals`), not the stunt.
 
-## Building locally
+## Building, formatting, and testing
 
-The `Stunts` and `Stunts.CodeAnalysis` assemblies are consumed as analyzers by other projects
-in the solution, so a full `dotnet build` may fail with file locks (`CS2012`) when an IDE has
-the solution open. Close the IDE, and if needed build projects one at a time with
-`/p:UseSharedCompilation=false`. Tests run with `dnx --yes retest`.
+- **Build**: `dotnet build` (uses `Directory.Build.rsp`: `-nr:false -m:1 -v:m`). The `Stunts` and
+  `Stunts.CodeAnalysis` assemblies are consumed as analyzers by other projects in the solution, so
+  a full `dotnet build` may fail with file locks (`CS2012`) when an IDE has the solution open.
+  Close the IDE, and if needed run `dotnet build-server shutdown` and build with
+  `/p:UseSharedCompilation=false`.
+- **Test**: `dnx --yes retest` (or `dnx --yes retest -- --no-build` after building). Tests use
+  xUnit in `src/Stunts.UnitTests`.
+- **Format**: CI enforces `.editorconfig` rules via `dotnet format whitespace` and
+  `dotnet format style`. Always verify before committing:
+  - `dotnet format whitespace --verify-no-changes --exclude ~/.nuget` (or `$env:USERPROFILE\.nuget` on Windows)
+  - `dotnet format style --verify-no-changes --exclude ~/.nuget`
+- **Code style** (`.editorconfig`): 4 spaces for C#, 2 spaces for XML/YAML/JSON, LF line endings,
+  `System.*` `using` directives first, language keywords over framework type names (`int` over
+  `Int32`), `var` when the type is apparent, and omit default visibility modifiers (no explicit
+  `internal` on top-level classes or `private` on fields).
+- **Documenting work**: keep `AGENTS.md` updated for design and architecture changes, and update
+  `readme.md` and `docs/guide/` for user-facing features, diagnostics, and properties.
 
 ## Generator execution
+
+`StuntGenerator` (`src/Stunts.CompiledProxy`) implements `IIncrementalGenerator` (decomposed into
+`StuntDiscovery`, `StuntPipeline`, `StuntRegistrations`, `CSharpFormatter`, `SyntaxText`,
+instance-scoped `GenProfile`, and `CSharpRewrite` + `HolderEmitter`/`ForwardingEmitter`).
+Custom candidate discovery plugs in via `IStuntCandidatesProvider` and
+`StuntGenerator.WithCandidateProvider`. `ProcessorContext` is decoupled from
+`GeneratorExecutionContext` so processors work uniformly across incremental generation and unit
+tests. Generated line endings are normalized to `\n`.
+
+Per-stunt generation runs in `Parallel.For` with isolated exception handling reporting `ST027` so
+one unexpected failure does not block unrelated stunts. `InterfaceImplementation` additionally
+diagnoses `static abstract` interface members (`ST025`) and `file`-local types (`ST026`);
+`Stunts.targets` reports `ST024` if `tools/5.0/Stunts.CompiledProxy.dll` is missing. Every
+`DiagnosticDescriptor` in `StuntDiagnostics` links to its anchor on
+`https://www.devlooped.com/stunts/guide/diagnostics/#st...`.
 
 ### Native AOT
 
@@ -184,11 +218,19 @@ Instantiation never goes through reflection: the generator emits a
 `[ModuleInitializer]` `Stunts.Generated.StuntRegistrations.Initialize()` that calls
 `CompiledStuntFactory.Register(requester, typeof(TStunt), types, new StuntConstructor(parameterTypes, args => new TStunt(...)))`
 for every generated stunt (requires C# 9, `ST020`; a `ModuleInitializerAttribute` polyfill is
-emitted when missing). Delegate stunts register `new TDelegate(new TStunt(...).Invoke)`. A params
+emitted when missing). When a compilation has more than 256 registration statements,
+`StuntRegistrations` splits them into `[MethodImpl(MethodImplOptions.NoInlining)]` helper methods
+(`Initialize0()`..`InitializeN()`) so large assemblies (such as `Acceptance/Static`) do not hit
+a JIT/Debug stack overflow on Windows. Delegate stunts register `new TDelegate(new TStunt(...).Invoke)`. A params
 array constructor also registers the form without the array, unless another constructor has that
 signature. Inaccessible nested stunts get `__RegisterStunt{n}` forwarders injected into their
 containers; they cannot be nested in generic types (`ST021`). `Register`'s `stuntType` preserves all
 members, which roots invocation metadata for trimming.
+
+`StuntFactory.Register(Assembly, IStuntFactory)` / `Unregister` / `GetFactory` scope factory
+registration per requesting assembly so assemblies using compile-time stunts and assemblies using
+`Stunts.DynamicProxy` coexist in the same process (with `StuntFactory.Default` and
+`StuntFactory.UseAmbient` still available as fallbacks/overrides).
 
 `CompiledStuntFactory` keeps an order-insensitive base+interfaces registry per requesting
 assembly (and by assembly name for cross-assembly registrations), partitioned by generator (see
@@ -408,9 +450,9 @@ whatever it adds becomes a reference of every generator built on it. Keep it to:
 
 - `Microsoft.CodeAnalysis.CSharp` at `$(RoslynVersion)`, the floor the generator itself compiles
   against, with all its assets. Its dependencies set the versions of the assemblies the compiler
-  hosts, and its analyzers (`RS*`) check the extender's project. The build targets set what those
-  require: `EnforceExtendedAnalyzerRules` unless the project sets it (`RS1036`), and no `RS1042`,
-  since a generator that wraps `StuntGenerator` implements `ISourceGenerator`.
+  hosts, and its analyzers (`RS*`) check the extender's project. The build targets set
+  `EnforceExtendedAnalyzerRules` unless the project sets it (`RS1036`). Since `StuntGenerator`
+  implements `IIncrementalGenerator`, `RS1042` is not suppressed.
 - `Stunts`, for its assembly and its analyzers (`ST022` checks the extender's processors), without
   its build targets and content.
 
@@ -471,12 +513,14 @@ the package build, so including it in that build creates a bootstrap/cache-order
 ## Website
 
 `docs/` is the website, a [Lunet](https://lunet.io) site (`config.scriban`) published to GitHub
-Pages (`https://www.devlooped.com/stunts/`) by `.github/workflows/site.yml`. `pwsh docs/build.ps1`
-builds it into `docs/.lunet/build/www` and `pwsh docs/build.ps1 -Serve` serves it
-(`dotnet tool install -g lunet`).
+Pages (`https://www.devlooped.com/stunts/`) by `.github/workflows/site.yml` (which also runs a
+PR dry-run build without deploying). `pwsh docs/build.ps1` builds it into `docs/.lunet/build/www`
+and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
 
 - `docs/readme.md` is the home page and `docs/guide/` the guide, ordered by `docs/guide/menu.yml`.
   A behavior, diagnostic, MSBuild property or package that users see is described there too.
+  Each diagnostic row in `docs/guide/diagnostics.md` carries an `<a id="st###"></a>` anchor
+  targeted by `StuntDiagnostics`' `helpLinkUri`.
 - The API reference (`/api/`) is generated from the XML documentation of `src/Stunts` and
   `src/Stunts.Extensions`. `Stunt`, `StuntReference<T>` and `StuntBuilder` are content files compiled
   into consumers, so only the guide documents them.

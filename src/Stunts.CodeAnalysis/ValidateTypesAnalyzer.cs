@@ -31,8 +31,7 @@ namespace Stunts.CodeAnalysis
             => this.generatorAttribute = generatorAttribute;
 
         /// <summary>
-        /// Returns the single <see cref="StuntDiagnostics.BaseTypeNotFirst"/> 
-        /// diagnostic this analyzer supports.
+        /// Returns the stunt type validation diagnostics this analyzer supports.
         /// </summary>
         public sealed override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; }
             = ImmutableArray.Create(

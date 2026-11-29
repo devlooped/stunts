@@ -129,7 +129,8 @@ of its own per stunt is registered as a factory instead, and each stunt gets a n
 ```csharp
 var builder = Stunt.Builder()
     .AddBehavior(() => new RecordingBehavior())        // one recorder per stunt
-    .AddBehavior<NotifyPropertyChangeBehavior>();     // the same, for a parameterless constructor
+    .AddBehavior<NotifyPropertyChangeBehavior>()       // the same, for a parameterless constructor
+    .InsertBehavior<SynchronizedBehavior>(0);          // insert a per-stunt behavior at index 0
 ```
 
 Behaviors that implement `ICloneable`, such as `NotifyPropertyChangeBehavior` and

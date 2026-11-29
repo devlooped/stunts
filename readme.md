@@ -26,7 +26,7 @@ OSMF tier. A single fee covers all of [Devlooped packages](https://www.nuget.org
 <!-- https://github.com/devlooped/.github/raw/main/osmf.md -->
 ---
 <!-- #content -->
-A modern interception library that runs everywhere, even where run-time code generation (Reflection.Emit) is forbidden or limitted (i.e. physical iOS devices, game consoles, native AOT), through compile-time code generation.
+A modern interception library that runs everywhere, even where run-time code generation (Reflection.Emit) is forbidden or limited (i.e. physical iOS devices, game consoles, native AOT), through compile-time code generation.
 
 > The **Stunts** name was inspired by the [Test Double](http://xunitpatterns.com/Test%20Double.html) naming in the mock objects literature, which in turn comes from the [Stunt Double](https://en.wikipedia.org/wiki/Stunt_double) concept from film making. This project allows your objects to pull arbitrary *stunts* based on your instructions/choreography 😉.
 
@@ -67,7 +67,7 @@ public interface IStuntBehavior
 
 ## Common Behaviors
 
-Some commonly used behaviors that are generally useful are provided in the library and can be added to stunts as needed:
+Some commonly used behaviors that are generally useful are provided in the `Stunts` package and can be added to stunts as needed:
 
 * `DefaultValueBehavior`: sets default values for method return and *out* arguments. In addition to the built-in supported default values, additional default value factories can be registered for any type.
 
@@ -76,6 +76,12 @@ Some commonly used behaviors that are generally useful are provided in the libra
 * `RecordingBehavior`: simple behavior that keeps track of all invocations, for troubleshooting or reporting.
 
 * `ExceptionMappingBehavior`: translates an exception from the target. Return null from the map to leave the exception unchanged, or another instance to replace it. Pass `swallow: true` to turn a null result into the `DefaultValueProvider` value, and pass an existing provider to reuse custom defaults.
+
+* `NotifyPropertyChangeBehavior`: raises `INotifyPropertyChanging.PropertyChanging` before a property setter runs and `INotifyPropertyChanged.PropertyChanged` after it succeeds, skipping unchanged assignments (with optional short-circuiting).
+
+* `TargetBehavior`: forwards every call to the matching member of another object (or of an object created lazily by a factory).
+
+The companion `Stunts.Extensions` package (targeting .NET 10, Native AOT compatible) adds production behaviors: `ObservabilityBehavior` (structured `ILogger` logging, `Meter` duration histograms, and `ActivitySource` tracing with argument redaction), `SynchronizedBehavior` (serialization of overlapping sync and async calls with re-entrancy detection and optional shared sync root), `DataAnnotationsBehavior`, and `GuardBehavior`. See the [Stunts.Extensions guide](https://www.devlooped.com/stunts/guide/extensions/) for details.
 
 <!-- #annotations -->
 ## Data annotations
@@ -107,9 +113,11 @@ public interface IAccount
 ```
 
 Property attributes run on the setter. Method and constructor attributes run on the annotated
-parameters. Getters are not checked. The first failure is a `ValidationException`, and the rest
-of the pipeline does not run. Add this behavior last to place the check immediately before the
-target. Behaviors added before it still see the rejection.
+parameters. Getters are not checked. On a synchronous member, the first failure throws
+`ValidationException` on the caller thread; on a `Task` or `ValueTask` member, it returns a faulted
+awaitable of the same type (matching `GuardBehavior`), and the rest of the pipeline does not run.
+Add this behavior last to place the check immediately before the target. Behaviors added before it
+still see the rejection.
 
 `StuntGeneratorAttribute` derives from `ValidationAttribute`, so a generic `[StuntGenerator]` method
 registers the closed types named at its call sites. A factory that is not a stunt generator uses
@@ -393,19 +401,23 @@ And here's the invocation debugger display from an anonymous behavior:
 <!-- #samples -->
 ## Samples
 
-The `samples` folder in the repository contains a few interesting examples of how *Stunts* can be used to implement some fancy use cases. For example:
+The [`samples`](samples/Samples) folder in the repository contains examples of how *Stunts* can be used, each as a set of tests:
 
-* Forwarding calls to matching interface methods/properties (by signature) to a static class. The example uses this to wrap calls to *System.Console* via an *IConsole* interface.
+* [Interface static adapter](samples/Samples/InterfaceStaticAdapter): forwarding calls from matching interface methods/properties (by signature) to a static class (`IConsole` over `System.Console`).
 
-* Forwarding calls to a target object using the DLR (that backs the *dynamic* keyword in C#) API for high-performance late binding.
+* [Dynamic target](samples/Samples/TargetInvocation): forwarding calls to a target object using the DLR (that backs the `dynamic` keyword in C#) for fast late binding.
 
-* Custom `Stub.Of<T>` factory that creates stunts that have common behaviors configured automatically.
+* [Stubs](samples/Samples/Stubs.cs): custom `Stub.Of<T>` factory that creates stunts with common behaviors configured automatically.
 
-* Custom stunt factory method that adds an int return value randomizer.
+* [Custom generator](samples/Samples/CustomGenerator.cs): custom stunt factory method that adds an `int` return value randomizer.
 
-* Configuring the built-in *DefaultValueBehavior* so that every time a string property is retrieved, it gets a random lorem ipsum value.
+* [Lorem ipsum defaults](samples/Samples/LoremIpsumDefaultValues.cs): configuring `DefaultValueBehavior` so every `string` property returns random lorem ipsum.
 
-* Logging all calls to a stunt to the Xunit output helper.
+* [Output helper logging](samples/Samples/OutputHelperLoggingBehavior.cs): logging all calls on a stunt to the xUnit `ITestOutputHelper`.
+
+* [Memoization](samples/Samples/Memoization): caching return values per stunt and per arguments.
+
+* [Debugging](samples/Samples/Debugging.cs): inspecting configured behaviors, invocations, and results in the debugger.
 <!-- #samples -->
 <!-- #content -->
 
