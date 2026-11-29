@@ -472,7 +472,7 @@ namespace Stunts.Processors
                 receiver,
                 BracketedArgumentList(SeparatedList(property.Parameters.Select(ArgumentFor))));
 
-        static TypeSyntax ReturnType(ITypeSymbol type, IMethodSymbol? accessor)
+        internal static TypeSyntax ReturnType(ITypeSymbol type, IMethodSymbol? accessor)
         {
             var syntax = TypeName(type);
             if (accessor == null)

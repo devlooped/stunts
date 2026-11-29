@@ -344,8 +344,10 @@ holder path as methods. Ref-struct holders are invalidated in `finally`, includi
 interception; constructor output arguments already initialized by the base call must be preserved.
 Mixed holder and ordinary `ref`/`out` signatures copy pipeline outputs back to the caller.
 `DelegateScaffold` writes the `Invoke` of a delegate stunt itself (`CSharpRewrite` skips it), with
-the same holders (`CSharpRewrite.CreateHolder`, `HolderType`). Its implementation lambda reads
-every argument, holders included, from the invocation, so a behavior can replace them.
+the same holders (`CSharpRewrite.CreateHolder`, `HolderType`), the same `ArgumentCollection` past
+the overload limit, and `ExecuteRef`/`AsRef` for a `ref` return. Its implementation lambda reads
+every argument, holders included, from the invocation, so a behavior can replace them; a nullable
+value type is read as declared (`GetNullable<int?>`).
 
 `InterfaceImplementation` is shared by the analyzer and generator. `ST012` rejects abstract
 interface members inaccessible to the consuming assembly, including internal setters:

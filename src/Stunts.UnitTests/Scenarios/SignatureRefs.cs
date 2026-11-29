@@ -71,6 +71,8 @@ namespace Stunts.Scenarios.SignatureRefs
 
     public unsafe delegate int* Advance(int* value, ref int* cursor);
 
+    public delegate ref int At(Span<int> data, int index);
+
     public unsafe class Test : IRunnable
     {
         public void Run()
@@ -88,6 +90,7 @@ namespace Stunts.Scenarios.SignatureRefs
             DelegateSpanReturnProceedsThroughStructRef();
             DelegateRefStructByReferenceRoundTrips();
             DelegatePointersRoundTrip();
+            DelegateRefReturnWithASpanArgumentForwards();
             FrameworkDelegatesClosedOverASpanForward();
         }
 
@@ -311,6 +314,20 @@ namespace Stunts.Scenarios.SignatureRefs
             Assert.Equal(4, values[0]);
             Assert.Equal(5, *cursor);
             Assert.Equal(8, *last);
+        }
+
+        static void DelegateRefReturnWithASpanArgumentForwards()
+        {
+            At implementation = (data, index) => ref data[index];
+            At at = Stunt.For<At>(implementation).AddBehavior((invocation, next) =>
+            {
+                invocation.Arguments.SetValue("index", 2);
+                return next(invocation, next);
+            }).ToObject();
+
+            ref int value = ref at(new[] { 4, 5, 6 }, 1);
+
+            Assert.Equal(6, value);
         }
 
         static void FrameworkDelegatesClosedOverASpanForward()

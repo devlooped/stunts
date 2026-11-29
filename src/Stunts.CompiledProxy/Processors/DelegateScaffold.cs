@@ -133,6 +133,12 @@ namespace Stunts.Processors
                 {
                     body.Add(ReturnStatement(Pointer(invoke.ReturnType, HeldReturn(result, invoke.ReturnType))));
                 }
+                else if (ReturnsByRef(invoke))
+                {
+                    // => return ref result.AsRef<T>().Value;
+                    body.Add(ReturnStatement(RefValue(Call(
+                        Generic(IdentifierName(result), nameof(MethodReturnExtensions.AsRef), MemberScaffold.TypeName(invoke.ReturnType))))));
+                }
                 else if (!invoke.ReturnsVoid)
                 {
                     body.Add(ReturnStatement(CastExpression(
@@ -147,8 +153,8 @@ namespace Stunts.Processors
                 statements.Add(TryStatement(Block(body), default, FinallyClause(Block(invalidate))));
 
             var returnType = invoke.ReturnsVoid
-                ? (TypeSyntax)PredefinedType(Token(SyntaxKind.VoidKeyword))
-                : MemberScaffold.TypeName(invoke.ReturnType);
+                ? PredefinedType(Token(SyntaxKind.VoidKeyword))
+                : MemberScaffold.ReturnType(invoke.ReturnType, invoke);
 
             var modifiers = TokenList(Token(SyntaxKind.PublicKeyword));
             if (returned == Annotations.PointerRef ||
@@ -164,17 +170,16 @@ namespace Stunts.Processors
 
         static StatementSyntax PipelineCall(IMethodSymbol invoke, bool withImplementation, string method, string prefix)
         {
-            var create = CreateInvocation(invoke, withImplementation, method, prefix);
-            ExpressionSyntax execute = invoke.ReturnsVoid
-                ? Call(Dot(Dot(ThisExpression(), "pipeline"), "Execute"), Argument(create))
-                : Call(
-                    MemberAccessExpression(
-                        SyntaxKind.SimpleMemberAccessExpression,
-                        Dot(ThisExpression(), "pipeline"),
-                        GenericName("Execute").WithTypeArgumentList(TypeArgumentList(SingletonSeparatedList(MemberScaffold.TypeName(invoke.ReturnType))))),
-                    Argument(create));
+            var create = Argument(CreateInvocation(invoke, withImplementation, method, prefix));
+            var pipeline = Dot(ThisExpression(), "pipeline");
+            if (invoke.ReturnsVoid)
+                return ExpressionStatement(Call(Dot(pipeline, "Execute"), create));
 
-            return invoke.ReturnsVoid ? ExpressionStatement(execute) : ReturnStatement(execute);
+            var type = MemberScaffold.TypeName(invoke.ReturnType);
+            // => return ref this.pipeline.ExecuteRef<T>(...).Value;
+            return ReturnStatement(ReturnsByRef(invoke)
+                ? RefValue(Call(Generic(pipeline, nameof(BehaviorPipelineExtensions.ExecuteRef), type), create))
+                : Call(Generic(pipeline, "Execute", type), create));
         }
 
         static ExpressionSyntax PipelineInvoke(IMethodSymbol invoke, bool withImplementation, string method, string prefix)
@@ -183,7 +188,7 @@ namespace Stunts.Processors
                 Argument(CreateInvocation(invoke, withImplementation, method, prefix)),
                 Argument(LiteralExpression(SyntaxKind.TrueLiteralExpression)));
 
-        static InvocationExpressionSyntax CreateInvocation(IMethodSymbol invoke, bool withImplementation, string method, string prefix)
+        static ExpressionSyntax CreateInvocation(IMethodSymbol invoke, bool withImplementation, string method, string prefix)
         {
             var arguments = new List<ArgumentSyntax>
             {
@@ -192,8 +197,19 @@ namespace Stunts.Processors
             };
             if (withImplementation)
                 arguments.Add(Argument(ImplementationLambda(invoke, method, prefix)));
-            arguments.AddRange(invoke.Parameters.Select((parameter, index) => Argument(IdentifierName(
-                MemberScaffold.Holder(parameter.Type) == null ? parameter.Name : HolderName(prefix, index)))));
+
+            var values = invoke.Parameters.Select((parameter, index) =>
+                MemberScaffold.Holder(parameter.Type) == null ? parameter.Name : HolderName(prefix, index)).ToArray();
+
+            // MethodInvocation.Create has no overload past 16 arguments, as in CSharpRewrite.
+            if (values.Length > 16)
+            {
+                arguments.Add(Argument(ArgumentValues(invoke, method, values)));
+                return ObjectCreationExpression(IdentifierName("MethodInvocation"))
+                    .WithArgumentList(ArgumentList(SeparatedList(arguments)));
+            }
+
+            arguments.AddRange(values.Select(value => Argument(IdentifierName(value))));
             return Call(Dot(IdentifierName("MethodInvocation"), "Create"), arguments.ToArray());
         }
 
@@ -254,7 +270,7 @@ namespace Stunts.Processors
                         .WithArgumentList(ArgumentList(SingletonSeparatedList(Argument(VoidPointer(call)))));
                 if (writesBack)
                 {
-                    statements.Add(Typed(CarriedType(invoke.ReturnType), prefix + "returned", call));
+                    statements.Add(Var(prefix + "returned", call));
                     call = IdentifierName(prefix + "returned");
                 }
             }
@@ -280,7 +296,7 @@ namespace Stunts.Processors
                 statements.Add(ReturnStatement(Call(
                     Dot(IdentifierName("invocation"), "CreateValueReturn"),
                     Argument(value),
-                    Argument(UpdatedArguments(invoke, method, prefix)))));
+                    Argument(ArgumentValues(invoke, method, invoke.Parameters.Select((_, index) => prefix + "p" + index).ToArray())))));
             }
 
             return ParenthesizedLambdaExpression()
@@ -292,7 +308,8 @@ namespace Stunts.Processors
                 .WithBody(Block(statements));
         }
 
-        static ExpressionSyntax UpdatedArguments(IMethodSymbol invoke, string method, string prefix)
+        // => new ArgumentCollection(method.GetParameters()) { { "name", value }, ... }
+        static ExpressionSyntax ArgumentValues(IMethodSymbol invoke, string method, IReadOnlyList<string> values)
         {
             var elements = new List<ExpressionSyntax>();
             for (var index = 0; index < invoke.Parameters.Length; index++)
@@ -302,7 +319,7 @@ namespace Stunts.Processors
                     SeparatedList<ExpressionSyntax>(new ExpressionSyntax[]
                     {
                         LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(invoke.Parameters[index].Name)),
-                        IdentifierName(prefix + "p" + index),
+                        IdentifierName(values[index]),
                     })));
             }
 
@@ -317,11 +334,7 @@ namespace Stunts.Processors
         // Reads what the pipeline carries for a parameter.
         static ExpressionSyntax Read(string target, string arguments, IParameterSymbol parameter)
             => Call(
-                MemberAccessExpression(
-                    SyntaxKind.SimpleMemberAccessExpression,
-                    Dot(IdentifierName(target), arguments),
-                    GenericName(IsNullableValue(parameter.Type) ? "GetNullable" : "Get")
-                        .WithTypeArgumentList(TypeArgumentList(SingletonSeparatedList(CarriedType(parameter.Type))))),
+                Generic(Dot(IdentifierName(target), arguments), IsNullableValue(parameter.Type) ? "GetNullable" : "Get", CarriedType(parameter.Type)),
                 Argument(LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(parameter.Name))));
 
         // => result.GetReturnValue(typeof(T))
@@ -356,15 +369,16 @@ namespace Stunts.Processors
                 ? ValueType(type)
                 : CSharpRewrite.HolderType(MemberScaffold.TypeName(type));
 
+        // A nullable value type stays as declared: a local of the underlying type cannot hold null,
+        // or go to a ref or out parameter. A nullable reference type loses its annotation.
         static TypeSyntax ValueType(ITypeSymbol type)
-        {
-            if (type is INamedTypeSymbol named && IsNullableValue(type))
-                return MemberScaffold.TypeName(named.TypeArguments[0]);
-            return MemberScaffold.TypeName(type.WithNullableAnnotation(NullableAnnotation.None));
-        }
+            => MemberScaffold.TypeName(IsNullableValue(type) ? type : type.WithNullableAnnotation(NullableAnnotation.None));
 
         static bool IsNullableValue(ITypeSymbol type)
             => type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+
+        static bool ReturnsByRef(IMethodSymbol invoke)
+            => invoke.ReturnsByRef || invoke.ReturnsByRefReadonly;
 
         static bool WritesBack(IParameterSymbol parameter)
             => parameter.RefKind is RefKind.Ref or RefKind.Out;
@@ -389,6 +403,17 @@ namespace Stunts.Processors
 
         static MemberAccessExpressionSyntax Dot(ExpressionSyntax expression, string name)
             => MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, expression, IdentifierName(name));
+
+        // => expression.name<type>
+        static MemberAccessExpressionSyntax Generic(ExpressionSyntax expression, string name, TypeSyntax type)
+            => MemberAccessExpression(
+                SyntaxKind.SimpleMemberAccessExpression,
+                expression,
+                GenericName(name).WithTypeArgumentList(TypeArgumentList(SingletonSeparatedList(type))));
+
+        // => ref holder.Value
+        static ExpressionSyntax RefValue(ExpressionSyntax holder)
+            => RefExpression(Dot(holder, "Value"));
 
         static InvocationExpressionSyntax Call(ExpressionSyntax expression, params ArgumentSyntax[] arguments)
             => InvocationExpression(expression, ArgumentList(SeparatedList(arguments)));
