@@ -56,6 +56,22 @@ namespace Stunts.CodeAnalysis
         }
 
         /// <summary>
+        /// Whether the attribute class is the given registration attribute, such as
+        /// <see cref="StuntAttribute{T}"/>, with any number of type arguments.
+        /// </summary>
+        public static bool IsRegistrationAttribute(this INamedTypeSymbol type, Type registrationAttribute)
+        {
+            var name = registrationAttribute.Name;
+            var tick = name.IndexOf('`');
+            if (tick > 0)
+                name = name.Substring(0, tick);
+
+            return type.Name == name &&
+                type.ContainingType == null &&
+                type.ContainingNamespace.ToDisplayString() == registrationAttribute.Namespace;
+        }
+
+        /// <summary>
         /// Sorts and validates types so that the base class is the first and the remaining 
         /// interface implementations are the rest.
         /// </summary>

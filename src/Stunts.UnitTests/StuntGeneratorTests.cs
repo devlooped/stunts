@@ -324,20 +324,6 @@ public static class Test { public static IQuery Create() => Stunt.Of<IQuery>(); 
         }
 
         [Fact]
-        public void WarnsAboutRefStructsWithoutHoldersForAot()
-        {
-            var (diagnostics, _) = GetGeneratedOutput(@"
-using System;
-using Stunts;
-public interface IBuffer { int Sum(Span<int> data); }
-public static class Test { public static IBuffer Create() => Stunt.Of<IBuffer>(); }", aotProperty: "PublishAot", languageVersion: LanguageVersion.CSharp12);
-
-            var diagnostic = Assert.Single(diagnostics);
-            Assert.Equal("ST015", diagnostic.Id);
-            Assert.Contains("C# 13", diagnostic.GetMessage());
-        }
-
-        [Fact]
         public void CreatesInaccessibleNestedStunts()
         {
             var (diagnostics, compilation) = GetGeneratedOutput(@"

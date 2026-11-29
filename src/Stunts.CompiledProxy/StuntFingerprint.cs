@@ -99,7 +99,7 @@ namespace Stunts
             : processor.GetType().FullName!;
 
         // The inputs every stunt of a compilation shares: the generator configuration, the 
-        // language and runtime features the processors check, and the target framework.
+        // language features the processors check, and the target framework.
         static string Environment(ProcessorContext context, StuntGenerator generator, IEnumerable<ISyntaxProcessor> processors, NamingConvention naming, bool pretty)
         {
             var compilation = context.Compilation;
@@ -116,7 +116,6 @@ namespace Stunts
                 .Append(compilation.Options.MetadataImportOptions).Append('|')
                 .Append((compilation.Options as CSharpCompilationOptions)?.AllowUnsafe).Append('|')
                 .Append(pretty).Append('|')
-                .Append(compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics)).Append('|')
                 .Append(compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly?.Identity.GetDisplayName()).Append('|');
 
             return builder.ToString();

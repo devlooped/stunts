@@ -15,21 +15,32 @@ namespace Stunts
     /// version or the runtime lacks the ref-struct holders (<see cref="RefStructHolders"/>).
     /// The generated code does not compile in those cases.
     /// </summary>
+    /// <remarks>
+    /// It analyzes the stunts the generator creates: those of the calls to generator methods
+    /// and those of the registration attributes of the assembly.
+    /// </remarks>
     [DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
     public class UnsafeSignatureAnalyzer : DiagnosticAnalyzer
     {
         readonly Type generatorAttribute;
+        readonly Type registrationAttribute;
 
         /// <summary>
-        /// Instantiates the analyzer for invocations annotated with <see cref="StuntGeneratorAttribute"/>.
+        /// Instantiates the analyzer for invocations annotated with <see cref="StuntGeneratorAttribute"/>
+        /// and registrations with <see cref="StuntAttribute{T}"/>.
         /// </summary>
         public UnsafeSignatureAnalyzer() : this(typeof(StuntGeneratorAttribute)) { }
 
         /// <summary>
         /// Customizes the analyzer by specifying a custom generator attribute.
         /// </summary>
-        protected UnsafeSignatureAnalyzer(Type generatorAttribute)
-            => this.generatorAttribute = generatorAttribute;
+        protected UnsafeSignatureAnalyzer(Type generatorAttribute) : this(generatorAttribute, typeof(StuntAttribute<>)) { }
+
+        /// <summary>
+        /// Customizes the analyzer by specifying custom generator and registration attributes.
+        /// </summary>
+        protected UnsafeSignatureAnalyzer(Type generatorAttribute, Type registrationAttribute)
+            => (this.generatorAttribute, this.registrationAttribute) = (generatorAttribute, registrationAttribute);
 
         /// <inheritdoc/>
         public sealed override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; }
@@ -42,46 +53,75 @@ namespace Stunts
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.RegisterCompilationStartAction(start =>
             {
-                if (StuntClosure.Create(start.Compilation, generatorAttribute) is StuntClosure closure)
-                    start.RegisterOperationAction(operation => AnalyzeOperation(operation, closure), OperationKind.Invocation);
+                if (StuntClosure.Create(start.Compilation, generatorAttribute) is not StuntClosure closure)
+                    return;
+
+                start.RegisterOperationAction(operation => AnalyzeInvocation(operation, closure), OperationKind.Invocation);
+                start.RegisterSemanticModelAction(AnalyzeRegistrations);
             });
         }
 
-        void AnalyzeOperation(OperationAnalysisContext context, StuntClosure closure)
+        void AnalyzeInvocation(OperationAnalysisContext context, StuntClosure closure)
         {
             var invocation = (IInvocationOperation)context.Operation;
-            if (!closure.IsGenerator(invocation.TargetMethod))
-                return;
+            if (closure.IsGenerator(invocation.TargetMethod))
+                Analyze(
+                    closure.Close(invocation.TargetMethod, context.CancellationToken).SelectMany(stuntDefinition => stuntDefinition.Types),
+                    invocation.Syntax, context.Compilation, context.Options, context.ReportDiagnostic);
+        }
 
-            var unsafeOff = !BuildProperties.CompileTimeStuntsAndUnsafe(context.Options.AnalyzerConfigOptionsProvider.GlobalOptions);
+        // The stunts asked for with the registration attribute, as in [assembly: Stunt<T>].
+        void AnalyzeRegistrations(SemanticModelAnalysisContext context)
+        {
+            var compilation = context.SemanticModel.Compilation;
+            foreach (var attribute in compilation.Assembly.GetAttributes())
+            {
+                if (attribute.ApplicationSyntaxReference is SyntaxReference reference &&
+                    reference.SyntaxTree == context.SemanticModel.SyntaxTree &&
+                    attribute.AttributeClass is { IsGenericType: true } type &&
+                    type.IsRegistrationAttribute(registrationAttribute))
+                    Analyze(type.TypeArguments, reference.GetSyntax(context.CancellationToken), compilation, context.Options, context.ReportDiagnostic);
+            }
+        }
+
+        // Reports at the source that asks for a stunt of the given types.
+        static void Analyze(IEnumerable<ITypeSymbol> stuntTypes, SyntaxNode source, Compilation compilation, AnalyzerOptions options, Action<Diagnostic> report)
+        {
+            var global = options.AnalyzerConfigOptionsProvider.GlobalOptions;
+            var unsafeOff = !BuildProperties.CompileTimeStuntsAndUnsafe(global);
             // Visual Basic only has run-time stunts, which the unsafe check already reports.
-            var holders = invocation.Language == LanguageNames.CSharp
-                ? HoldersFix(context.Compilation, invocation.Syntax.SyntaxTree.Options) : null;
+            var holders = source.Language == LanguageNames.CSharp
+                ? HoldersFix(compilation, source.SyntaxTree.Options) : null;
             if (!unsafeOff && holders == null)
                 return;
 
-            var types = closure.Close(invocation.TargetMethod, context.CancellationToken)
-                .SelectMany(stuntDefinition => stuntDefinition.Types)
+            var types = stuntTypes
                 .Distinct(SymbolEqualityComparer.Default)
                 .OfType<INamedTypeSymbol>()
                 .Where(type => type.TypeKind != TypeKind.Error)
                 .ToList();
+            // Run-time stunts do not intercept constructors.
+            var constructors = !BuildProperties.CompileTimeStuntsDisabled(global);
 
-            if (unsafeOff && Find(types, context.Compilation.Assembly, IsUnsafe) is ISymbol member)
-                context.ReportDiagnostic(Diagnostic.Create(
+            if (unsafeOff && Find(types, compilation.Assembly, constructors, IsUnsafe) is ISymbol member)
+                report(Diagnostic.Create(
                     StuntDiagnostics.UnsafeSignature,
-                    invocation.Syntax.GetLocation(),
+                    source.GetLocation(),
                     member.ContainingType.Name,
-                    member.Name));
+                    Name(member)));
 
-            if (holders != null && Find(types, context.Compilation.Assembly, type => type.IsRefLikeType) is ISymbol held)
-                context.ReportDiagnostic(Diagnostic.Create(
+            if (holders != null && Find(types, compilation.Assembly, constructors, type => type.IsRefLikeType) is ISymbol held)
+                report(Diagnostic.Create(
                     StuntDiagnostics.RefStructSignature,
-                    invocation.Syntax.GetLocation(),
+                    source.GetLocation(),
                     held.ContainingType.Name,
-                    held.Name,
+                    Name(held),
                     holders));
         }
+
+        // A constructor has the name of its type, as it is written.
+        static string Name(ISymbol member)
+            => member is IMethodSymbol { MethodKind: MethodKind.Constructor } ? member.ContainingType.Name : member.Name;
 
         // What to change for the ref-struct holders to exist, or null when they are supported.
         static string? HoldersFix(Compilation compilation, ParseOptions parseOptions)
@@ -94,11 +134,16 @@ namespace Stunts
             };
 
         // The first intercepted member with a type in its signature that matches.
-        static ISymbol? Find(IEnumerable<INamedTypeSymbol> types, IAssemblySymbol assembly, Func<ITypeSymbol, bool> matches)
-            => types.Select(type => Find(type, assembly, matches)).FirstOrDefault(member => member != null);
+        static ISymbol? Find(IEnumerable<INamedTypeSymbol> types, IAssemblySymbol assembly, bool constructors, Func<ITypeSymbol, bool> matches)
+            => types.Select(type => Find(type, assembly, constructors, matches)).FirstOrDefault(member => member != null);
 
-        static ISymbol? Find(INamedTypeSymbol type, IAssemblySymbol assembly, Func<ITypeSymbol, bool> matches)
+        static ISymbol? Find(INamedTypeSymbol type, IAssemblySymbol assembly, bool constructors, Func<ITypeSymbol, bool> matches)
         {
+            // A delegate stunt does not pass a ref struct or pointer through the pipeline: no
+            // build property or language version makes its generated code compile.
+            if (type.TypeKind == TypeKind.Delegate)
+                return null;
+
             if (type.TypeKind == TypeKind.Interface)
             {
                 foreach (var current in new[] { type }.Concat(type.AllInterfaces))
@@ -126,6 +171,11 @@ namespace Stunts
                         return member;
                 }
             }
+
+            // A compile-time stunt intercepts each accessible constructor of its base class.
+            if (constructors && type.InstanceConstructors.FirstOrDefault(constructor =>
+                    Accessible(constructor, assembly) && Uses(constructor, matches)) is IMethodSymbol intercepted)
+                return intercepted;
 
             foreach (var iface in type.AllInterfaces)
             {

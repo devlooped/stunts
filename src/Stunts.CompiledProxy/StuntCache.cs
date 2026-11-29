@@ -20,7 +20,6 @@ namespace Stunts
         NoConstructor = 2,
         GenericMethods = 4,
         AotQueryable = 8,
-        AotRefStruct = 16,
     }
 
     /// <summary>A cached generation result.</summary>
