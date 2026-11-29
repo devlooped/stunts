@@ -1,0 +1,13 @@
+guide:
+  - {path: readme.md, title: "<i class='bi bi-rocket-takeoff' aria-hidden='true'></i> Getting started"}
+  - {path: creating.md, title: "<i class='bi bi-magic' aria-hidden='true'></i> Creating stunts"}
+  - {path: behaviors.md, title: "<i class='bi bi-diagram-3' aria-hidden='true'></i> Behavior pipeline"}
+  - {path: built-in.md, title: "<i class='bi bi-boxes' aria-hidden='true'></i> Built-in behaviors"}
+  - {path: extensions.md, title: "<i class='bi bi-plug' aria-hidden='true'></i> Stunts.Extensions"}
+  - {path: factories.md, title: "<i class='bi bi-tools' aria-hidden='true'></i> Custom factories"}
+  - {path: generation.md, title: "<i class='bi bi-cpu' aria-hidden='true'></i> Compile time and run time"}
+  - {path: aot.md, title: "<i class='bi bi-lightning-charge' aria-hidden='true'></i> Native AOT"}
+  - {path: diagnostics.md, title: "<i class='bi bi-exclamation-triangle' aria-hidden='true'></i> Diagnostics"}
+  - {path: debugging.md, title: "<i class='bi bi-bug' aria-hidden='true'></i> Debugging"}
+  - {path: samples.md, title: "<i class='bi bi-collection' aria-hidden='true'></i> Samples"}
+  - {url: "https://github.com/devlooped/stunts/blob/main/changelog.md", title: "<i class='bi bi-clock-history' aria-hidden='true'></i> Changelog"}

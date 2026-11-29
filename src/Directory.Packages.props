@@ -64,7 +64,6 @@
     <PackageVersion Include="TypeNameFormatter.Sources" Version="1.1.2" />
     <PackageVersion Include="Castle.Core" Version="5.2.1" />
     <PackageVersion Include="Superpower" Version="3.2.1" />
-    <PackageVersion Include="docfx.console" Version="2.59.4" />
   </ItemGroup>
 
 </Project>

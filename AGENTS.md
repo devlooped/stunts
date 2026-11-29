@@ -365,6 +365,25 @@ The root solution lists `Static.csproj` as a solution item rather than a project
 acceptance consumes the produced packages, whose NuGet cache entries are cleared by
 the package build, so including it in that build creates a bootstrap/cache-order cycle.
 
+## Website
+
+`docs/` is the website, a [Lunet](https://lunet.io) site (`config.scriban`) published to GitHub
+Pages (`https://www.devlooped.com/stunts/`) by `.github/workflows/site.yml`. `pwsh docs/build.ps1`
+builds it into `docs/.lunet/build/www` and `pwsh docs/build.ps1 -Serve` serves it
+(`dotnet tool install -g lunet`).
+
+- `docs/readme.md` is the home page and `docs/guide/` the guide, ordered by `docs/guide/menu.yml`.
+  A behavior, diagnostic, MSBuild property or package that users see is described there too.
+- The API reference (`/api/`) is generated from the XML documentation of `src/Stunts` and
+  `src/Stunts.Extensions`. `Stunt`, `StuntReference<T>` and `StuntBuilder` are content files compiled
+  into consumers, so only the guide documents them.
+- `docs/css/stunts.scss` holds the palette, taken from the logo: .NET purple and the violet-to-teal
+  gradient of `docs/images/hero.jpg`. It overrides the theme's `--lunet-*` variables for both modes,
+  and repaints the Bootstrap colors the theme compiles in (buttons, focus rings, pills).
+- `docs/agents/` is for agents (see below) and is excluded from the site.
+- A page is a Scriban template: two opening or two closing braces in a row must not appear in its
+  text or its code.
+
 ## Agent skills
 
 ### Issue tracker
