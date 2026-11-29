@@ -1,5 +1,3 @@
-using System;
-using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -22,9 +20,6 @@ namespace Stunts
     [Generator(LanguageNames.CSharp)]
     public sealed class SignatureRefGenerator : IIncrementalGenerator
     {
-        // LanguageVersion.CSharp13, the first version with the allows ref struct constraint.
-        const int AllowsRefStruct = 1300;
-
         /// <inheritdoc/>
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
@@ -46,19 +41,11 @@ namespace Stunts
 
         static bool ShouldEmit(Compilation compilation, AnalyzerConfigOptionsProvider options, ParseOptions parseOptions)
             => BuildProperties.CompileTimeStuntsAndUnsafe(options.GlobalOptions) &&
-               LanguageVersion(parseOptions) >= AllowsRefStruct &&
-               compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics) &&
+               RefStructHolders.Supported(compilation, parseOptions) &&
                compilation.GetTypeByMetadataName("System.Span`1") is not null &&
                compilation.GetTypeByMetadataName("System.ReadOnlySpan`1") is not null &&
                compilation.GetTypeByMetadataName("Stunts.StructRef`1") is null &&
                compilation.GetTypeByMetadataName("Stunts.SpanRef`1") is null &&
                compilation.GetTypeByMetadataName("Stunts.ReadOnlySpanRef`1") is null;
-
-        // The effective C# version the added source is parsed with, as the number of its
-        // LanguageVersion value. This assembly cannot reference the C# compiler assembly
-        // (RS1038), so the property of CSharpParseOptions is read by name.
-        static int LanguageVersion(ParseOptions parseOptions)
-            => parseOptions.GetType().GetProperty("LanguageVersion")?.GetValue(parseOptions) is Enum version
-                ? Convert.ToInt32(version, CultureInfo.InvariantCulture) : 0;
     }
 }

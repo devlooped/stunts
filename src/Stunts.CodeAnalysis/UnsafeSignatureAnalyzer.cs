@@ -11,7 +11,9 @@ namespace Stunts
 {
     /// <summary>
     /// Reports when a stunt signature uses a ref struct or pointer while compile-time
-    /// stunts or unsafe blocks are off. The generated code does not compile in that case.
+    /// stunts or unsafe blocks are off, and when it uses a ref struct while the language
+    /// version or the runtime lacks the ref-struct holders (<see cref="RefStructHolders"/>).
+    /// The generated code does not compile in those cases.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
     public class UnsafeSignatureAnalyzer : DiagnosticAnalyzer
@@ -31,7 +33,7 @@ namespace Stunts
 
         /// <inheritdoc/>
         public sealed override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; }
-            = ImmutableArray.Create(StuntDiagnostics.UnsafeSignature);
+            = ImmutableArray.Create(StuntDiagnostics.UnsafeSignature, StuntDiagnostics.RefStructSignature);
 
         /// <inheritdoc/>
         public override void Initialize(AnalysisContext context)
@@ -51,27 +53,51 @@ namespace Stunts
             if (!closure.IsGenerator(invocation.TargetMethod))
                 return;
 
-            if (BuildProperties.CompileTimeStuntsAndUnsafe(context.Options.AnalyzerConfigOptionsProvider.GlobalOptions))
+            var unsafeOff = !BuildProperties.CompileTimeStuntsAndUnsafe(context.Options.AnalyzerConfigOptionsProvider.GlobalOptions);
+            // Visual Basic only has run-time stunts, which the unsafe check already reports.
+            var holders = invocation.Language == LanguageNames.CSharp
+                ? HoldersFix(context.Compilation, invocation.Syntax.SyntaxTree.Options) : null;
+            if (!unsafeOff && holders == null)
                 return;
 
-            foreach (var argument in closure.Close(invocation.TargetMethod, context.CancellationToken).SelectMany(stuntDefinition => stuntDefinition.Types).Distinct(SymbolEqualityComparer.Default).OfType<ITypeSymbol>())
-            {
-                if (argument is not INamedTypeSymbol type || type.TypeKind == TypeKind.Error)
-                    continue;
+            var types = closure.Close(invocation.TargetMethod, context.CancellationToken)
+                .SelectMany(stuntDefinition => stuntDefinition.Types)
+                .Distinct(SymbolEqualityComparer.Default)
+                .OfType<INamedTypeSymbol>()
+                .Where(type => type.TypeKind != TypeKind.Error)
+                .ToList();
 
-                if (UnsafeMember(type, context.Compilation.Assembly) is not ISymbol member)
-                    continue;
-
+            if (unsafeOff && Find(types, context.Compilation.Assembly, IsUnsafe) is ISymbol member)
                 context.ReportDiagnostic(Diagnostic.Create(
                     StuntDiagnostics.UnsafeSignature,
                     invocation.Syntax.GetLocation(),
                     member.ContainingType.Name,
                     member.Name));
-                return;
-            }
+
+            if (holders != null && Find(types, context.Compilation.Assembly, type => type.IsRefLikeType) is ISymbol held)
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StuntDiagnostics.RefStructSignature,
+                    invocation.Syntax.GetLocation(),
+                    held.ContainingType.Name,
+                    held.Name,
+                    holders));
         }
 
-        static ISymbol? UnsafeMember(INamedTypeSymbol type, IAssemblySymbol assembly)
+        // What to change for the ref-struct holders to exist, or null when they are supported.
+        static string? HoldersFix(Compilation compilation, ParseOptions parseOptions)
+            => (RefStructHolders.SupportedByRuntime(compilation), RefStructHolders.SupportedByLanguage(parseOptions)) switch
+            {
+                (true, true) => null,
+                (false, true) => "Target .NET 9 or later",
+                (true, false) => "Set LangVersion to 13 or later",
+                _ => "Target .NET 9 or later and set LangVersion to 13 or later",
+            };
+
+        // The first intercepted member with a type in its signature that matches.
+        static ISymbol? Find(IEnumerable<INamedTypeSymbol> types, IAssemblySymbol assembly, Func<ITypeSymbol, bool> matches)
+            => types.Select(type => Find(type, assembly, matches)).FirstOrDefault(member => member != null);
+
+        static ISymbol? Find(INamedTypeSymbol type, IAssemblySymbol assembly, Func<ITypeSymbol, bool> matches)
         {
             if (type.TypeKind == TypeKind.Interface)
             {
@@ -79,7 +105,7 @@ namespace Stunts
                 {
                     foreach (var member in current.GetMembers())
                     {
-                        if (IsInterfaceMember(member) && UsesUnsafe(member))
+                        if (IsInterfaceMember(member) && Uses(member, matches))
                             return member;
                     }
                 }
@@ -96,7 +122,7 @@ namespace Stunts
                         overridden.Add(previous);
                     if (overridden.Contains(member))
                         continue;
-                    if (IsOverridable(member, assembly) && UsesUnsafe(member))
+                    if (IsOverridable(member, assembly) && Uses(member, matches))
                         return member;
                 }
             }
@@ -105,7 +131,7 @@ namespace Stunts
             {
                 foreach (var member in iface.GetMembers())
                 {
-                    if (!IsInterfaceMember(member) || !UsesUnsafe(member))
+                    if (!IsInterfaceMember(member) || !Uses(member, matches))
                         continue;
 
                     var implementation = type.FindImplementationForInterfaceMember(member);
@@ -170,11 +196,11 @@ namespace Stunts
             _ => null,
         };
 
-        static bool UsesUnsafe(ISymbol member) => member switch
+        static bool Uses(ISymbol member, Func<ITypeSymbol, bool> matches) => member switch
         {
-            IMethodSymbol method => IsUnsafe(method.ReturnType) || method.Parameters.Any(parameter => IsUnsafe(parameter.Type)),
-            IPropertySymbol property => IsUnsafe(property.Type) || property.Parameters.Any(parameter => IsUnsafe(parameter.Type)),
-            IEventSymbol symbol => IsUnsafe(symbol.Type),
+            IMethodSymbol method => matches(method.ReturnType) || method.Parameters.Any(parameter => matches(parameter.Type)),
+            IPropertySymbol property => matches(property.Type) || property.Parameters.Any(parameter => matches(parameter.Type)),
+            IEventSymbol symbol => matches(symbol.Type),
             _ => false,
         };
 

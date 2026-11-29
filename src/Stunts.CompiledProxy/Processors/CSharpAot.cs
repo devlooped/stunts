@@ -114,7 +114,7 @@ namespace Stunts.Processors
                     .WithBody(Block(registrations)));
             if (usesQueryable)
                 updated = updated.WithAdditionalAnnotations(new SyntaxAnnotation("Stunts.AotQueryable"));
-            if (!context.Compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics) &&
+            if (!RefStructHolders.Supported(context.Compilation, context.ParseOptions) &&
                 symbol.GetMembers().OfType<IMethodSymbol>().Any(method => method.ReturnType.IsRefLikeType || method.Parameters.Any(parameter => parameter.Type.IsRefLikeType)))
                 updated = updated.WithAdditionalAnnotations(new SyntaxAnnotation("Stunts.AotRefStruct"));
             return unit.ReplaceNode(declaration, updated);

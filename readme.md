@@ -250,7 +250,7 @@ preserve constructors and invocation metadata, and generated typed factories
 provide `DefaultValueBehavior` defaults without runtime generic instantiation. Interfaces,
 classes, delegates, additional interfaces, constructor interception, default interface members,
 and closed generic targets are supported.
-Ref-struct holders additionally require .NET 9 or later for by-ref-like generics.
+Ref-struct holders additionally require .NET 9 and C# 13 or later for by-ref-like generics.
 Ref-struct and pointer signatures require unsafe blocks.
 
 Set `<PublishAot>true</PublishAot>` to publish a native executable. `IsAotCompatible` or
@@ -260,7 +260,7 @@ Set `<PublishAot>true</PublishAot>` to publish a native executable. `IsAotCompat
 | --- | --- | --- |
 | `ST014` | Runtime proxies require dynamic code | Enable compile-time stunts |
 | `ST015` | Generic intercepted methods use runtime `MakeGenericMethod` | Use non-generic members with closed parameter and return types |
-| `ST015` | Ref-struct interception needs by-ref-like generics | Target .NET 9 or later |
+| `ST015` | Ref-struct interception needs by-ref-like generics | Target .NET 9 or later, with C# 13 or later |
 | `ST015` | `IQueryable` defaults require dynamic code | Register an AOT-compatible typed `DefaultValueProvider` factory, or avoid `DefaultValueBehavior` for that member |
 
 Generated stunts register typed constructors from a module initializer, so they are created
