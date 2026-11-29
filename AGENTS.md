@@ -255,6 +255,29 @@ Roslyn compares source hint names case-insensitively; qualify them and disambigu
 case-only collisions without changing generated type names. Sealed targets report
 `ST003` while other candidates continue generating.
 
+### .NET Framework compiler
+
+The compilers that run on .NET Framework (`csc.exe` and `vbc.exe` of Visual Studio or of the
+compiler toolset package: `RoslynCompilerType` is `Framework` or `FrameworkPackage`) load what an
+analyzer needs from the analyzer references alone. `Stunts.dll` needs
+`System.ComponentModel.Annotations`, since `StuntGeneratorAttribute` derives from
+`ValidationAttribute`. That host does not have it and `analyzers/dotnet` does not carry it, so
+every analyzer and the generator fail with `CS8032` (`BC42376` in Visual Basic), a warning that
+leaves the project without stunts. `Stunts.targets` therefore adds the copy in `tools/5.0` as an
+`Analyzer` item for that host, outside `ResolveCompileTimeStunts`: the analyzers fail the same way
+with compile-time stunts off. `DependencyResolver` cannot do it, since `StuntGenerator.Execute`
+registers `tools/5.0` after the types have loaded.
+
+`Stunts.dll` also references `Microsoft.Bcl.HashCode`, which that host lacks too. It is not added:
+the analyzers and the generator only take the `typeof` of `StuntGeneratorAttribute`,
+`StuntAttribute<>` and `IStunt`, and `HashCode` is a local of two `GetHashCode` methods they never
+run. Add it the same way if compile-time code starts calling into `Stunts.dll`.
+
+`src/Acceptance/framework-compiler.ps1` builds `CompiledAot`, `Dynamic` and `Dynamic.Basic` from
+the packed packages with `RoslynCompilerType=Framework` and those warnings as errors, checks that
+the compiler was the one of Visual Studio, and runs them. It needs Visual Studio's MSBuild, so in
+CI it is the `framework-compiler` job, on the Windows image.
+
 ### Several generators
 
 A library builds its own generator by configuring a `StuntGenerator` (Moq's `MockGenerator`), and

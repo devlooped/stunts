@@ -123,3 +123,26 @@ jobs:
       - name: 🧪 test
         run: dotnet test Acceptance.slnx -f net10.0 -p:VersionLabel="$GITHUB_REF.$GITHUB_RUN_NUMBER"
         working-directory: src/Acceptance
+
+  # The compilers that run on .NET Framework load analyzers from the analyzer references alone.
+  # They come with Visual Studio, which the Windows image has.
+  framework-compiler:
+    name: framework-compiler
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - name: 🤘 checkout
+        uses: actions/checkout@v4
+
+      - name: ⚙ dotnet
+        uses: devlooped/actions-dotnet-env@v1
+
+      - name: 🔽 packages
+        uses: actions/download-artifact@v4
+        with:
+          name: bin-ubuntu-latest
+          path: bin
+
+      - name: 🧪 test
+        shell: pwsh
+        run: ./src/Acceptance/framework-compiler.ps1 "-p:VersionLabel=$env:GITHUB_REF.$env:GITHUB_RUN_NUMBER"
