@@ -249,13 +249,10 @@ namespace Stunts
                     continue;
                 }
 
-                var unsupported = candidate.Select(type => (Type: type, Member: RuntimeSignature.UnsupportedMember(type, context.Compilation)))
-                    .FirstOrDefault(pair => pair.Member != null);
-                if (unsupported.Member != null)
+                if (candidate.Select(type => RuntimeSignature.Unsupported(type, context.Compilation, source.GetLocation()))
+                    .FirstOrDefault(diagnostic => diagnostic != null) is Diagnostic unsupported)
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        StuntDiagnostics.UnsupportedRuntimeSignature, source.GetLocation(),
-                        unsupported.Type.Name, unsupported.Member.ToDisplayString()));
+                    context.ReportDiagnostic(unsupported);
                     continue;
                 }
 

@@ -978,6 +978,67 @@ public static class Test
             Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         }
 
+        [Theory]
+        [InlineData("public interface IBuffers { ref Span<int> Current(); }", "IBuffers", "IBuffers.Current()")]
+        [InlineData("public interface IBuffers { ref readonly ReadOnlySpan<int> Current { get; } }", "IBuffers", "IBuffers.Current")]
+        [InlineData("public interface IBuffers { ref Span<int> this[int index] { get; } }", "IBuffers", "IBuffers.this[int]")]
+        [InlineData("public unsafe abstract class Buffers { public abstract ref int* Current(); }", "Buffers", "Buffers.Current()")]
+        [InlineData("public delegate ref Span<int> CurrentSpan();", "CurrentSpan", "CurrentSpan.Invoke()")]
+        public async Task ReportsRefReturnsOfRefStructsAndPointers(string declaration, string type, string member)
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput($$"""
+                using System;
+                using Stunts;
+                {{declaration}}
+                public static class Test
+                {
+                    public static {{type}} Invalid() => Stunt.Of<{{type}}>();
+                    public static IDisposable Valid() => Stunt.Of<IDisposable>();
+                }
+                """);
+
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.Equal(StuntDiagnostics.UnsupportedRuntimeSignature.Id, diagnostic.Id);
+            Assert.Equal(
+                $"'{type}' cannot be proxied because '{member}' returns a ref struct or pointer by reference",
+                diagnostic.GetMessage());
+            var analyzed = await compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(
+                new ValidateTypesAnalyzer())).GetAnalyzerDiagnosticsAsync();
+            Assert.Equal(diagnostic.GetMessage(), Assert.Single(analyzed).GetMessage());
+            // The other stunt of the compilation is generated, and the unsupported one is not.
+            Assert.Empty(compilation.GetDiagnostics().Where(error => error.Severity == DiagnosticSeverity.Error));
+            Assert.Contains(compilation.SyntaxTrees, tree => tree.ToString().Contains("class IDisposableStunt"));
+            Assert.DoesNotContain(compilation.SyntaxTrees, tree => tree.ToString().Contains($"class {type}Stunt"));
+        }
+
+        [Fact]
+        public async Task DoesNotReportRefReturnsTheStuntDoesNotIntercept()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System;
+                using Stunts;
+                public interface IBuffers { ref Span<int> Current(); }
+                public abstract class BufferBase { public abstract ref Span<int> Next(); }
+                public class Buffers : BufferBase, IBuffers
+                {
+                    public ref Span<int> Current() => throw new NotImplementedException();
+                    public sealed override ref Span<int> Next() => throw new NotImplementedException();
+                    public virtual ref int Count() => throw new NotImplementedException();
+                    public virtual Span<int> All() => default;
+                }
+                public static class Test
+                {
+                    public static Buffers Valid() => Stunt.Of<Buffers>();
+                }
+                """);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(await compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(
+                new ValidateTypesAnalyzer())).GetAnalyzerDiagnosticsAsync());
+            Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+            Assert.Contains(compilation.SyntaxTrees, tree => tree.ToString().Contains("class BuffersStunt"));
+        }
+
         [Fact]
         public void FailIfNoAvailableConstructor()
         {

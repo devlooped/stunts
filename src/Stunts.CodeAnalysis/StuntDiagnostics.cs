@@ -237,16 +237,18 @@ namespace Stunts.CodeAnalysis
             "All abstract interface members, including property and event accessors, must be accessible to the generated implementation.");
 
         /// <summary>
-        /// Diagnostic reported when a signature uses a special CLR type that cannot
-        /// be stored in invocation arguments or ref-struct holders.
+        /// Diagnostic reported when a signature cannot go through the behavior pipeline under
+        /// any build setting: it uses a special CLR type that cannot be stored in invocation
+        /// arguments or ref-struct holders, or it returns a ref struct or pointer by reference.
         /// </summary>
         public static DiagnosticDescriptor UnsupportedRuntimeSignature { get; } = new DiagnosticDescriptor(
             "ST013",
             "Unsupported CLR signature",
-            "'{0}' cannot be proxied because '{1}' uses TypedReference, ArgIterator, or RuntimeArgumentHandle",
+            "'{0}' cannot be proxied because '{1}' {2}",
             "Build",
             DiagnosticSeverity.Error,
             true,
-            "These special CLR types cannot be boxed or used as generic arguments, so the behavior pipeline cannot intercept them.");
+            "TypedReference, ArgIterator and RuntimeArgumentHandle cannot be boxed or used as generic arguments, and a ref struct " +
+            "or pointer returned by reference cannot be the type argument of Ref<T>, so the behavior pipeline cannot intercept them.");
     }
 }
