@@ -14,6 +14,7 @@ namespace Stunts
     {
         static readonly MethodInfo expressionFactory = typeof(DynamicStuntInterceptor).GetMethod(nameof(CreatePipeline), BindingFlags.Static | BindingFlags.NonPublic);
         static readonly ConcurrentDictionary<Type, Func<BehaviorPipeline>> createPipelineFactories = new();
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MethodBase, ParameterInfo[]> parameterCache = new();
 
         readonly bool notImplemented;
         BehaviorPipeline? pipeline;
@@ -44,6 +45,19 @@ namespace Stunts
                 return;
             }
 
+            var parameters = parameterCache.GetValue(invocation.Method, static m => m.GetParameters());
+            Argument[] args;
+            if (parameters.Length == 0)
+            {
+                args = Array.Empty<Argument>();
+            }
+            else
+            {
+                args = new Argument[parameters.Length];
+                for (var i = 0; i < parameters.Length; i++)
+                    args[i] = new ObjectArgument(parameters[i], invocation.GetArgumentValue(i));
+            }
+
             var input = new MethodInvocation(invocation.Proxy, invocation.Method,
                 (target, m) =>
                 {
@@ -54,24 +68,28 @@ namespace Stunts
 
                         // We need to adapt the invocation so it uses the potentially 
                         // updated values from the pipeline.
-                        for (var i = 0; i < m.Arguments.Count; i++)
+                        var argCount = m.Arguments.Count;
+                        for (var i = 0; i < argCount; i++)
                             invocation.SetArgumentValue(i, m.Arguments.GetValue(i));
 
                         invocation.Proceed();
 
                         // return the new values, including arguments.
-                        return m.CreateValueReturn(
-                            invocation.ReturnValue,
-                            new ArgumentCollection(m.Arguments.Select((arg, index) =>
-                                arg.WithRawValue(invocation.GetArgumentValue(index))).ToArray()));
+                        if (argCount == 0)
+                            return m.CreateValueReturn(invocation.ReturnValue, m.Arguments);
+
+                        var updated = new Argument[argCount];
+                        for (var i = 0; i < argCount; i++)
+                            updated[i] = m.Arguments[i].WithRawValue(invocation.GetArgumentValue(i));
+
+                        return m.CreateValueReturn(invocation.ReturnValue, new ArgumentCollection(updated));
                     }
                     catch (Exception ex)
                     {
                         return m.CreateExceptionReturn(ex);
                     }
                 },
-                new ArgumentCollection(invocation.Method.GetParameters().Select((p, i) =>
-                    new ObjectArgument(p, invocation.GetArgumentValue(i))).ToArray()));
+                args.Length == 0 ? new ArgumentCollection() : new ArgumentCollection(args));
 
             var returns = current.Invoke(input);
             var exception = returns.Exception;
@@ -80,9 +98,11 @@ namespace Stunts
                 ExceptionDispatchInfo.Capture(exception).Throw();
 
             invocation.ReturnValue = returns.ReturnValue;
-            var indexed = input.Arguments.Select((p, i) => (p.Parameter.Name, i)).ToDictionary(x => x.Name, x => x.i);
-            foreach (var output in returns.Outputs)
-                invocation.SetArgumentValue(indexed[output.Parameter.Name], output.RawValue);
+            if (returns.Outputs.Count > 0)
+            {
+                foreach (var output in returns.Outputs)
+                    invocation.SetArgumentValue(output.Parameter.Position, output.RawValue);
+            }
         }
 
         static Expression<Func<BehaviorPipeline>> CreatePipeline<TStunt>() => () => BehaviorPipelineFactory.Default.CreatePipeline<TStunt>();

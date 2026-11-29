@@ -216,23 +216,28 @@ namespace Stunts
         [RequiresUnreferencedCode("Queryable defaults require reflection metadata.")]
         static object CreateQueryable(Type type) => Enumerable.Empty<object>().AsQueryable();
 
+        static readonly ConcurrentDictionary<Type, System.Reflection.MethodInfo> queryableMethods = new();
+        static readonly ConcurrentDictionary<Type, System.Reflection.ConstructorInfo> valueTaskConstructors = new();
+        static readonly ConcurrentDictionary<Type, System.Reflection.MethodInfo> taskFromResultMethods = new();
+        static readonly System.Reflection.MethodInfo asQueryableGeneric = typeof(Queryable).GetMethods()
+            .Single(x => x.Name == nameof(Queryable.AsQueryable) && x.IsGenericMethod);
+        static readonly System.Reflection.MethodInfo taskFromResultGeneric = typeof(Task).GetMethods()
+            .Single(x => x.Name == nameof(Task.FromResult) && x.IsGenericMethod);
+
         [RequiresDynamicCode("Queryable defaults require runtime generic instantiation.")]
         [RequiresUnreferencedCode("Queryable defaults require reflection metadata.")]
         static object? CreateQueryableOf(Type type)
         {
-            var elementType = type.GetGenericArguments()[0];
+            var elementType = type.GenericTypeArguments[0];
             var array = Array.CreateInstance(elementType, 0);
-
-            return typeof(Queryable).GetMethods()
-                .Single(x => x.Name == nameof(Queryable.AsQueryable) && x.IsGenericMethod)
-                .MakeGenericMethod(elementType)
-                .Invoke(null, new[] { array });
+            var method = queryableMethods.GetOrAdd(elementType, static t => asQueryableGeneric.MakeGenericMethod(t));
+            return method.Invoke(null, new[] { array });
         }
 
         [RequiresUnreferencedCode("Tuple defaults require constructor metadata.")]
         object? CreateValueTupleOf(Type type)
         {
-            var itemTypes = type.GetGenericArguments();
+            var itemTypes = type.GenericTypeArguments;
             var items = new object?[itemTypes.Length];
             for (int i = 0, n = itemTypes.Length; i < n; ++i)
             {
@@ -240,7 +245,6 @@ namespace Stunts
             }
 
             return Activator.CreateInstance(type, items);
-
         }
 
         // See https://github.com/dotnet/runtime/blob/master/src/libraries/System.Private.CoreLib/src/System/Threading/Tasks/ValueTask.cs#L114
@@ -249,9 +253,10 @@ namespace Stunts
         [RequiresUnreferencedCode("ValueTask defaults require constructor metadata.")]
         object CreateValueTaskOf(Type type)
         {
-            var resultType = type.GetGenericArguments()[0];
+            var resultType = type.GenericTypeArguments[0];
             // A null result would also match the ValueTask<T>(Task<T>) constructor.
-            var constructor = type.GetConstructor(new[] { resultType }) ?? throw new NotSupportedException();
+            var constructor = valueTaskConstructors.GetOrAdd(type, static t =>
+                t.GetConstructor(new[] { t.GenericTypeArguments[0] }) ?? throw new NotSupportedException());
 
             return constructor.Invoke(new[] { GetDefault(resultType) });
         }
@@ -260,23 +265,11 @@ namespace Stunts
 
         [RequiresDynamicCode("Task defaults require runtime generic instantiation.")]
         [RequiresUnreferencedCode("Task defaults require reflection metadata.")]
-        object CreateTaskOf(Type type) => GetCompletedTaskForType(type.GenericTypeArguments[0]);
-
-        [RequiresDynamicCode("Task defaults require runtime generic instantiation.")]
-        [RequiresUnreferencedCode("Task defaults require reflection metadata.")]
-        Task GetCompletedTaskForType(Type type)
+        object CreateTaskOf(Type type)
         {
-            var tcs = Activator.CreateInstance(typeof(TaskCompletionSource<>).MakeGenericType(type))
-                ?? throw new NotSupportedException();
-            var setResultMethod = tcs.GetType().GetMethod(nameof(TaskCompletionSource<object>.SetResult))
-                ?? throw new NotSupportedException();
-            var taskProperty = tcs.GetType().GetProperty(nameof(TaskCompletionSource<object>.Task))
-                ?? throw new NotSupportedException();
-
-            var result = GetDefault(type);
-            setResultMethod.Invoke(tcs, new[] { result });
-
-            return (Task?)taskProperty.GetValue(tcs, null) ?? throw new NotSupportedException();
+            var resultType = type.GenericTypeArguments[0];
+            var method = taskFromResultMethods.GetOrAdd(resultType, static t => taskFromResultGeneric.MakeGenericMethod(t));
+            return method.Invoke(null, new[] { GetDefault(resultType) }) ?? throw new NotSupportedException();
         }
     }
 }

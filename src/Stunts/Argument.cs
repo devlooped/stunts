@@ -171,8 +171,8 @@ namespace Stunts
             init
             {
                 var type = Parameter.ParameterType;
-                if (Parameter.ParameterType.IsByRef && Parameter.ParameterType.HasElementType)
-                    type = Parameter.ParameterType.GetElementType();
+                if (type.IsByRef && type.HasElementType)
+                    type = type.GetElementType()!;
 
                 ValueConversion.Validate(value, Parameter.Name, type);
                 if (!type.IsAssignableFrom(typeof(T)) && !AcceptsSignatureRef(type, typeof(T)))

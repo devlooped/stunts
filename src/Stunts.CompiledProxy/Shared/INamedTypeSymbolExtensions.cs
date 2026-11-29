@@ -21,26 +21,38 @@ public static class INamedTypeSymbolExtensions
             return ImmutableArray<ISymbol>.Empty;
 
         var ordered = new List<ISymbol>();
-        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var active = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var byName = new Dictionary<string, List<ISymbol>>(System.StringComparer.Ordinal);
         var bases = BaseTypes(containingType);
         for (var i = bases.Count - 1; i >= 0; i--)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var type = bases[i];
-            RemoveOverridden(ordered, seen, type);
-            RemoveCollisions(ordered, seen, type);
+            RemoveOverridden(active, byName, type);
+            RemoveCollisions(active, byName, type);
             foreach (var member in type.GetMembers())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!IsOverridable(member, containingType) || !seen.Add(member))
+                if (!IsOverridable(member, containingType) || !active.Add(member))
                     continue;
                 ordered.Add(member);
+                if (!byName.TryGetValue(member.Name, out var list))
+                    byName[member.Name] = list = new List<ISymbol>();
+                list.Add(member);
             }
         }
 
-        RemoveOverridden(ordered, seen, containingType);
-        RemoveCollisions(ordered, seen, containingType);
-        return ordered.ToImmutableArray();
+        RemoveOverridden(active, byName, containingType);
+        RemoveCollisions(active, byName, containingType);
+
+        var result = ImmutableArray.CreateBuilder<ISymbol>(active.Count);
+        foreach (var member in ordered)
+        {
+            if (active.Contains(member))
+                result.Add(member);
+        }
+
+        return result.MoveToImmutable();
     }
 
     /// <summary>
@@ -159,26 +171,30 @@ public static class INamedTypeSymbolExtensions
         }
     }
 
-    static void RemoveOverridden(List<ISymbol> ordered, HashSet<ISymbol> seen, INamedTypeSymbol type)
+    static void RemoveOverridden(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
     {
         foreach (var member in type.GetMembers())
         {
             var overridden = Overridden(member);
-            if (overridden != null && seen.Remove(overridden))
-                ordered.Remove(overridden);
+            if (overridden != null && active.Remove(overridden) &&
+                byName.TryGetValue(overridden.Name, out var list))
+            {
+                list.Remove(overridden);
+            }
         }
     }
 
-    static void RemoveCollisions(List<ISymbol> ordered, HashSet<ISymbol> seen, INamedTypeSymbol type)
+    static void RemoveCollisions(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
     {
         foreach (var member in type.GetMembers())
         {
-            if (member.IsImplicitlyDeclared)
+            if (member.IsImplicitlyDeclared || !byName.TryGetValue(member.Name, out var candidates))
                 continue;
-            foreach (var candidate in ordered.ToArray())
+            for (var i = candidates.Count - 1; i >= 0; i--)
             {
-                if (SameSignature(member, candidate) && seen.Remove(candidate))
-                    ordered.Remove(candidate);
+                var candidate = candidates[i];
+                if (SameSignature(member, candidate) && active.Remove(candidate))
+                    candidates.RemoveAt(i);
             }
         }
     }

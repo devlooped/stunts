@@ -110,7 +110,7 @@ namespace Stunts.CodeAnalysis
                     usage = $"reads '{member.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat)}', which the stunt generation cache does not track";
                 }
                 else if (member.ContainingType is INamedTypeSymbol target && GetProcessor(target) == null &&
-                    arguments.Any(argument => IsContext(argument.Value.Type)))
+                    HasContextArgument(arguments))
                 {
                     // The analysis cannot follow the context into code outside syntax-only processors.
                     usage = $"passes '{processorContext.Name}' to '{member.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat)}', which is not part of a syntax-only processor";
@@ -118,6 +118,17 @@ namespace Stunts.CodeAnalysis
 
                 if (usage != null)
                     Report(context, processor, usage);
+            }
+
+            bool HasContextArgument(ImmutableArray<IArgumentOperation> arguments)
+            {
+                foreach (var argument in arguments)
+                {
+                    if (IsContext(argument.Value.Type))
+                        return true;
+                }
+
+                return false;
             }
 
             static void Report(OperationAnalysisContext context, INamedTypeSymbol processor, string usage)

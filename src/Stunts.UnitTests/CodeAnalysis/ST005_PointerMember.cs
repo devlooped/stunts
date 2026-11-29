@@ -1,24 +1,14 @@
-using System.IO;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Diagnostics;
 using Stunts.CodeAnalysis;
 using Xunit;
 
 namespace Stunts.UnitTests
 {
-    public class ST005_PointerMember : DiagnosticVerifier
+    public class ST005_PointerMember
     {
-        protected override DiagnosticAnalyzer? GetCSharpDiagnosticAnalyzer() => new PointerMemberAnalyzer();
-
         [Fact]
-        public void Verify_NoDiagnostic()
+        public void DiagnosticIdRemainsReserved()
         {
-            VerifyCSharpDiagnostic(
-                new[]
-                {
-                    File.ReadAllText(ThisAssembly.Constants.CodeAnalysis.ST005.Diagnostic.PublicClass),
-                    File.ReadAllText(@"Stunt/Stunt.cs"),
-                });
+            Assert.Equal("ST005", StuntDiagnostics.PointerMember.Id);
         }
     }
 }

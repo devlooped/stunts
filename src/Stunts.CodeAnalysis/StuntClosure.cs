@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -73,11 +74,10 @@ namespace Stunts.CodeAnalysis
         /// <summary>Metadata name of the attribute that describes a stunt definition.</summary>
         public const string DefinitionAttributeName = "Stunts.StuntDefinitionAttribute";
 
-        readonly object sync = new();
-        readonly Dictionary<IMethodSymbol, StuntClosureResult> results = new(SymbolEqualityComparer.Default);
-        readonly HashSet<IMethodSymbol> computing = new(SymbolEqualityComparer.Default);
-        readonly Dictionary<SyntaxTree, SemanticModel> models = new();
-        readonly Dictionary<IAssemblySymbol, ILookup<string, IMethodSymbol>> metadata = new(SymbolEqualityComparer.Default);
+        readonly ConcurrentDictionary<IMethodSymbol, bool> isGenerator = new(SymbolEqualityComparer.Default);
+        readonly ConcurrentDictionary<IMethodSymbol, StuntClosureResult> results = new(SymbolEqualityComparer.Default);
+        readonly ConcurrentDictionary<SyntaxTree, SemanticModel> models = new();
+        readonly ConcurrentDictionary<IAssemblySymbol, ILookup<string, IMethodSymbol>> metadata = new(SymbolEqualityComparer.Default);
 
         StuntClosure(Compilation compilation, INamedTypeSymbol generatorAttribute, string generatorName)
         {
@@ -130,7 +130,8 @@ namespace Stunts.CodeAnalysis
 
         /// <summary>Whether the method is annotated with the <see cref="GeneratorAttribute"/>.</summary>
         public bool IsGenerator(IMethodSymbol method)
-            => method.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, GeneratorAttribute));
+            => isGenerator.GetOrAdd(method.OriginalDefinition,
+                definition => definition.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, GeneratorAttribute)));
 
         /// <summary>
         /// Gets the stunt types created by an invocation of a generator method with 
@@ -142,9 +143,7 @@ namespace Stunts.CodeAnalysis
             if (method.TypeArguments.Any(ContainsTypeParameter) || method.ContainingType?.TypeArguments.Any(ContainsTypeParameter) == true)
                 yield break;
 
-            IMethodSymbol definition;
-            lock (sync)
-                definition = Normalize(method.OriginalDefinition, cancellation);
+            var definition = Normalize(method.OriginalDefinition, cancellation);
             var map = new Dictionary<ITypeParameterSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
             for (var i = 0; i < definition.TypeParameters.Length; i++)
                 map[definition.TypeParameters[i]] = method.TypeArguments[i];
@@ -160,8 +159,11 @@ namespace Stunts.CodeAnalysis
         /// <summary>Gets the stunt definitions of a generator method.</summary>
         public StuntClosureResult GetDefinitions(IMethodSymbol definition, CancellationToken cancellation = default)
         {
-            lock (sync)
-                return Compute(Normalize(definition.OriginalDefinition, cancellation), cancellation);
+            var normalized = Normalize(definition.OriginalDefinition, cancellation);
+            if (results.TryGetValue(normalized, out var cached))
+                return cached;
+
+            return Compute(normalized, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), cancellation);
         }
 
         // Local function symbols are only equal when bound by the same semantic model.
@@ -176,13 +178,9 @@ namespace Stunts.CodeAnalysis
         }
 
         SemanticModel Model(SyntaxTree tree)
-        {
-            if (!models.TryGetValue(tree, out var model))
-                models[tree] = model = Compilation.GetSemanticModel(tree);
-            return model;
-        }
+            => models.GetOrAdd(tree, t => Compilation.GetSemanticModel(t));
 
-        StuntClosureResult Compute(IMethodSymbol definition, CancellationToken cancellation)
+        StuntClosureResult Compute(IMethodSymbol definition, HashSet<IMethodSymbol> computing, CancellationToken cancellation)
         {
             if (results.TryGetValue(definition, out var result))
                 return result;
@@ -194,18 +192,17 @@ namespace Stunts.CodeAnalysis
             {
                 result = definition.DeclaringSyntaxReferences.IsEmpty
                     ? FromMetadata(definition)
-                    : FromSource(definition, cancellation);
+                    : FromSource(definition, computing, cancellation);
             }
             finally
             {
                 computing.Remove(definition);
             }
 
-            results[definition] = result;
-            return result;
+            return results.GetOrAdd(definition, result);
         }
 
-        StuntClosureResult FromSource(IMethodSymbol definition, CancellationToken cancellation)
+        StuntClosureResult FromSource(IMethodSymbol definition, HashSet<IMethodSymbol> computing, CancellationToken cancellation)
         {
             var definitions = new List<StuntDefinition>();
             var depth = 0;
@@ -226,7 +223,7 @@ namespace Stunts.CodeAnalysis
                     SameTypes(arguments, definition.TypeParameters))
                     continue;
 
-                var inner = Compute(target.OriginalDefinition, cancellation);
+                var inner = Compute(target.OriginalDefinition, computing, cancellation);
                 if (inner.Error != StuntClosureError.None)
                     return Error(inner.Error);
 
@@ -255,8 +252,7 @@ namespace Stunts.CodeAnalysis
 
         StuntClosureResult FromMetadata(IMethodSymbol definition)
         {
-            if (!metadata.TryGetValue(definition.ContainingAssembly, out var lookup))
-                metadata[definition.ContainingAssembly] = lookup = DefinitionMethods(definition.ContainingAssembly);
+            var lookup = metadata.GetOrAdd(definition.ContainingAssembly, DefinitionMethods);
 
             var id = DocumentationCommentId.CreateDeclarationId(definition) ?? "";
             var definitions = new List<StuntDefinition>();

@@ -57,7 +57,33 @@ namespace Stunts
                     return;
 
                 start.RegisterOperationAction(operation => AnalyzeInvocation(operation, closure), OperationKind.Invocation);
-                start.RegisterSemanticModelAction(AnalyzeRegistrations);
+
+                // The stunts asked for with the registration attribute, as in [assembly: Stunt<T>].
+                Dictionary<SyntaxTree, List<(ImmutableArray<ITypeSymbol> Types, SyntaxReference Syntax)>>? registrations = null;
+                foreach (var attribute in start.Compilation.Assembly.GetAttributes())
+                {
+                    if (attribute.ApplicationSyntaxReference is SyntaxReference reference &&
+                        attribute.AttributeClass is { IsGenericType: true } type &&
+                        type.IsRegistrationAttribute(registrationAttribute))
+                    {
+                        registrations ??= new Dictionary<SyntaxTree, List<(ImmutableArray<ITypeSymbol>, SyntaxReference)>>();
+                        if (!registrations.TryGetValue(reference.SyntaxTree, out var list))
+                            registrations[reference.SyntaxTree] = list = new List<(ImmutableArray<ITypeSymbol>, SyntaxReference)>();
+                        list.Add((type.TypeArguments, reference));
+                    }
+                }
+
+                if (registrations != null)
+                {
+                    start.RegisterSemanticModelAction(model =>
+                    {
+                        if (registrations.TryGetValue(model.SemanticModel.SyntaxTree, out var list))
+                        {
+                            foreach (var (types, reference) in list)
+                                Analyze(types, reference.GetSyntax(model.CancellationToken), model.SemanticModel.Compilation, model.Options, model.ReportDiagnostic);
+                        }
+                    });
+                }
             });
         }
 
@@ -68,20 +94,6 @@ namespace Stunts
                 Analyze(
                     closure.Close(invocation.TargetMethod, context.CancellationToken).SelectMany(stuntDefinition => stuntDefinition.Types),
                     invocation.Syntax, context.Compilation, context.Options, context.ReportDiagnostic);
-        }
-
-        // The stunts asked for with the registration attribute, as in [assembly: Stunt<T>].
-        void AnalyzeRegistrations(SemanticModelAnalysisContext context)
-        {
-            var compilation = context.SemanticModel.Compilation;
-            foreach (var attribute in compilation.Assembly.GetAttributes())
-            {
-                if (attribute.ApplicationSyntaxReference is SyntaxReference reference &&
-                    reference.SyntaxTree == context.SemanticModel.SyntaxTree &&
-                    attribute.AttributeClass is { IsGenericType: true } type &&
-                    type.IsRegistrationAttribute(registrationAttribute))
-                    Analyze(type.TypeArguments, reference.GetSyntax(context.CancellationToken), compilation, context.Options, context.ReportDiagnostic);
-            }
         }
 
         // Reports at the source that asks for a stunt of the given types.
