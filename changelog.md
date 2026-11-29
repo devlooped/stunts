@@ -1,5 +1,28 @@
 # Changelog
 
+## [v1.0.0-beta.5](https://github.com/devlooped/stunts/tree/v1.0.0-beta.5) (2026-11-29)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.4...v1.0.0-beta.5)
+
+:sparkles: Implemented enhancements:
+
+- Make Stunts.CompiledProxy the only reference a generator project needs [\#361](https://github.com/devlooped/stunts/pull/361) (@kzu)
+- Pass ref structs and pointers of delegate stunts through holders [\#360](https://github.com/devlooped/stunts/pull/360) (@kzu)
+- Report ST009 and ST023 for constructors and assembly registrations [\#358](https://github.com/devlooped/stunts/pull/358) (@kzu)
+- Report ST023 when a ref-struct signature has no holder types [\#356](https://github.com/devlooped/stunts/pull/356) (@kzu)
+
+:bug: Fixed bugs:
+
+- Report ST013 for a ref return of a ref struct or pointer [\#363](https://github.com/devlooped/stunts/pull/363) (@kzu)
+- Fix delegate stunts with ref returns, nullable values, long signatures or keyword parameter names [\#362](https://github.com/devlooped/stunts/pull/362) (@kzu)
+- Let two generators built on StuntGenerator run on one compilation [\#359](https://github.com/devlooped/stunts/pull/359) (@kzu)
+- Emit SignatureRef.cs only when the language version supports allows ref struct [\#355](https://github.com/devlooped/stunts/pull/355) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- Document building a generator on Stunts.CompiledProxy [\#357](https://github.com/devlooped/stunts/pull/357) (@kzu)
+- Replace the docfx and Jekyll sites with a Lunet website [\#353](https://github.com/devlooped/stunts/pull/353) (@kzu)
+
 ## [v1.0.0-beta.4](https://github.com/devlooped/stunts/tree/v1.0.0-beta.4) (2026-11-17)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.3...v1.0.0-beta.4)
