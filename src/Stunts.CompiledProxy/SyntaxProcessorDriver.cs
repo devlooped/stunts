@@ -30,9 +30,15 @@ namespace Stunts
         readonly Dictionary<string, Dictionary<ProcessorPhase, ISyntaxProcessor[]>> configuredProcessors;
         readonly HashSet<Type> syntaxOnlyProcessors;
 
+        /// <summary>
+        /// Creates the driver with the processors to apply, by language and phase.
+        /// </summary>
         public SyntaxProcessorDriver(params ISyntaxProcessor[] processors)
             : this((IEnumerable<ISyntaxProcessor>)processors) { }
 
+        /// <summary>
+        /// Creates the driver with the processors to apply, by language and phase.
+        /// </summary>
         public SyntaxProcessorDriver(IEnumerable<ISyntaxProcessor> processors)
         {
             syntaxOnlyProcessors = new HashSet<Type>();

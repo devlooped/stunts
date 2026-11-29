@@ -7,7 +7,7 @@ namespace Stunts
 {
     /// <summary>
     /// Attaches newline and indent trivia to generated declarations.
-    /// This is the layout <see cref="SyntaxNode.NormalizeWhitespace"/> would infer,
+    /// This is the layout <c>NormalizeWhitespace</c> would infer,
     /// written onto the nodes instead of rebuilt for every token.
     /// </summary>
     static class ExplicitWhitespace
