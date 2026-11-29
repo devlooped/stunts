@@ -486,12 +486,16 @@ namespace Stunts.Processors
         }
 
         static TNode Annotate<TNode>(TNode node, ITypeSymbol type) where TNode : SyntaxNode
+            => Holder(type) is SyntaxAnnotation holder ? (TNode)node.WithAdditionalAnnotations(holder) : node;
+
+        // The kind of holder a type goes through the pipeline in, or null when it goes as itself.
+        internal static SyntaxAnnotation? Holder(ITypeSymbol type)
         {
             if (type.IsRefLikeType)
-                return (TNode)node.WithAdditionalAnnotations(Annotations.StructRef);
+                return Annotations.StructRef;
             if (type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
-                return (TNode)node.WithAdditionalAnnotations(Annotations.PointerRef);
-            return node;
+                return Annotations.PointerRef;
+            return null;
         }
 
         internal static ParameterSyntax Parameter(IParameterSymbol parameter, IAssemblySymbol assembly)

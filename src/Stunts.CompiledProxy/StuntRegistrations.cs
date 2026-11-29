@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Stunts.CodeAnalysis;
+using Stunts.Processors;
 
 namespace Stunts
 {
@@ -221,11 +222,18 @@ namespace Stunts
                 _ => false,
             };
 
+        // Binding a delegate to an Invoke method with a pointer in its signature needs an unsafe context.
+        static bool HasUnsafeInvoke(ITypeSymbol type)
+            => type is INamedTypeSymbol { DelegateInvokeMethod: IMethodSymbol invoke } &&
+                invoke.Parameters.Select(parameter => parameter.Type).Append(invoke.ReturnType)
+                    .Any(used => MemberScaffold.Holder(used) == Annotations.PointerRef);
+
         static IEnumerable<string> Statements(Compilation compilation, INamedTypeSymbol? symbol, GeneratedStunt stunt, string assemblyName, string generator)
         {
             var stuntName = symbol?.ToDisplayString(TypeFormat) ?? "global::" + stunt.Name;
             var types = "new global::System.Type[] { " + string.Join(", ", stunt.Types.Select(type => $"typeof({type.ToDisplayString(TypeFormat)})")) + " }";
             var delegateType = stunt.Types[0].TypeKind == TypeKind.Delegate ? stunt.Types[0].ToDisplayString(TypeFormat) : null;
+            var unsafeInvoke = HasUnsafeInvoke(stunt.Types[0]);
             var within = (ISymbol?)symbol?.ContainingType ?? compilation.Assembly;
 
             var constructors = new List<string>();
@@ -278,6 +286,8 @@ namespace Stunts
                 var creation = $"new {stuntName}({string.Join(", ", arguments)})";
                 if (delegateType != null)
                     creation = $"new {delegateType}({creation}.Invoke)";
+                if (unsafeInvoke)
+                    creation = $"{{ unsafe {{ return {creation}; }} }}";
 
                 return "new global::Stunts.StuntConstructor(new global::System.Type[] { " +
                     string.Join(", ", parameterTypes.Select(type => $"typeof({type})")) +
