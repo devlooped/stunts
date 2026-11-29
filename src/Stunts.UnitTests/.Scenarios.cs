@@ -187,7 +187,7 @@ namespace Stunts.UnitTests
                 return (before, compilation);
 
             GeneratorDriver driver = CSharpGeneratorDriver.Create(
-                new ISourceGenerator[] { new StuntGenerator(), new SignatureRefGenerator().AsSourceGenerator(), NativeValidationGenerator() },
+                new ISourceGenerator[] { new StuntGenerator().AsSourceGenerator(), new SignatureRefGenerator().AsSourceGenerator(), NativeValidationGenerator() },
                 parseOptions: parseOptions,
                 optionsProvider: EditorConfigOptionsProvider.Create(Directory.EnumerateFiles(
                     Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, ThisAssembly.Project.IntermediateOutputPath),

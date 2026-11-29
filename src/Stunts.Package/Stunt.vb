@@ -105,6 +105,27 @@ Namespace Global.Stunts
         End Function
 
         ''' <summary>
+        ''' Adds a behavior of the given type to this stunt reference, creating a new instance
+        ''' per pipeline seeding, and returns this reference for chaining.
+        ''' </summary>
+        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        Public Function AddBehavior(Of TBehavior As {IStuntBehavior, New})() As StuntReference(Of T)
+            StuntExtensions.AddBehavior(Of TBehavior)(Me)
+            Return Me
+        End Function
+
+        ''' <summary>
+        ''' Inserts a behavior of the given type at the specified index, creating a new instance
+        ''' per pipeline seeding, and returns this reference for chaining.
+        ''' </summary>
+        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        ''' <param name="index">The index to insert the behavior at.</param>
+        Public Function InsertBehavior(Of TBehavior As {IStuntBehavior, New})(ByVal index As Integer) As StuntReference(Of T)
+            StuntExtensions.InsertBehavior(Of TBehavior)(Me, index)
+            Return Me
+        End Function
+
+        ''' <summary>
         ''' Allows implicit conversion from <see cref="StuntReference(Of T)"/> to <typeparamref name="T"/>.
         ''' </summary>
         Public Shared Widening Operator CType(ByVal stunt As StuntReference(Of T)) As T
@@ -188,6 +209,27 @@ Namespace Global.Stunts
         Private ReadOnly forwards As List(Of ForwardRegistration) = New List(Of ForwardRegistration)()
 
         ''' <summary>
+        ''' Adds a behavior of the given type to this builder, creating a new instance
+        ''' per built stunt, and returns this builder for chaining.
+        ''' </summary>
+        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        Public Function AddBehavior(Of TBehavior As {IStuntBehavior, New})() As StuntBuilder
+            StuntExtensions.AddBehavior(Of TBehavior)(Me)
+            Return Me
+        End Function
+
+        ''' <summary>
+        ''' Inserts a behavior of the given type at the specified index, creating a new instance
+        ''' per built stunt, and returns this builder for chaining.
+        ''' </summary>
+        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        ''' <param name="index">The index to insert the behavior at.</param>
+        Public Function InsertBehavior(Of TBehavior As {IStuntBehavior, New})(ByVal index As Integer) As StuntBuilder
+            StuntExtensions.InsertBehavior(Of TBehavior)(Me, index)
+            Return Me
+        End Function
+
+        ''' <summary>
         ''' Forwards calls on each built stunt to <paramref name="instance"/> when its runtime
         ''' type is assignable to every type that build requests.
         ''' </summary>
@@ -243,7 +285,7 @@ Namespace Global.Stunts
             End If
 
             Using BehaviorPipelineFactory.UseAmbient(New BuilderPipelineFactory(behaviors))
-                Return DirectCast(StuntFactory.[Default].CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
+                Return DirectCast(StuntFactory.GetFactory(GetType(Stunt).Assembly).CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
             End Using
         End Function
 
@@ -435,7 +477,7 @@ Namespace Global.Stunts
     <ExcludeFromCodeCoverage>
     Partial Friend Class Stunt
         Private Shared Function Create(Of T)(ByVal constructorArgs As Object(), ParamArray interfaces As Type()) As T
-            Return DirectCast(StuntFactory.[Default].CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
+            Return DirectCast(StuntFactory.GetFactory(GetType(Stunt).Assembly).CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
         End Function
 
 #If NET5_0_OR_GREATER Then

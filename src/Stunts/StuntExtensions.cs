@@ -166,5 +166,29 @@ namespace Stunts
             stunt.Behaviors.Add(CreateBehavior(stunt, () => new TBehavior()));
             return stunt;
         }
+
+        /// <summary>
+        /// Inserts a behavior of the given type into the stunt behavior pipeline at the
+        /// specified index, creating a new instance per pipeline seeding.
+        /// </summary>
+        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
+        /// <param name="stunt">The stunt to insert the behavior into.</param>
+        /// <param name="index">The index to insert the behavior at.</param>
+        /// <returns>The stunt, for chaining.</returns>
+        /// <remarks>
+        /// Equivalent to <c>InsertBehavior(index, () =&gt; new TBehavior())</c>: if the stunt is
+        /// not constructed yet, a new instance is created per pipeline seeding
+        /// (e.g. per <c>StuntBuilder.Build</c> call); if it is already constructed,
+        /// the instance is created immediately and inserted into the live pipeline.
+        /// </remarks>
+        public static IStunt InsertBehavior<TBehavior>(this IStunt stunt, int index)
+            where TBehavior : IStuntBehavior, new()
+        {
+            if (stunt == null)
+                throw new ArgumentNullException(nameof(stunt));
+
+            stunt.Behaviors.Insert(index, CreateBehavior(stunt, () => new TBehavior()));
+            return stunt;
+        }
     }
 }

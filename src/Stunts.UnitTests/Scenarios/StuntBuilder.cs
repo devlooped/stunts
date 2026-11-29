@@ -106,8 +106,8 @@ namespace Stunts.Scenarios.Builders
         {
             var builder = Stunt.Builder();
 
-            // The behavior extension methods preserve the builder type, so they can be chained.
-            StuntBuilder chained = builder.AddBehavior(new DefaultValueBehavior());
+            // Both instance and generic behavior methods preserve the builder type, so they can be chained.
+            StuntBuilder chained = builder.AddBehavior<DefaultValueBehavior>();
 
             Assert.Same(builder, chained);
 

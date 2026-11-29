@@ -50,8 +50,6 @@ namespace Stunts
     /// </summary>
     static class StuntRegistrations
     {
-        const string ModuleInitializer = "System.Runtime.CompilerServices.ModuleInitializerAttribute";
-
         /// <summary>
         /// Declares the attribute where the framework lacks it. Partial and without attributes, 
         /// so the declarations of several generators merge.
@@ -61,6 +59,8 @@ namespace Stunts
 
         static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
             .WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions & ~SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+        const int BatchSize = 256;
 
         /// <summary>
         /// Adds the registration of each stunt, nesting forwarders in the containing types 
@@ -73,7 +73,7 @@ namespace Stunts
 
             var options = (CSharpParseOptions)context.ParseOptions;
             var assemblyName = context.Compilation.Assembly.Name;
-            var body = new StringBuilder();
+            var statements = new List<string>(stunts.Count);
             var slow = new List<GeneratedStunt>();
             // The default generator keeps the overloads without a generator name.
             var generator = closure.GeneratedSuffix.Length == 0 ? "" : SymbolDisplay.FormatLiteral(closure.GeneratorName, true) + ", ";
@@ -90,7 +90,7 @@ namespace Stunts
                 }
 
                 foreach (var statement in Statements(context.Compilation, null, stunt, assemblyName, generator))
-                    body.Append("            ").AppendLine(statement);
+                    statements.Add(statement);
             }
 
             if (slow.Count > 0)
@@ -100,14 +100,14 @@ namespace Stunts
                     : SyntaxTree(stunt.Syntax, options));
                 var compilation = context.Compilation.AddSyntaxTrees(trees.Values);
                 for (var index = 0; index < slow.Count; index++)
-                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, body,
+                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, statements,
                         closure.GeneratedSuffix.Length == 0 ? "__RegisterStunt" + index : $"__RegisterStunt{closure.GeneratedSuffix}_{index}");
             }
 
-            if (body.Length == 0)
+            if (statements.Count == 0)
                 return null;
 
-            return RegistrationText(context, ClassName(closure), body);
+            return RegistrationText(context, ClassName(closure), statements);
         }
 
         /// <summary>The name of the class that registers the stunts of a generator, in <c>Stunts.Generated</c>.</summary>
@@ -117,7 +117,7 @@ namespace Stunts
             => stunt.Types.Any(type => type.TypeKind == TypeKind.Delegate ||
                 (type.TypeKind != TypeKind.Interface && NestedTypeStunt.MustNest(type)));
 
-        static void AppendBound(ProcessorContext context, GeneratedStunt stunt, SyntaxTree tree, Compilation compilation, string assemblyName, string generator, StringBuilder body, string method)
+        static void AppendBound(ProcessorContext context, GeneratedStunt stunt, SyntaxTree tree, Compilation compilation, string assemblyName, string generator, List<string> target, string method)
         {
             var root = tree.GetRoot(context.CancellationToken);
             var declaration = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
@@ -134,7 +134,7 @@ namespace Stunts
             if (containers.Length == 0)
             {
                 foreach (var statement in statements)
-                    body.Append("            ").AppendLine(statement);
+                    target.Add(statement);
                 return;
             }
 
@@ -146,7 +146,7 @@ namespace Stunts
                     : $"internal static void {method}() => {containers[inner].Identifier.ValueText}.{method}();";
                 // Cached stunts are written without re-emitting, so the member brings its own line break.
                 return rewritten.AddMembers(((MemberDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration(member, options: (CSharpParseOptions)context.ParseOptions)!)
-                    .WithLeadingTrivia(SyntaxFactory.CarriageReturnLineFeed));
+                    .WithLeadingTrivia(SyntaxFactory.LineFeed));
             });
 
             stunt.Syntax = updated;
@@ -155,31 +155,57 @@ namespace Stunts
             while (outermost.ContainingType != null)
                 outermost = outermost.ContainingType;
 
-            body.Append("            ").Append(outermost.ToDisplayString(TypeFormat)).Append('.').Append(method).AppendLine("();");
+            target.Add(outermost.ToDisplayString(TypeFormat) + "." + method + "();");
         }
 
-        static string RegistrationText(ProcessorContext context, string className, StringBuilder body)
+        static string RegistrationText(ProcessorContext context, string className, List<string> statements)
         {
             var code = new StringBuilder()
-                .AppendLine("// <auto-generated />")
-                .AppendLine("#nullable disable")
-                .AppendLine("#pragma warning disable CA2255")
-                .AppendLine("namespace Stunts.Generated")
-                .AppendLine("{")
-                .Append("    static partial class ").AppendLine(className)
-                .AppendLine("    {")
-                .AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]")
-                .AppendLine("        internal static void Initialize()")
-                .AppendLine("        {")
-                .Append(body)
-                .AppendLine("        }")
-                .AppendLine("    }")
-                .AppendLine("}");
+                .Append("// <auto-generated />\n")
+                .Append("#nullable disable\n")
+                .Append("#pragma warning disable CA2255\n")
+                .Append("namespace Stunts.Generated\n")
+                .Append("{\n")
+                .Append("    static partial class ").Append(className).Append('\n')
+                .Append("    {\n")
+                .Append("        [global::System.Runtime.CompilerServices.ModuleInitializer]\n")
+                .Append("        internal static void Initialize()\n")
+                .Append("        {\n");
 
-            if (context.Compilation.GetTypeByMetadataName(ModuleInitializer) is not INamedTypeSymbol attribute ||
+            if (statements.Count <= BatchSize)
+            {
+                foreach (var statement in statements)
+                    code.Append("            ").Append(statement).Append('\n');
+                code.Append("        }\n");
+            }
+            else
+            {
+                var batches = (statements.Count + BatchSize - 1) / BatchSize;
+                for (var batch = 0; batch < batches; batch++)
+                    code.Append("            Initialize").Append(batch).Append("();\n");
+                code.Append("        }\n");
+
+                for (var batch = 0; batch < batches; batch++)
+                {
+                    code.Append('\n')
+                        .Append("        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n")
+                        .Append("        static void Initialize").Append(batch).Append("()\n")
+                        .Append("        {\n");
+                    var start = batch * BatchSize;
+                    var end = Math.Min(start + BatchSize, statements.Count);
+                    for (var i = start; i < end; i++)
+                        code.Append("            ").Append(statements[i]).Append('\n');
+                    code.Append("        }\n");
+                }
+            }
+
+            code.Append("    }\n")
+                .Append("}\n");
+
+            if (context.Compilation.GetTypeByMetadataName(WellKnownTypes.ModuleInitializerAttribute) is not INamedTypeSymbol attribute ||
                 !context.Compilation.IsSymbolAccessibleWithin(attribute, context.Compilation.Assembly))
             {
-                code.AppendLine().AppendLine(ModuleInitializerPolyfill);
+                code.Append('\n').Append(ModuleInitializerPolyfill).Append('\n');
             }
 
             return code.ToString();
@@ -344,9 +370,9 @@ namespace Stunts
                     var parameters = string.Join(", ", stuntDefinition.Types.Select((type, i) => $"{type.ToDisplayString(TypeFormat)} p{i}"));
                     members
                         .Append("        [global::Stunts.StuntDefinition(").Append(SymbolDisplay.FormatLiteral(id, true)).Append(", ")
-                        .Append(SymbolDisplay.FormatLiteral(stuntDefinition.Assembly, true)).AppendLine(")]")
+                        .Append(SymbolDisplay.FormatLiteral(stuntDefinition.Assembly, true)).Append(")]\n")
                         .Append("        public static void __Definition").Append(index++).Append('<').Append(typeParameters).Append(">(")
-                        .Append(parameters).Append(')').Append(constraints).AppendLine(" { }");
+                        .Append(parameters).Append(')').Append(constraints).Append(" { }\n");
                 }
             }
 
@@ -354,17 +380,17 @@ namespace Stunts
                 return null;
 
             return new StringBuilder()
-                .AppendLine("// <auto-generated />")
-                .AppendLine("#nullable disable")
-                .Append("namespace ").AppendLine(typeName.Substring(0, separator))
-                .AppendLine("{")
-                .AppendLine("    /// <summary>Describes the stunts created by the generic wrappers in this assembly.</summary>")
-                .AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]")
-                .Append("    public static class ").AppendLine(typeName.Substring(separator + 1))
-                .AppendLine("    {")
+                .Append("// <auto-generated />\n")
+                .Append("#nullable disable\n")
+                .Append("namespace ").Append(typeName.Substring(0, separator)).Append('\n')
+                .Append("{\n")
+                .Append("    /// <summary>Describes the stunts created by the generic wrappers in this assembly.</summary>\n")
+                .Append("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]\n")
+                .Append("    public static class ").Append(typeName.Substring(separator + 1)).Append('\n')
+                .Append("    {\n")
                 .Append(members)
-                .AppendLine("    }")
-                .AppendLine("}")
+                .Append("    }\n")
+                .Append("}\n")
                 .ToString();
         }
 

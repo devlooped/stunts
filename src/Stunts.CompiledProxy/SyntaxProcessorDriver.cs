@@ -100,16 +100,17 @@ namespace Stunts
         // Processors that only rewrite syntax skip that compilation update.
         SyntaxNode Apply(ISyntaxProcessor processor, SyntaxNode syntax, ref ProcessorContext context, ref SyntaxTree? attachedTree)
         {
-            var attach = GenProfile.Enabled ? Stopwatch.GetTimestamp() : 0;
+            var profile = context.Profile;
+            var attach = profile is { IsEnabled: true } ? Stopwatch.GetTimestamp() : 0;
             if (!syntaxOnlyProcessors.Contains(processor.GetType()))
                 syntax = Attach(syntax, ref context, ref attachedTree);
-            if (GenProfile.Enabled)
-                GenProfile.Step("attach." + processor.GetType().Name, Stopwatch.GetTimestamp() - attach);
+            if (profile is { IsEnabled: true })
+                profile.Step("attach." + processor.GetType().Name, Stopwatch.GetTimestamp() - attach);
 
-            var start = GenProfile.Enabled ? Stopwatch.GetTimestamp() : 0;
+            var start = profile is { IsEnabled: true } ? Stopwatch.GetTimestamp() : 0;
             var updated = processor.Process(syntax, context);
-            if (GenProfile.Enabled)
-                GenProfile.Step(processor.GetType().Name, Stopwatch.GetTimestamp() - start);
+            if (profile is { IsEnabled: true })
+                profile.Step(processor.GetType().Name, Stopwatch.GetTimestamp() - start);
             return updated;
         }
 

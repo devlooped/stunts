@@ -71,6 +71,74 @@ namespace Stunts.UnitTests
 
 
 
+        [Fact]
+        public void RegisterFactoryPerAssemblyAllowsCoexistence()
+        {
+            var assemblyA = typeof(Assert).Assembly;
+            var assemblyB = typeof(StuntFactory).Assembly;
+            var factoryA = new TestFactory(new object());
+            var factoryB = new TestFactory(new object());
+
+            try
+            {
+                StuntFactory.Register(assemblyA, factoryA);
+                StuntFactory.Register(assemblyB, factoryB);
+
+                Assert.Same(factoryA, StuntFactory.GetFactory(assemblyA));
+                Assert.Same(factoryB, StuntFactory.GetFactory(assemblyB));
+                Assert.Same(StuntFactory.Default, StuntFactory.GetFactory(typeof(string).Assembly));
+            }
+            finally
+            {
+                StuntFactory.Unregister(assemblyA);
+                StuntFactory.Unregister(assemblyB);
+            }
+        }
+
+        [Fact]
+        public void LocalDefaultTakesPrecedenceOverRegisteredAssemblyFactory()
+        {
+            var assembly = typeof(Assert).Assembly;
+            var registered = new TestFactory(new object());
+            var local = new TestFactory(new object());
+
+            StuntFactory.Register(assembly, registered);
+            try
+            {
+                Assert.Same(registered, StuntFactory.GetFactory(assembly));
+
+                StuntFactory.LocalDefault = local;
+                try
+                {
+                    Assert.Same(local, StuntFactory.GetFactory(assembly));
+                }
+                finally
+                {
+                    StuntFactory.LocalDefault = null;
+                }
+
+                Assert.Same(registered, StuntFactory.GetFactory(assembly));
+            }
+            finally
+            {
+                StuntFactory.Unregister(assembly);
+            }
+
+            Assert.Same(StuntFactory.Default, StuntFactory.GetFactory(assembly));
+        }
+
+        [Fact]
+        public void RegisterUnregisterGetFactoryValidateArguments()
+        {
+            var factory = new TestFactory(new object());
+            var assembly = typeof(Assert).Assembly;
+
+            Assert.Throws<ArgumentNullException>(() => StuntFactory.Register(null!, factory));
+            Assert.Throws<ArgumentNullException>(() => StuntFactory.Register(assembly, null!));
+            Assert.Throws<ArgumentNullException>(() => StuntFactory.Unregister(null!));
+            Assert.Throws<ArgumentNullException>(() => StuntFactory.GetFactory(null!));
+        }
+
         public class TestFactory : IStuntFactory
         {
             object instance;

@@ -355,7 +355,7 @@ namespace Stunts.UnitTests
 
         static (ImmutableArray<Diagnostic> Diagnostics, Compilation Compilation) RunGenerator(
             string source,
-            ISourceGenerator? generator = null,
+            IIncrementalGenerator? generator = null,
             Dictionary<string, string>? properties = null,
             LanguageVersion languageVersion = LanguageVersion.Latest)
         {
@@ -368,7 +368,7 @@ namespace Stunts.UnitTests
                 optionsProvider = new OverrideOptionsProvider(optionsProvider, properties);
 
             CSharpGeneratorDriver.Create(
-                    new ISourceGenerator[] { generator ?? new StuntGenerator(), new SignatureRefGenerator().AsSourceGenerator() },
+                    new ISourceGenerator[] { (generator ?? new StuntGenerator()).AsSourceGenerator(), new SignatureRefGenerator().AsSourceGenerator() },
                     parseOptions: parseOptions,
                     optionsProvider: optionsProvider)
                 .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);

@@ -3,9 +3,6 @@
   <!-- Imported by the projects that reference the Stunts.CompiledProxy package to build a generator of their own.
        The package brings the compiler API, and with it the analyzers that check analyzers and generators. -->
   <PropertyGroup>
-    <!-- StuntGenerator implements ISourceGenerator, which Roslyn 4.14 marks obsolete (RS1042), and so do the
-         generators that wrap it. Remove once StuntGenerator is an incremental generator. -->
-    <NoWarn>$(NoWarn);RS1042</NoWarn>
     <!-- Those analyzers ask every project with a generator to set it (RS1036). -->
     <EnforceExtendedAnalyzerRules Condition="'$(EnforceExtendedAnalyzerRules)' == ''">true</EnforceExtendedAnalyzerRules>
   </PropertyGroup>

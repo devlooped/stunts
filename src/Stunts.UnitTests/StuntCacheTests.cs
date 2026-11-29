@@ -359,7 +359,7 @@ namespace Stunts.UnitTests
                 "*.editorconfig", SearchOption.TopDirectoryOnly)), properties);
 
             CSharpGeneratorDriver.Create(
-                    new ISourceGenerator[] { generator ?? new StuntGenerator(), new SignatureRefGenerator().AsSourceGenerator() },
+                    new ISourceGenerator[] { (generator ?? new StuntGenerator()).AsSourceGenerator(), new SignatureRefGenerator().AsSourceGenerator() },
                     parseOptions: parseOptions,
                     optionsProvider: optionsProvider)
                 .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);

@@ -24,10 +24,15 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="$(RoslynVersion)$(RoslynLabel)" Pack="$(IsPackable)" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <_PackProjectReferences>true</_PackProjectReferences>
+    <_PackProjectReferences Condition="'$(IsPackable)' == 'true'">false</_PackProjectReferences>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- Packed with the generator as a tool. The standalone package takes from them what AddGeneratorReferences adds. -->
-    <ProjectReference Include="..\Stunts\Stunts.csproj" Pack="!$(IsPackable)" />
-    <ProjectReference Include="..\Stunts.CodeAnalysis\Stunts.CodeAnalysis.csproj" Pack="!$(IsPackable)" />
+    <ProjectReference Include="..\Stunts\Stunts.csproj" Pack="$(_PackProjectReferences)" />
+    <ProjectReference Include="..\Stunts.CodeAnalysis\Stunts.CodeAnalysis.csproj" Pack="$(_PackProjectReferences)" />
   </ItemGroup>
 
   <ItemGroup>
