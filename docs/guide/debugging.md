@@ -26,5 +26,11 @@ stunt.AddBehavior((call, next) => next(call, next), name: "pass-through");
 `RecordingBehavior.ToString()` renders every recorded call with its result, one per line, which is
 handy in test output.
 
-To see the code of a stunt, emit the generated files: see
-[Compile time and run time](generation.md#seeing-the-generated-code).
+## Debugging and profiling the generator
+
+To see the code of a stunt, emit the generated files with `<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>`:
+see [Compile time and run time](generation.md#seeing-the-generated-code).
+
+To step through `StuntGenerator` during a build, pass `-p:DebugStuntGenerator=true` (or
+`-p:DebugSourceGenerators=true` for all generators) to `dotnet build`. To measure generation time
+and cache hit/miss counts, set the `STUNTS_PROFILE` environment variable to a log file path.
