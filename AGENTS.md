@@ -356,10 +356,15 @@ Same-assembly and friend-assembly implementations remain supported, as do classe
 existing concrete implementation. `ST012_InaccessibleInterfaceMember` tests the actual C#
 compiler restriction using separate metadata assemblies.
 
-`RuntimeSignature` similarly reports `ST013` for interceptable signatures using
-`TypedReference`, `ArgIterator`, or `RuntimeArgumentHandle`, which cannot be represented by
-the pipeline's boxed arguments or generic holders. Invalid candidates do not prevent unrelated
+`RuntimeSignature` similarly reports `ST013` for the signatures no build setting lets the pipeline
+carry: those using `TypedReference`, `ArgIterator`, or `RuntimeArgumentHandle`, which fit neither
+its boxed arguments nor its generic holders, and those returning a ref struct or pointer by
+reference, which `Ref<T>` cannot take as `T`. Invalid candidates do not prevent unrelated
 valid stunts from being generated.
+
+`RuntimeSignature` and `UnsafeSignatureAnalyzer` read the members a stunt intercepts from
+`InterceptedMembers`, so a member the stunt leaves alone (a sealed override, an interface member
+the base class implements) is not reported.
 
 ### Standalone package
 

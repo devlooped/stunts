@@ -22,7 +22,7 @@ the stunt, at build time.
 | `ST010` | Error | Delegate type combined with other types | A delegate stunt has the delegate as its only type argument. |
 | `ST011` | Warning | Compile-time stunts are disabled or not supported | Install Stunts.DynamicProxy for run-time stunts. Always the case for Visual Basic. |
 | `ST012` | Error | Interface member is inaccessible | An abstract interface member (an internal setter of another assembly, for example) can't be implemented here. |
-| `ST013` | Error | Unsupported CLR signature | `TypedReference`, `ArgIterator` and `RuntimeArgumentHandle` can't go through the pipeline. |
+| `ST013` | Error | Unsupported CLR signature | `TypedReference`, `ArgIterator` and `RuntimeArgumentHandle` can't go through the pipeline, and neither can a ref struct or pointer returned by reference (`ref Span<int>`): return it by value. |
 | `ST014` | Warning | Native AOT requires compile-time stunts | Set `EnableCompileTimeStunts` to `true`. See [Native AOT](aot.md). |
 | `ST015` | Warning | Stunt member requires dynamic code | See the alternatives in [Native AOT](aot.md#warnings). |
 | `ST016` | Error | Generic stunt wrapper must be a generator method | Mark the wrapper `[StuntGenerator]` (code fix available). See [Custom factories](factories.md#generic-wrappers). |

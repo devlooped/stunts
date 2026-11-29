@@ -80,10 +80,8 @@ namespace Stunts.CodeAnalysis
                         invocation.Syntax.GetLocation(),
                         type.Name,
                         member.ToDisplayString()));
-                if (RuntimeSignature.UnsupportedMember(type, context.Compilation) is ISymbol unsupported)
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        StuntDiagnostics.UnsupportedRuntimeSignature,
-                        invocation.Syntax.GetLocation(), type.Name, unsupported.ToDisplayString()));
+                if (RuntimeSignature.Unsupported(type, context.Compilation, invocation.Syntax.GetLocation()) is Diagnostic unsupported)
+                    context.ReportDiagnostic(unsupported);
             }
 
             foreach (var enumType in types.Where(x => x.TypeKind == TypeKind.Enum))

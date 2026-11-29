@@ -298,9 +298,10 @@ or `<EnableStuntsCache>false</EnableStuntsCache>` to always regenerate.
 
 Unsupported targets produce diagnostics at the factory call: `ST012` identifies inaccessible
 abstract interface members (such as an internal setter from another assembly, which C# cannot
-implement), while `ST013` identifies signatures using `TypedReference`, `ArgIterator`, or
-`RuntimeArgumentHandle`, which the behavior pipeline cannot represent. Internal interface
-members remain supported when accessible through the same assembly or `InternalsVisibleTo`.
+implement), while `ST013` identifies signatures the behavior pipeline cannot represent: those
+using `TypedReference`, `ArgIterator`, or `RuntimeArgumentHandle`, and those returning a ref
+struct or pointer by reference (`ref Span<int>`). Internal interface members remain supported
+when accessible through the same assembly or `InternalsVisibleTo`.
 
 <!-- #manual -->
 > NOTE: even though generated proxies are the main usage for Stunts, the API was designed so that you can also consume the behavior pipeline easily from hand-coded proxies too.
