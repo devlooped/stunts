@@ -1,5 +1,24 @@
 # Changelog
 
+## [v1.0.0-beta.6](https://github.com/devlooped/stunts/tree/v1.0.0-beta.6) (2026-11-29)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.5...v1.0.0-beta.6)
+
+:sparkles: Implemented enhancements:
+
+- Phase 3: Incremental generator migration, decomposition, and API polish [\#367](https://github.com/devlooped/stunts/pull/367) (@kzu)
+- Optimize runtime, analyzer, and generator hot paths [\#366](https://github.com/devlooped/stunts/pull/366) (@kzu)
+
+:bug: Fixed bugs:
+
+- Fix runtime, analyzer, code-fix, and generator correctness bugs \(Phase 1\) [\#365](https://github.com/devlooped/stunts/pull/365) (@kzu)
+- Load Stunts analyzers and generator under the .NET Framework compiler [\#364](https://github.com/devlooped/stunts/pull/364) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- Update documentation, diagnostic help links, and AGENTS.md [\#377](https://github.com/devlooped/stunts/pull/377) (@kzu)
+- Phase 4: Test coverage, build hygiene, and CI/CD hardening [\#368](https://github.com/devlooped/stunts/pull/368) (@kzu)
+
 ## [v1.0.0-beta.5](https://github.com/devlooped/stunts/tree/v1.0.0-beta.5) (2026-11-29)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.4...v1.0.0-beta.5)
