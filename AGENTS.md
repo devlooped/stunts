@@ -236,6 +236,30 @@ Note that calling members on the reference itself would target `StuntReference<T
 - **Documenting work**: keep `AGENTS.md` updated for design and architecture changes, and update
   `readme.md` and `docs/guide/` for user-facing features, diagnostics, and properties.
 
+### API baselines
+
+The public API of `Stunts`, `Stunts.Extensions`, `Stunts.DynamicProxy`, `Stunts.CompiledProxy`
+and `Stunts.CodeAnalysis` is recorded by `Microsoft.CodeAnalysis.PublicApiAnalyzers`
+(`PrivateAssets="all"`, so no package depends on it; `Stunts.CompiledProxy.targets` takes its
+version from `PublicApiAnalyzersVersion`, since that project does not manage versions centrally).
+`PublicAPI.Shipped.txt` is the 1.0 surface, with `#nullable enable`. A public change goes into
+`PublicAPI.Unshipped.txt` (the code fix of `RS0016` writes it, or
+`dotnet format analyzers <project> --diagnostics RS0016 --severity info`), and its lines move to
+the shipped file when the release ships. `src/.globalconfig` makes `RS0016`, `RS0017`, `RS0036`
+and `RS0037` errors: global, because `RS0017` is reported on the baseline, which `.editorconfig`
+sections do not match.
+
+`Stunts` keeps what its target frameworks share at the project root and what differs in
+`PublicAPI/$(TargetFramework)`: the ref-struct holders of `net9.0`, and the clone methods of the
+`Argument` records, which `netstandard2.0` declares without covariant returns. The analyzer
+writes `ref T` returns without `ref`, so it does not see that change.
+
+`Stunts.CodeAnalysis` tracks its descriptors in `AnalyzerReleases.Shipped.md` (`## Release 1.0.0`)
+and `AnalyzerReleases.Unshipped.md` (`RS2000`-`RS2008`). The release tracking only sees a
+`DiagnosticDescriptor` created in a field initializer, so each `StuntDiagnostics` property returns
+a private field. A new or changed descriptor goes into the unshipped file. The MSBuild diagnostics of
+`Stunts.targets` (`ST011`, `ST014`, `ST024`, `ST028`) and the reserved `ST005` are not descriptors.
+
 ## Packages and assembly identity
 
 The packages are `Stunts` (`src/Stunts.Package`), `Stunts.CompiledProxy`, `Stunts.DynamicProxy`,

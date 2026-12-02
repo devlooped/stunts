@@ -1,0 +1,28 @@
+#nullable enable
+static Stunts.ObservabilityBehavior.Source.get -> System.Diagnostics.ActivitySource!
+static Stunts.ObservabilityBehavior.StuntInvocation.get -> Microsoft.Extensions.Logging.EventId
+Stunts.DataAnnotationsBehavior
+Stunts.DataAnnotationsBehavior.AppliesTo(Stunts.IMethodInvocation! invocation) -> bool
+Stunts.DataAnnotationsBehavior.DataAnnotationsBehavior() -> void
+Stunts.DataAnnotationsBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.GuardBehavior
+Stunts.GuardBehavior.AppliesTo(Stunts.IMethodInvocation! invocation) -> bool
+Stunts.GuardBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.GuardBehavior.GuardBehavior(System.Func<Stunts.IMethodInvocation!, System.Exception?>! predicate) -> void
+Stunts.ObservabilityArguments
+Stunts.ObservabilityArguments.Drop(string! name) -> void
+Stunts.ObservabilityArguments.Replace(string! name, object? display) -> void
+Stunts.ObservabilityBehavior
+Stunts.ObservabilityBehavior.AppliesTo(Stunts.IMethodInvocation! invocation) -> bool
+Stunts.ObservabilityBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.ObservabilityBehavior.ObservabilityBehavior(Microsoft.Extensions.Logging.ILogger! logger, System.Diagnostics.Metrics.Histogram<double>! duration, System.Diagnostics.ActivitySource? activities = null, Stunts.ObservabilityRedaction? redact = null) -> void
+Stunts.ObservabilityBehavior.ObservabilityBehavior(Microsoft.Extensions.Logging.ILogger! logger, System.Diagnostics.Metrics.Meter! meter, Stunts.ObservabilityRedaction? redact = null) -> void
+Stunts.ObservabilityBehavior.WithRedaction(Stunts.ObservabilityRedaction! redact) -> Stunts.ObservabilityBehavior!
+Stunts.ObservabilityRedaction
+Stunts.SynchronizedBehavior
+Stunts.SynchronizedBehavior.AppliesTo(Stunts.IMethodInvocation! invocation) -> bool
+Stunts.SynchronizedBehavior.Clone() -> Stunts.SynchronizedBehavior!
+Stunts.SynchronizedBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.SynchronizedBehavior.SynchronizedBehavior() -> void
+Stunts.SynchronizedBehavior.SynchronizedBehavior(object! syncRoot) -> void
+virtual Stunts.ObservabilityRedaction.Invoke(Stunts.IMethodInvocation! invocation, Stunts.ObservabilityArguments! arguments) -> void

@@ -21,8 +21,16 @@
   <ItemGroup>
     <PackageReference Include="PolySharp" PrivateAssets="all" />
     <PackageReference Include="TypeNameFormatter.Sources" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.CodeStyle" Pack="false" />
     <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Pack="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The API common to the target frameworks is in PublicAPI.*.txt, what one of them adds or
+         declares differently in PublicAPI\$(TargetFramework): the ref-struct holders of net9.0, and
+         the record clone methods netstandard2.0 declares without covariant returns. -->
+    <AdditionalFiles Include="PublicAPI\$(TargetFramework)\PublicAPI.*.txt" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,3 @@
+#nullable enable
+override Stunts.Argument<T>.<Clone>$() -> Stunts.Argument<T>!
+override Stunts.ObjectArgument.<Clone>$() -> Stunts.ObjectArgument!

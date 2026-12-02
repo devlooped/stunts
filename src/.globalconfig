@@ -1,0 +1,13 @@
+is_global = true
+
+# Public API baselines (PublicAPI.Shipped.txt and PublicAPI.Unshipped.txt): a public API change
+# that is not recorded in them fails the build. Global, since RS0017 is reported on the baseline
+# files, which the sections of an .editorconfig do not match.
+# RS0016: Add public types and members to the declared API
+dotnet_diagnostic.RS0016.severity = error
+# RS0017: Remove deleted types and members from the declared API
+dotnet_diagnostic.RS0017.severity = error
+# RS0036: Annotate nullability of public types and members in the declared API
+dotnet_diagnostic.RS0036.severity = error
+# RS0037: Enable tracking of nullability of reference types in the declared API
+dotnet_diagnostic.RS0037.severity = error
