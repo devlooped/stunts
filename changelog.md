@@ -1,5 +1,26 @@
 # Changelog
 
+## [v1.0.0-beta.7](https://github.com/devlooped/stunts/tree/v1.0.0-beta.7) (2026-12-02)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.6...v1.0.0-beta.7)
+
+:sparkles: Implemented enhancements:
+
+- Freeze the generator and analyzer API shape before 1.0 [\#383](https://github.com/devlooped/stunts/pull/383) (@kzu)
+- Freeze the runtime and Extensions API shape before 1.0 [\#381](https://github.com/devlooped/stunts/pull/381) (@kzu)
+
+:bug: Fixed bugs:
+
+- Pass changed arguments to the base implementation of class stunts [\#386](https://github.com/devlooped/stunts/pull/386) (@kzu)
+- Compile the Stunt class only where a project asks for it [\#380](https://github.com/devlooped/stunts/pull/380) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- Skip the three synced files the audit removed [\#387](https://github.com/devlooped/stunts/pull/387) (@kzu)
+- Track the public API and the analyzer releases, and gate the publish [\#385](https://github.com/devlooped/stunts/pull/385) (@kzu)
+- Document the 1.0 compatibility promise and fix the samples that fail [\#384](https://github.com/devlooped/stunts/pull/384) (@kzu)
+- Remove the strong name and fix the package set before 1.0 [\#379](https://github.com/devlooped/stunts/pull/379) (@kzu)
+
 ## [v1.0.0-beta.6](https://github.com/devlooped/stunts/tree/v1.0.0-beta.6) (2026-11-29)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.5...v1.0.0-beta.6)
