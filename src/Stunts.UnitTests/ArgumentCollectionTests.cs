@@ -22,7 +22,7 @@ namespace Stunts.UnitTests
 
         [Fact]
         public void ThrowsIfIndexNotFound()
-            => Assert.Throws<IndexOutOfRangeException>(() => ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5)[42]);
+            => Assert.Throws<ArgumentOutOfRangeException>(() => ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5)[42]);
 
         [Fact]
         public void ThrowsIfGetValueNameNotFound()
@@ -30,7 +30,7 @@ namespace Stunts.UnitTests
 
         [Fact]
         public void ThrowsIfGetValueIndexNotFound()
-            => Assert.Throws<IndexOutOfRangeException>(() => ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5).GetValue(42));
+            => Assert.Throws<ArgumentOutOfRangeException>(() => ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5).GetValue(42));
 
         [Fact]
         public void ThrowsIfSetValueNameNotFound()
@@ -38,7 +38,19 @@ namespace Stunts.UnitTests
 
         [Fact]
         public void ThrowsIfSetValueIndexNotFound()
-            => Assert.Throws<IndexOutOfRangeException>(() => ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5).SetValue(42, 42));
+            => Assert.Throws<ArgumentOutOfRangeException>(() => ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5).SetValue(42, 42));
+
+        [Fact]
+        public void ThrowsIfIndexerSetNameNotFound()
+        {
+            var arguments = ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5);
+            var argument = arguments[0];
+
+            Assert.Throws<KeyNotFoundException>(() => arguments["foo"] = argument);
+            Assert.Equal(valueTypeMethod.GetParameters().Length, arguments.Count);
+            Assert.Single(arguments);
+            Assert.False(arguments.Contains("foo"));
+        }
 
         [Fact]
         public void AccessValueByIndex()

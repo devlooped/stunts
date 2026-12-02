@@ -147,7 +147,7 @@ namespace Stunts.UnitTests
 
         static BehaviorPipeline Pipeline(params IStuntBehavior[] behaviors) => new(behaviors);
 
-        static IMethodInvocation Call(string name, MethodInvoker implementation, string? argument)
+        static IMethodInvocation Call(string name, InvokeHandler implementation, string? argument)
             => MethodInvocation.Create(new object(), typeof(IStore).GetMethod(name)!, implementation, argument);
 
         interface IStore
@@ -169,7 +169,7 @@ namespace Stunts.UnitTests
         {
             public int Calls;
 
-            public MethodInvoker Return(object? value)
+            public InvokeHandler Return(object? value)
                 => (target, call) =>
                 {
                     Calls++;

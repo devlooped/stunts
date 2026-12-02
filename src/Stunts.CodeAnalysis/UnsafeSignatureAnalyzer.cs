@@ -11,8 +11,8 @@ namespace Stunts
 {
     /// <summary>
     /// Reports when a stunt signature uses a ref struct or pointer while compile-time
-    /// stunts or unsafe blocks are off, and when it uses a ref struct while the language
-    /// version or the runtime lacks the ref-struct holders (<see cref="RefStructHolders"/>).
+    /// stunts or unsafe blocks are off, and when it uses a ref struct while the project cannot
+    /// use the ref-struct holders (<see cref="RefStructHolders"/>).
     /// The generated code does not compile in those cases.
     /// </summary>
     /// <remarks>
@@ -140,7 +140,7 @@ namespace Stunts
 
         // What to change for the ref-struct holders to exist, or null when they are supported.
         static string? HoldersFix(Compilation compilation, ParseOptions parseOptions)
-            => (RefStructHolders.SupportedByRuntime(compilation), RefStructHolders.SupportedByLanguage(parseOptions)) switch
+            => (RefStructHolders.Referenced(compilation), RefStructHolders.SupportedByLanguage(parseOptions)) switch
             {
                 (true, true) => null,
                 (false, true) => "Target .NET 9 or later",

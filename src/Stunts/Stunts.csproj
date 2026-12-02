@@ -1,11 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <!-- net9.0 is the first framework where StructRef<T>, SpanRef<T> and ReadOnlySpanRef<T> compile
+         (allows ref struct, CS9240 on net8.0). It stays a target for the projects on .NET 9 with
+         ref structs in stunt signatures, so its end of support is not reported. -->
+    <TargetFrameworks>netstandard2.0;net8.0;net9.0</TargetFrameworks>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PolySharpIncludeRuntimeSupportedAttributes>true</PolySharpIncludeRuntimeSupportedAttributes>
-    <Nullable Condition="'$(TargetFramework)' == 'net8.0'">annotations</Nullable>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">

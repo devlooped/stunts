@@ -113,10 +113,10 @@ namespace Stunts
         }
 
         /// <summary>
-        /// Deregisters a default value factory for the given <paramref name="key"/>.
+        /// Unregisters a default value factory for the given <paramref name="key"/>.
         /// </summary>
         /// <returns>Whether there was a registered factory and it was removed.</returns>
-        public bool Deregister(Type key)
+        public bool Unregister(Type key)
         {
             var removed = factories.TryRemove(key, out _);
 #if NET8_0_OR_GREATER
@@ -132,10 +132,10 @@ namespace Stunts
         public void Register(Type key, Func<Type, object> factory) => factories[key] = factory;
 
         /// <summary>
-        /// Deregisters a default value factory for the given <typeparamref name="T"/>.
+        /// Unregisters a default value factory for the given <typeparamref name="T"/>.
         /// </summary>
         /// <returns>Whether there was a registered factory and it was removed.</returns>
-        public bool Deregister<T>() => Deregister(typeof(T));
+        public bool Unregister<T>() => Unregister(typeof(T));
 
         /// <summary>
         /// Registers a default value factory for the given <typeparamref name="T"/>.

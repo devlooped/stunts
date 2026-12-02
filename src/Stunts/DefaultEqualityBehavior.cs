@@ -8,7 +8,7 @@ namespace Stunts
     /// <c>GetHashCode</c> and <c>Equals</c> using <see cref="object.GetHashCode"/> 
     /// and <see cref="object.ReferenceEquals(object, object)"/> respectively.
     /// </summary>
-    public class DefaultEqualityBehavior : IStuntBehavior
+    public sealed class DefaultEqualityBehavior : IStuntBehavior
     {
         /// <summary>
         /// Returns <see langword="true"/> when the invoked member is <see cref="object.GetHashCode"/>

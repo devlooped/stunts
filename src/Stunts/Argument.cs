@@ -34,9 +34,10 @@ namespace Stunts
 
         /// <summary>
         /// Gets the name of the argument from <see cref="ParameterInfo.Name"/> 
-        /// through the <see cref="Parameter"/> property.
+        /// through the <see cref="Parameter"/> property, or an empty string when
+        /// the parameter has no name in metadata.
         /// </summary>
-        public string Name => Parameter.Name;
+        public string Name => Parameter.Name ?? string.Empty;
 
         /// <summary>
         /// The <see cref="ParameterInfo"/> that declares the argument in a method or constructor.
@@ -62,10 +63,10 @@ namespace Stunts
         protected object? CheckValue(object? value)
         {
             var type = Parameter.ParameterType;
-            if (Parameter.ParameterType.IsByRef && Parameter.ParameterType.HasElementType)
-                type = Parameter.ParameterType.GetElementType();
+            if (type.IsByRef && type.HasElementType)
+                type = type.GetElementType()!;
 
-            value = ValueConversion.Validate(value, Parameter.Name, type);
+            value = ValueConversion.Validate(value, Name, type);
             if (value != null)
             {
                 if (type.IsAssignableFrom(value.GetType()) || AcceptsSignatureRef(type, value.GetType()))
@@ -129,7 +130,7 @@ namespace Stunts
     /// A generic object-based argument, useful for cases where the type of the value 
     /// isn't known at compile-time.
     /// </summary>
-    public record ObjectArgument : Argument
+    public sealed record ObjectArgument : Argument
     {
         readonly object? value;
 
@@ -151,7 +152,7 @@ namespace Stunts
     /// which avoids unnecessary value type boxing. Typically created from <see cref="Argument.Create"/> 
     /// factory method.
     /// </summary>
-    public record Argument<T> : Argument
+    public sealed record Argument<T> : Argument
     {
         readonly T? value;
 
@@ -174,7 +175,7 @@ namespace Stunts
                 if (type.IsByRef && type.HasElementType)
                     type = type.GetElementType()!;
 
-                ValueConversion.Validate(value, Parameter.Name, type);
+                ValueConversion.Validate(value, Name, type);
                 if (!type.IsAssignableFrom(typeof(T)) && !AcceptsSignatureRef(type, typeof(T)))
                     throw new ArgumentException(ThisAssembly.Strings.TypeNotCompatible(
                         typeof(T).GetDisplayName(), type.GetDisplayName(), Parameter.Name));

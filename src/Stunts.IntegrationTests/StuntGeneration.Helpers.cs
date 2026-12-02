@@ -36,11 +36,7 @@ namespace Stunts.AcceptanceTests
             if (diagnostics.Any())
                 return (diagnostics, compilation);
 
-            var driver = CSharpGeneratorDriver.Create(new ISourceGenerator[]
-            {
-                new StuntGenerator().AsSourceGenerator(),
-                new SignatureRefGenerator().AsSourceGenerator(),
-            });
+            var driver = CSharpGeneratorDriver.Create(new StuntGenerator().AsSourceGenerator());
             driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out diagnostics);
 
             return (diagnostics, output);

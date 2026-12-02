@@ -32,7 +32,7 @@ namespace Stunts
         /// <summary>
         /// Behaviors in the pipeline that should be skipped during this invocation.
         /// </summary>
-        HashSet<Type> SkipBehaviors { get; }
+        ISet<Type> SkipBehaviors { get; }
 
         /// <summary>
         /// Whether <see cref="Invoke"/> runs a member body when the target is the stunt.

@@ -66,8 +66,8 @@ var defaults = new DefaultValueProvider();
 defaults.Register<int>(() => 3);
 var configured = Stunt.For<ISample, IDisposable>().AddBehavior(new DefaultValueBehavior(defaults)).ToObject();
 Check(await configured.Load() == 3, "Custom typed defaults");
-Check(defaults.Deregister(typeof(Task<>)) && configured.Load() == null, "Deregistered generic defaults");
-Check(!defaults.Deregister(typeof(Task<>)), "Repeated deregistration");
+Check(defaults.Unregister(typeof(Task<>)) && configured.Load() == null, "Unregistered generic defaults");
+Check(!defaults.Unregister(typeof(Task<>)), "Repeated unregistration");
 
 var fallback = Stunt.For<ISample, IDisposable>().AddBehavior(new DefaultValueBehavior(new CustomDefaults())).ToObject();
 Check(await fallback.Load() == 11, "Virtual default provider fallback");

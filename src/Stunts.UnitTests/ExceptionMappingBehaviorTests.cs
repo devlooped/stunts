@@ -214,13 +214,13 @@ namespace Stunts.UnitTests
 
         static BehaviorPipeline Pipeline(params IStuntBehavior[] behaviors) => new(behaviors);
 
-        static IMethodInvocation Call(string name, MethodInvoker implementation)
+        static IMethodInvocation Call(string name, InvokeHandler implementation)
             => MethodInvocation.Create(new object(), typeof(IStore).GetMethod(name)!, implementation);
 
         static IMethodInvocation Fail(string name)
             => Call(name, (target, call) => throw new IOException("disk"));
 
-        static MethodInvoker Succeed(string value)
+        static InvokeHandler Succeed(string value)
             => (target, call) => call.CreateValueReturn(value);
 
         interface IStore

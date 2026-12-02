@@ -54,14 +54,14 @@ namespace Stunts.UnitTests
             await Task.WhenAll(
                 Task.Run(() =>
                 {
-                    StuntFactory.LocalDefault = factory1;
+                    using var ambient = StuntFactory.UseAmbient(factory1);
                     Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                     Assert.Same(factory1, StuntFactory.Default);
                     Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                 }),
                 Task.Run(() =>
                 {
-                    StuntFactory.LocalDefault = factory2;
+                    using var ambient = StuntFactory.UseAmbient(factory2);
                     Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
                     Assert.Same(factory2, StuntFactory.Default);
                     Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(30)));
@@ -72,7 +72,32 @@ namespace Stunts.UnitTests
             Assert.NotSame(factory2, StuntFactory.Default);
         }
 
+        [Fact]
+        public void DisposingAmbientFactoryRestoresPrevious()
+        {
+            var outer = new TestFactory(new object());
+            var inner = new TestFactory(new object());
+            var original = StuntFactory.Default;
 
+            using (StuntFactory.UseAmbient(outer))
+            {
+                using (StuntFactory.UseAmbient(inner))
+                    Assert.Same(inner, StuntFactory.Default);
+
+                Assert.Same(outer, StuntFactory.Default);
+            }
+
+            Assert.Same(original, StuntFactory.Default);
+        }
+
+        [Fact]
+        public void NullFactoriesAreRejected()
+        {
+            Assert.Throws<ArgumentNullException>(() => StuntFactory.Default = null!);
+            Assert.Throws<ArgumentNullException>(() => StuntFactory.UseAmbient(null!));
+            Assert.Throws<ArgumentNullException>(() => BehaviorPipelineFactory.Default = null!);
+            Assert.Throws<ArgumentNullException>(() => BehaviorPipelineFactory.UseAmbient(null!));
+        }
 
         [Fact]
         public void RegisterFactoryPerAssemblyAllowsCoexistence()
@@ -99,7 +124,7 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
-        public void LocalDefaultTakesPrecedenceOverRegisteredAssemblyFactory()
+        public void AmbientFactoryTakesPrecedenceOverRegisteredAssemblyFactory()
         {
             var assembly = typeof(Assert).Assembly;
             var registered = new TestFactory(new object());
@@ -110,15 +135,8 @@ namespace Stunts.UnitTests
             {
                 Assert.Same(registered, StuntFactory.GetFactory(assembly));
 
-                StuntFactory.LocalDefault = local;
-                try
-                {
+                using (StuntFactory.UseAmbient(local))
                     Assert.Same(local, StuntFactory.GetFactory(assembly));
-                }
-                finally
-                {
-                    StuntFactory.LocalDefault = null;
-                }
 
                 Assert.Same(registered, StuntFactory.GetFactory(assembly));
             }

@@ -13,7 +13,7 @@ namespace Stunts
     /// does the same, so a class stunt runs its base implementation and an interface stunt
     /// reports <see cref="NotImplementedException"/>. The factory runs once for this behavior.
     /// </remarks>
-    public class TargetBehavior : IStuntBehavior
+    public sealed class TargetBehavior : IStuntBehavior
     {
         readonly object? instance;
         readonly Lazy<object?>? factory;

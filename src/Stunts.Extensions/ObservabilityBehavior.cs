@@ -7,15 +7,29 @@ using Microsoft.Extensions.Logging;
 namespace Stunts
 {
     /// <summary>
-    /// Logs a call, records its duration in milliseconds, and writes an activity named for the member.
+    /// Logs a call, records its duration in seconds, and writes an activity named for the member.
     /// </summary>
     /// <remarks>
     /// Add this behavior first. The pipeline runs the first behavior outermost, so one activity and one
     /// duration cover every behavior added after it. The duration is <see cref="ProceedOutcome.Elapsed"/>
-    /// in milliseconds and includes the time until a returned <see cref="Task"/> or <see cref="ValueTask"/> completes.
+    /// and includes the time until a returned <see cref="Task"/> or <see cref="ValueTask"/> completes.
+    /// <para>
+    /// The histogram records seconds, tagged with <c>stunts.type</c> (the full name of the stunt type),
+    /// <c>stunts.member</c> (the member name) and, when the call fails or is canceled, <c>error.type</c>
+    /// (the full name of the exception type).
+    /// </para>
+    /// <para>
+    /// The activity is tagged with <c>stunts.type</c>, <c>stunts.member</c>, <c>stunts.argument.&lt;name&gt;</c>
+    /// for each argument the redaction does not drop and, when the call fails, <c>error.type</c>. Its status is
+    /// <see cref="ActivityStatusCode.Ok"/> or <see cref="ActivityStatusCode.Error"/>, and stays unset when the call is canceled.
+    /// </para>
+    /// <para>
+    /// The log event (<see cref="StuntInvocation"/>) states the outcome (<c>ok</c>, <c>error</c> or <c>canceled</c>),
+    /// the duration in milliseconds and the arguments.
+    /// </para>
     /// </remarks>
     /// <param name="logger">Receives one event per settled call.</param>
-    /// <param name="duration">Duration histogram, in milliseconds. Create it with unit <c>ms</c>.</param>
+    /// <param name="duration">Duration histogram, in seconds. Create it with unit <c>s</c>.</param>
     /// <param name="activities">Activity source. <see cref="Source"/> is used when this is <see langword="null"/>.</param>
     /// <param name="redact">Optional projection of arguments before they are logged or tagged.</param>
     /// <exception cref="ArgumentNullException"><paramref name="logger"/> or <paramref name="duration"/> is <see langword="null"/>.</exception>
@@ -33,7 +47,7 @@ namespace Stunts
 
         /// <summary>
         /// Observes every call with <paramref name="logger"/> and a histogram named
-        /// <c>stunts.invocation.duration</c> (unit <c>ms</c>) on <paramref name="meter"/>.
+        /// <c>stunts.invocation.duration</c> (unit <c>s</c>) on <paramref name="meter"/>.
         /// Activities come from <see cref="Source"/>.
         /// </summary>
         /// <param name="logger">Receives one event per settled call.</param>
@@ -78,8 +92,8 @@ namespace Stunts
             {
                 try
                 {
-                    activity.SetTag("stunt.type", stuntType);
-                    activity.SetTag("member.name", member);
+                    activity.SetTag("stunts.type", stuntType);
+                    activity.SetTag("stunts.member", member);
                     projection.Tag(activity);
                 }
                 catch
@@ -117,11 +131,15 @@ namespace Stunts
 
         void Observe(ProceedOutcome outcome, Activity? activity, string stuntType, string member, ObservabilityArguments projection)
         {
-            var status = Status(outcome);
+            var errorType = outcome.Exception?.GetType().FullName;
             try
             {
                 if (activity != null && outcome.Exception is not OperationCanceledException)
+                {
                     activity.SetStatus(outcome.Exception == null ? ActivityStatusCode.Ok : ActivityStatusCode.Error);
+                    if (errorType != null)
+                        activity.SetTag("error.type", errorType);
+                }
             }
             catch
             {
@@ -130,12 +148,15 @@ namespace Stunts
 
             try
             {
-                histogram.Record(outcome.Elapsed.TotalMilliseconds, new TagList
+                var tags = new TagList
                 {
-                    { "stunt.type", stuntType },
-                    { "member.name", member },
-                    { "status", status }
-                });
+                    { "stunts.type", stuntType },
+                    { "stunts.member", member },
+                };
+                if (errorType != null)
+                    tags.Add("error.type", errorType);
+
+                histogram.Record(outcome.Elapsed.TotalSeconds, tags);
             }
             catch
             {
@@ -159,7 +180,7 @@ namespace Stunts
                         "{StuntType}.{Member} {Status} in {DurationMilliseconds} ms {Arguments}",
                         stuntType,
                         member,
-                        status,
+                        Status(outcome),
                         outcome.Elapsed.TotalMilliseconds,
                         projection.Format());
                 }
@@ -184,7 +205,7 @@ namespace Stunts
             if (meter == null)
                 throw new ArgumentNullException(nameof(meter));
 
-            return meter.CreateHistogram<double>("stunts.invocation.duration", unit: "ms");
+            return meter.CreateHistogram<double>("stunts.invocation.duration", unit: "s");
         }
 
         static string StuntType(object target)

@@ -6,10 +6,12 @@ using System.Runtime.ExceptionServices;
 namespace Stunts
 {
     /// <summary>
-    /// Contains a factory methods for <see cref="Ref{T}"/>.
+    /// Base class of <see cref="Ref{T}"/>, with factory methods for <see cref="Ref{T}"/>.
     /// </summary>
-    public class Ref
+    public abstract class Ref
     {
+        private protected Ref() { }
+
         /// <summary>
         /// Creates an instance of the <see cref="Ref{T}"/> class with the given <paramref name="value"/>.
         /// </summary>
@@ -53,7 +55,7 @@ namespace Stunts
     /// See https://docs.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/ref-returns.
     /// </remarks>
     /// <typeparam name="T">Type of reference to hold.</typeparam>
-    public class Ref<T> : Ref
+    public sealed class Ref<T> : Ref
     {
         T? value;
 

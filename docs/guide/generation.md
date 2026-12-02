@@ -25,7 +25,9 @@ They are written under `obj/`, in the folder of the Stunts generator.
 Optional parameters, inherited generic constraints, long signatures, `ref` and `out` arguments,
 spans and other ref structs, default interface members, events, indexers, and nested types.
 Ref-struct and pointer signatures need `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` (`ST009`).
-Ref-struct signatures also need .NET 9 and C# 13 or later (`ST023`).
+Ref-struct signatures also need .NET 9 and C# 13 or later (`ST023`): the holders that carry them
+through the pipeline (`StructRef<T>`, `SpanRef<T>`, `ReadOnlySpanRef<T>`) are in the .NET 9 build of
+`Stunts.dll`.
 
 What can't be proxied is reported at the call or the `[assembly: Stunt<T>]` attribute that asks
 for it: see [Diagnostics](diagnostics.md).

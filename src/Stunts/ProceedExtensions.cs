@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 namespace Stunts
 {
     /// <summary>
-    /// The settled result of one attempt performed by <see cref="ProceedExtension.Proceed"/>.
+    /// The settled result of one attempt performed by <see cref="ProceedExtensions.Proceed"/>.
     /// </summary>
     public readonly struct ProceedOutcome
     {
@@ -64,7 +64,7 @@ namespace Stunts
     /// <summary>
     /// Awaits task-returning members before the behavior inspects the result.
     /// </summary>
-    public static class ProceedExtension
+    public static class ProceedExtensions
     {
         /// <summary>
         /// Calls <paramref name="next"/> and passes the settled attempt to <paramref name="callback"/>.
@@ -113,7 +113,7 @@ namespace Stunts
 
                 if (result.Exception != null || (awaitable != null && result.ReturnValue is null))
                 {
-                    var error = result.Exception ?? new NullReferenceException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name));
+                    var error = result.Exception ?? new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name));
                     return Decide(ProceedOutcome.Failure(error, Elapsed(started), arguments), awaitable, synchronousFailure: true);
                 }
 
@@ -181,7 +181,7 @@ namespace Stunts
                     return new ValueTask<ProceedOutcome>(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), used));
                 if (result.ReturnValue is null)
                     return new ValueTask<ProceedOutcome>(ProceedOutcome.Failure(
-                        new NullReferenceException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name)),
+                        new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name)),
                         Elapsed(started),
                         used));
 

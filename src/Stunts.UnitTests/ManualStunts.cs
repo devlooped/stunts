@@ -115,7 +115,7 @@ namespace UnitTests
                     "*.editorconfig", SearchOption.TopDirectoryOnly));
 
             var driver = CSharpGeneratorDriver.Create(
-                new ISourceGenerator[] { new StuntGenerator().AsSourceGenerator(), new SignatureRefGenerator().AsSourceGenerator() },
+                new ISourceGenerator[] { new StuntGenerator().AsSourceGenerator() },
                 parseOptions: args.ParseOptions.WithLanguageVersion(LanguageVersion.Latest),
                 optionsProvider: options);
 

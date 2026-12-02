@@ -167,6 +167,32 @@ invocation too, and a behavior added before `ToObject()` sees it. `GuardBehavior
 pipeline return shape.
 `Scenarios/GuardBehavior.cs` covers the caller through the real generator.
 
+## Observability
+
+`ObservabilityBehavior` (`src/Stunts.Extensions`) calls `next` once through `Proceed`. Its telemetry
+names are part of the 1.0 API. The histogram `stunts.invocation.duration` records seconds (unit `s`)
+with the tags `stunts.type`, `stunts.member` and, when the call fails or is canceled, `error.type`
+(the full name of the exception type). The activity, named for the member, has `stunts.type`,
+`stunts.member`, `stunts.argument.<name>` for each argument the redaction keeps and, on failure,
+`error.type`; a canceled call leaves its status unset and has no `error.type`. The log event
+(`StuntInvocation`) keeps its message, with the outcome (`ok`, `error`, `canceled`) and the duration in
+milliseconds, and logs argument values by default. `docs/guide/extensions.md` lists the same names.
+
+## Runtime API shape
+
+The runtime types not meant as bases are sealed: `MethodInvocation`, `ArgumentCollection`,
+`BehaviorPipeline`, the built-in behaviors, `RecordedInvocation`, `Ref<T>`, `PointerRef`,
+`SpanRef<T>`, `ReadOnlySpanRef<T>`, and the records `MethodReturn`, `Argument<T>` and `ObjectArgument`,
+which keep their `init` setters so a behavior can change them. `Ref` is abstract with a
+`private protected` constructor. `CompiledStuntFactory` (Moq derives from it), `DefaultValueProvider`,
+`StructRef`, `StructRef<T>`, `StuntGeneratorAttribute` and the record `Argument` stay unsealed.
+
+`ArgumentCollection` has the fixed set of names of its parameters: setting an unknown name throws
+`KeyNotFoundException`, and an index outside them `ArgumentOutOfRangeException`. An argument count
+that does not match the method throws `TargetParameterCountException` everywhere (`MethodInvocation`,
+`MethodReturn`, `ArgumentCollection.Create`). `Proceed` reports a null awaitable as an
+`InvalidOperationException`, and so does `StructRef` for a holder used after it was invalidated.
+
 ## Test usage pattern
 
 Tests create the reference, configure behaviors on it, and assign the stunt to an explicitly
@@ -214,7 +240,7 @@ The packages are `Stunts` (`src/Stunts.Package`), `Stunts.CompiledProxy`, `Stunt
 packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.CompiledProxy` ships
 `Stunts.CodeAnalysis.dll` in `lib/netstandard2.0` (see "Standalone package").
 
-The `Stunts` package has `lib` (`netstandard2.0` and `net8.0`), `analyzers/dotnet`, `tools/5.0`,
+The `Stunts` package has `lib` (`netstandard2.0`, `net8.0` and `net9.0`), `analyzers/dotnet`, `tools/5.0`,
 `build/netstandard2.0` (`Stunts.props`, `Stunts.targets`, `Stunts.Version.props`,
 `Stunt.StaticFactory.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
 `Stunt.vb`, see "The Stunt API and transitive consumers"), and `contentFiles` for `Stunt.cs` and
@@ -304,7 +330,10 @@ members, which roots invocation metadata for trimming.
 `StuntFactory.Register(Assembly, IStuntFactory)` / `Unregister` / `GetFactory` scope factory
 registration per requesting assembly so assemblies using compile-time stunts and assemblies using
 `Stunts.DynamicProxy` coexist in the same process (with `StuntFactory.Default` and
-`StuntFactory.UseAmbient` still available as fallbacks/overrides).
+`StuntFactory.UseAmbient` still available as fallbacks/overrides). `StuntFactory` is a static
+class with the shape of `BehaviorPipelineFactory`: `UseAmbient` sets an async-local factory and
+restores the previous one on dispose, and the `Default` setters and both `UseAmbient` reject null.
+The first `Register` also sets `Default` while it is still `NotImplemented`.
 
 `CompiledStuntFactory` keeps an order-insensitive base+interfaces registry per requesting
 assembly (and by assembly name for cross-assembly registrations), partitioned by generator (see
@@ -322,15 +351,21 @@ fallbacks. Static constructors do not count as available instance constructors d
 
 `PublishAot`, `IsAotCompatible`, and `EnableAotAnalyzer` are compiler-visible properties.
 `ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts; `ST015`
-warns about generic intercepted methods and queryable defaults. Ref-struct holders are emitted only
-when the target runtime supports by-ref-like generics and the language version is C# 13 or later
-(`allows ref struct`). `RefStructHolders` is that condition, for `SignatureRefGenerator` and
-`UnsafeSignatureAnalyzer`, which reports `ST023` when a ref-struct signature has no holders. It
-reads the version from the `ParseOptions` by reflection, since `Stunts.CodeAnalysis` cannot
-reference the C# compiler assembly (`RS1038`).
+warns about generic intercepted methods and queryable defaults.
+
+The ref-struct holders `StructRef<T>`, `SpanRef<T>` and `ReadOnlySpanRef<T>` need `allows ref struct`,
+which does not compile for `netstandard2.0` or `net8.0` (`CS9240`), so `Stunts.csproj` targets
+`net9.0` too and compiles them under `NET9_0_OR_GREATER`, next to the non-generic `StructRef`. A stunt
+with a ref struct in a signature therefore needs a project on .NET 9 or later (which gets that build)
+and C# 13 or later (to pass a ref struct as their type argument). `RefStructHolders` is that
+condition: the compilation sees `Stunts.StructRef`1`, and the language version. `UnsafeSignatureAnalyzer`
+reports `ST023` when it does not hold. It reads the version from the `ParseOptions` by reflection, since
+`Stunts.CodeAnalysis` cannot reference the C# compiler assembly (`RS1038`). No generator adds the
+holders to the consuming assembly any more.
 Native AOT coverage includes .NET 8 and .NET 10.
-Keep the netstandard2.0 runtime for analyzer hosts and legacy consumers, and ship the net8.0
-runtime for Native AOT consumers.
+Keep the netstandard2.0 runtime for analyzer hosts and legacy consumers, ship the net8.0
+runtime for Native AOT consumers, and the net9.0 one for the ref-struct holders. `net9.0` is out of
+support, so `CheckEolTargetFramework` is off for that project.
 
 `UnsafeSignatureAnalyzer` reports `ST009` and `ST023` where a stunt is asked for: a call to a
 generator method, or a registration attribute of the assembly (`SymbolExtensions.IsRegistrationAttribute`,

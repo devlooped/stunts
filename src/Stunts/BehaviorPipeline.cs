@@ -11,7 +11,7 @@ namespace Stunts
     /// Encapsulates a list of <see cref="IStuntBehavior"/>s
     /// and manages calling them in the proper order with the right inputs.
     /// </summary>
-    public class BehaviorPipeline
+    public sealed class BehaviorPipeline
     {
         readonly BehaviorsCollection behaviors;
 

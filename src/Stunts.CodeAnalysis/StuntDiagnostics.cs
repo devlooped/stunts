@@ -90,17 +90,17 @@ namespace Stunts.CodeAnalysis
             helpLinkUri: HelpLink("ST022"));
 
         /// <summary>
-        /// Reports a stunt signature that uses a ref struct in a project where the generic
-        /// ref-struct holders are not added, because the target runtime or the language
-        /// version lacks the <c>allows ref struct</c> constraint.
+        /// Reports a stunt signature that uses a ref struct in a project that cannot use the
+        /// generic ref-struct holders: it does not target .NET 9 or later, whose builds of
+        /// Stunts.dll contain them, or its language version is before C# 13.
         /// </summary>
         public static DiagnosticDescriptor RefStructSignature { get; } = new DiagnosticDescriptor(
             "ST023", "Ref structs require .NET 9 and C# 13",
             "'{0}.{1}' uses a ref struct, which requires .NET 9 and C# 13 or later. {2}.",
             "Build", DiagnosticSeverity.Error, true,
             "A ref struct goes through the behavior pipeline in a StructRef<T>, SpanRef<T> or ReadOnlySpanRef<T> holder. " +
-            "The holders use the allows ref struct constraint, so they are added only when the target runtime " +
-            "(.NET 9 or later) and the language version (C# 13 or later) support it. Without them, the generated stunt does not compile.",
+            "The holders use the allows ref struct constraint, so only the .NET 9 and later builds of Stunts.dll contain them, " +
+            "and passing a ref struct as their type argument needs C# 13 or later. Without them, the generated stunt does not compile.",
             helpLinkUri: HelpLink("ST023"));
 
         /// <summary>

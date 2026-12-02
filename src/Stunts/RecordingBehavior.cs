@@ -10,7 +10,7 @@ namespace Stunts
     /// Simple behavior that keeps track of all invocations.
     /// </summary>
     [DebuggerDisplay("Count = {Invocations.Count}")]
-    public class RecordingBehavior : IStuntBehavior
+    public sealed class RecordingBehavior : IStuntBehavior
     {
         readonly RecordedInvocationCollection invocations = new();
 
@@ -85,7 +85,7 @@ namespace Stunts
         /// <summary>
         /// A recorded invocation.
         /// </summary>
-        public class RecordedInvocation
+        public sealed class RecordedInvocation
         {
             /// <summary>
             /// Creates a recorded invocation entry.
@@ -107,7 +107,7 @@ namespace Stunts
             /// <summary>
             /// Provides a friendly rendering of the recorded invocation.
             /// </summary>
-            public override string ToString() => Return.ToString();
+            public override string ToString() => Return.ToString() ?? string.Empty;
         }
     }
 }

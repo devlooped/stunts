@@ -36,7 +36,7 @@ namespace Stunts
     /// <see cref="ICloneable"/>, so plain instance registrations are cloned per stunt.
     /// </para>
     /// </remarks>
-    public class NotifyPropertyChangeBehavior : IStuntBehavior, ICloneable
+    public sealed class NotifyPropertyChangeBehavior : IStuntBehavior, ICloneable
     {
         readonly object gate = new object();
         readonly Dictionary<string, object?> lastValues = new Dictionary<string, object?>(StringComparer.Ordinal);

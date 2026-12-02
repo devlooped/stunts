@@ -258,7 +258,8 @@ preserve constructors and invocation metadata, and generated typed factories
 provide `DefaultValueBehavior` defaults without runtime generic instantiation. Interfaces,
 classes, delegates, additional interfaces, constructor interception, default interface members,
 and closed generic targets are supported.
-Ref-struct holders additionally require .NET 9 and C# 13 or later for by-ref-like generics.
+Ref-struct signatures additionally require .NET 9 and C# 13 or later: the holders that carry ref
+structs through the pipeline are in the .NET 9 build of `Stunts.dll`.
 Ref-struct and pointer signatures require unsafe blocks.
 
 Set `<PublishAot>true</PublishAot>` to publish a native executable. `IsAotCompatible` or

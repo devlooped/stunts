@@ -33,9 +33,9 @@ namespace Stunts
         {
             var argument = arguments[index];
             if (argument is Argument<T> typed)
-                arguments[argument.Parameter.Name] = typed.WithValue(value);
+                arguments[argument.Name] = typed.WithValue(value);
             else
-                arguments[argument.Parameter.Name] = argument.WithRawValue(value);
+                arguments[argument.Name] = argument.WithRawValue(value);
 
             return arguments;
         }
@@ -87,7 +87,7 @@ namespace Stunts
                     type.GetGenericTypeDefinition() == typeof(Nullable<>))
                     return default!;
                 else if (type.IsValueType)
-                    return (T)ValueConversion.Validate(value, argument.Parameter.Name, type)!;
+                    return (T)ValueConversion.Validate(value, argument.Name, type)!;
 
                 throw new ArgumentNullException(argument.Parameter.Name, ThisAssembly.Strings.ValueIsNull(argument.Parameter.Name));
             }
@@ -112,7 +112,7 @@ namespace Stunts
                     type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Nullable<>))
                     return default;
 
-                return (T?)ValueConversion.Validate(value, argument.Parameter.Name, type);
+                return (T?)ValueConversion.Validate(value, argument.Name, type);
             }
 
             if (type.IsAssignableFrom(value.GetType()))

@@ -68,7 +68,7 @@ namespace Stunts
             foreach (var slot in slots)
             {
                 if (!slot.Dropped)
-                    activity.SetTag("arg." + slot.Name, slot.Display);
+                    activity.SetTag("stunts.argument." + slot.Name, slot.Display);
             }
         }
 

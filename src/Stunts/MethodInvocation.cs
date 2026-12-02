@@ -12,9 +12,9 @@ namespace Stunts
     /// <summary>
     /// Default implementation of <see cref="IMethodInvocation"/>.
     /// </summary>
-    public partial class MethodInvocation : IEquatable<MethodInvocation>, IMethodInvocation
+    public sealed partial class MethodInvocation : IEquatable<MethodInvocation>, IMethodInvocation
     {
-        readonly MethodInvoker implementation;
+        readonly InvokeHandler implementation;
         Dictionary<string, object>? context;
         HashSet<Type>? skipBehaviors;
 
@@ -54,7 +54,7 @@ namespace Stunts
         /// <param name="target">The target object where the invocation is being performed.</param>
         /// <param name="method">The method being invoked.</param>
         /// <param name="implementation">Delegate that invokes the member on a target.</param>
-        public MethodInvocation(object target, MethodBase method, MethodInvoker implementation)
+        public MethodInvocation(object target, MethodBase method, InvokeHandler implementation)
             : this(target, method, implementation, ArgumentCollection.Empty)
         {
         }
@@ -66,7 +66,7 @@ namespace Stunts
         /// <param name="method">The method being invoked.</param>
         /// <param name="implementation">Delegate that invokes the member on a target.</param>
         /// <param name="arguments">The arguments of the method invocation.</param>
-        public MethodInvocation(object target, MethodBase method, MethodInvoker implementation, IArgumentCollection arguments)
+        public MethodInvocation(object target, MethodBase method, InvokeHandler implementation, IArgumentCollection arguments)
         {
             // TODO: validate that arguments length and type match the method info?
             Target = target ?? throw new ArgumentNullException(nameof(target));
@@ -94,7 +94,7 @@ namespace Stunts
         public object Target { get; }
 
         /// <inheritdoc />
-        public HashSet<Type> SkipBehaviors => skipBehaviors ??= new HashSet<Type>();
+        public ISet<Type> SkipBehaviors => skipBehaviors ??= new HashSet<Type>();
 
         internal bool HasSkipBehaviors => skipBehaviors != null && skipBehaviors.Count > 0;
 
@@ -236,8 +236,8 @@ namespace Stunts
         /// equality for all <see cref="Arguments"/>.
         /// </summary>
         /// <returns><see langword="true"/> if the invocations are equal, <see langword="false"/> otherwise.</returns>
-        public bool Equals(MethodInvocation other)
-            => Equals((IMethodInvocation)other);
+        public bool Equals(MethodInvocation? other)
+            => Equals((IMethodInvocation?)other);
 
         /// <summary>
         /// Tests the current invocation against another for equality, taking into account the target object 
@@ -245,7 +245,7 @@ namespace Stunts
         /// equality for all <see cref="Arguments"/>.
         /// </summary>
         /// <returns><see langword="true"/> if the invocations are equal, <see langword="false"/> otherwise.</returns>
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
             => Equals(obj as IMethodInvocation);
 
         /// <summary>

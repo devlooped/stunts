@@ -9,7 +9,7 @@ namespace Stunts.UnitTests
         static readonly MethodInfo Add = typeof(Calculator).GetMethod(nameof(Calculator.Add))!;
         static readonly ConstructorInfo Constructor = typeof(Calculator).GetConstructor(Type.EmptyTypes)!;
 
-        static readonly MethodInvoker Invoker = (target, call) =>
+        static readonly InvokeHandler Invoker = (target, call) =>
         {
             var calculator = (Calculator)target;
             return call.CreateValueReturn(calculator.Add(

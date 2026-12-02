@@ -16,7 +16,7 @@
     <CompilerVisibleProperty Include="StuntsCacheDir" />
   </ItemGroup>
 
-  <!-- The ref-struct generator skips its source unless both are true. -->
+  <!-- The analyzers read these on every project (ST009, ST015, ST016), compile-time stunts or not. -->
   <ItemGroup>
     <CompilerVisibleProperty Include="EnableCompileTimeStunts" />
     <CompilerVisibleProperty Include="AllowUnsafeBlocks" />

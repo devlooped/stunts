@@ -74,12 +74,12 @@ namespace Stunts
             // Private, protected, and private protected nested types are inherited
             // by a stunt nested in the declaring type, so the runtime name matches.
             if (baseType.IsNested && (baseType.IsNestedPrivate || baseType.IsNestedFamily || baseType.IsNestedFamANDAssem))
-                return baseType.DeclaringType.FullName + "+" + name;
+                return baseType.DeclaringType!.FullName + "+" + name;
 
             return GetNamespace(rootNamespace, baseType.Namespace) + "." + name;
         }
 
-        static string GetNamespace(string rootNamespace, string typeNamespace)
+        static string GetNamespace(string rootNamespace, string? typeNamespace)
             => string.IsNullOrEmpty(typeNamespace) ? rootNamespace : rootNamespace + "." + typeNamespace;
     }
 
