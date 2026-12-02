@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -447,6 +448,23 @@ namespace Stunts.UnitTests
                 Assert.Equal($"https://www.devlooped.com/stunts/guide/diagnostics/#{anchor}", descriptor.HelpLinkUri);
                 Assert.Contains($"<a id=\"{anchor}\"></a>", diagnosticsDoc, StringComparison.Ordinal);
             }
+
+            // Every documented id is reported by an analyzer or the generator (a descriptor), by the
+            // build targets, or is reserved: an id that is no longer reported is never reused.
+            var targets = File.ReadAllText(Path.Combine(repoRoot, "src", "Stunts.Package", "Stunts.targets"));
+            var fromTargets = Regex.Matches(targets, "Code=\"(ST\\d{3})\"").Select(match => match.Groups[1].Value);
+            var rows = diagnosticsDoc.Split('\n')
+                .Select(line => (Line: line, Anchor: Regex.Match(line, "<a id=\"st(\\d{3})\"></a>")))
+                .Where(row => row.Anchor.Success)
+                .Select(row => (Id: "ST" + row.Anchor.Groups[1].Value, Reserved: row.Line.Contains("| Reserved |", StringComparison.Ordinal)))
+                .ToList();
+            var reserved = rows.Where(row => row.Reserved).Select(row => row.Id).ToList();
+
+            Assert.Equal(["ST005"], reserved);
+            Assert.DoesNotContain(descriptors, descriptor => reserved.Contains(descriptor.Id));
+            Assert.Equal(
+                rows.Select(row => row.Id).OrderBy(id => id, StringComparer.Ordinal),
+                descriptors.Select(descriptor => descriptor.Id).Concat(fromTargets).Concat(reserved).Distinct().OrderBy(id => id, StringComparer.Ordinal));
         }
 
         [AttributeUsage(AttributeTargets.Method)]

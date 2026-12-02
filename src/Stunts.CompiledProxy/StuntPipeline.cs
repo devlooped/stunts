@@ -276,7 +276,7 @@ namespace Stunts
                 {
                     context.ReportDiagnostic(
                         Diagnostic.Create(
-                            StuntDiagnostics.BaseTypeNoContructor,
+                            StuntDiagnostics.BaseTypeNoConstructor,
                             source.GetLocation(),
                             candidate[0].Name));
                     continue;

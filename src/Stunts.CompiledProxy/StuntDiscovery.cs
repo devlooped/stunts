@@ -176,10 +176,10 @@ namespace Stunts
                 if (FindNode(compilation, item.Location, item.RawKind, cancellationToken) is not SyntaxNode node)
                     continue;
 
-                foreach (var (source, candidate) in providers[item.ProviderIndex].GetCandidates(node, context))
+                foreach (var (source, types) in providers[item.ProviderIndex].GetCandidates(node, context))
                 {
-                    if (candidate is { Length: > 0 } && candidate.All(CanGenerateFor))
-                        yield return (source, candidate.Select(type => (INamedTypeSymbol)type.WithNullableAnnotation(NullableAnnotation.None)).ToArray(), own);
+                    if (!types.IsDefaultOrEmpty && types.All(CanGenerateFor))
+                        yield return (source, types.Select(type => (INamedTypeSymbol)type.WithNullableAnnotation(NullableAnnotation.None)).ToArray(), own);
                 }
             }
         }

@@ -18,11 +18,6 @@ namespace Stunts.Processors
     public class CSharpRewrite : ISyntaxProcessor
     {
         /// <summary>
-        /// Applies to <see cref="LanguageNames.CSharp"/> only.
-        /// </summary>
-        public string Language { get; } = LanguageNames.CSharp;
-
-        /// <summary>
         /// Runs in the third phase of codegen, <see cref="ProcessorPhase.Rewrite"/>.
         /// </summary>
         public ProcessorPhase Phase => ProcessorPhase.Rewrite;

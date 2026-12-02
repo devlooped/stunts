@@ -13,51 +13,10 @@ namespace Stunts.CodeAnalysis
     public static class SymbolExtensions
     {
         /// <summary>
-        /// Retrieves the distinct set of symbols that can be intercepted from the 
-        /// given list, by inspecting each one and all its properties and methods 
-        /// recursively looking for symbols that can be intercepted via codegen.
-        /// </summary>
-        /// <param name="symbols"></param>
-        /// <returns></returns>
-        public static ImmutableHashSet<INamedTypeSymbol> InterceptableRecursively(this IEnumerable<INamedTypeSymbol> symbols)
-        {
-            var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-            foreach (var symbol in symbols)
-            {
-                CollectSymbols(symbol, set);
-            }
-            return set.ToImmutableHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        }
-
-        static void CollectSymbols(INamedTypeSymbol symbol, HashSet<INamedTypeSymbol> set)
-        {
-            var members = symbol.GetMembers();
-            // We only collect method return types and property types.
-            // TODO: collecting byref/out  method parameters would be 
-            // needed too to set their default values to mocks also...
-            var candidates = members
-                .OfType<IMethodSymbol>()
-                .Where(s => !s.ReturnsVoid && s.ReturnType.CanBeIntercepted())
-                .Select(s => s.ReturnType)
-                .Concat(members
-
-                .OfType<IPropertySymbol>()
-                .Where(s => s.Type.CanBeIntercepted())
-                .Select(s => s.Type))
-                .OfType<INamedTypeSymbol>();
-
-            foreach (var candidate in candidates)
-            {
-                if (set.Add(candidate))
-                    CollectSymbols(candidate, set);
-            }
-        }
-
-        /// <summary>
         /// Whether the attribute class is the given registration attribute, such as
         /// <see cref="StuntAttribute{T}"/>, with any number of type arguments.
         /// </summary>
-        public static bool IsRegistrationAttribute(this INamedTypeSymbol type, Type registrationAttribute)
+        internal static bool IsRegistrationAttribute(this INamedTypeSymbol type, Type registrationAttribute)
         {
             var name = registrationAttribute.Name;
             var tick = name.IndexOf('`');
@@ -74,7 +33,7 @@ namespace Stunts.CodeAnalysis
         /// interface implementations are the rest.
         /// </summary>
         /// <exception cref="ArgumentException">The list of types is invalid for a generator invocation.</exception>
-        public static (INamedTypeSymbol? baseType, ImmutableArray<INamedTypeSymbol> additionalInterfaces) ValidateGeneratorTypes(this IEnumerable<INamedTypeSymbol> types)
+        internal static (INamedTypeSymbol? baseType, ImmutableArray<INamedTypeSymbol> additionalInterfaces) ValidateGeneratorTypes(this IEnumerable<INamedTypeSymbol> types)
         {
             var symbols = types.ToArray();
             if (symbols.Length == 0)
@@ -121,7 +80,7 @@ namespace Stunts.CodeAnalysis
         /// </summary>
         /// <param name="types">The types in use by the generator.</param>
         /// <param name="result">The result of splitting the base type and the additional interfaces from the <paramref name="types"/>.</param>
-        public static bool TryValidateGeneratorTypes(this IEnumerable<ITypeSymbol> types,
+        internal static bool TryValidateGeneratorTypes(this IEnumerable<ITypeSymbol> types,
             out (INamedTypeSymbol? baseType, ImmutableArray<INamedTypeSymbol> additionalInterfaces) result)
         {
             var symbols = types.ToArray();

@@ -14,7 +14,7 @@ namespace Stunts
     /// The context used when running <see cref="ISyntaxProcessor"/>
     /// in the generation pipeline.
     /// </summary>
-    public record ProcessorContext
+    public sealed record ProcessorContext
     {
         readonly AnalyzerConfigOptionsProvider? analyzerConfigOptions;
         readonly Action<string, SourceText>? addSource;
@@ -49,7 +49,7 @@ namespace Stunts
         /// available. As user code can depend on the results of generation, it is possible that
         /// this compilation will contain errors.
         /// </remarks>
-        public Compilation Compilation { get; init; }
+        public Compilation Compilation { get; internal init; }
 
         /// <summary>
         /// The naming convention applied to generated types.

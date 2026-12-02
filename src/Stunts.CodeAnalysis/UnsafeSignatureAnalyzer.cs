@@ -5,9 +5,8 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
-using Stunts.CodeAnalysis;
 
-namespace Stunts
+namespace Stunts.CodeAnalysis
 {
     /// <summary>
     /// Reports when a stunt signature uses a ref struct or pointer while compile-time
@@ -23,7 +22,7 @@ namespace Stunts
     public class UnsafeSignatureAnalyzer : DiagnosticAnalyzer
     {
         readonly Type generatorAttribute;
-        readonly Type registrationAttribute;
+        readonly Type? registrationAttribute;
 
         /// <summary>
         /// Instantiates the analyzer for invocations annotated with <see cref="StuntGeneratorAttribute"/>
@@ -32,14 +31,20 @@ namespace Stunts
         public UnsafeSignatureAnalyzer() : this(typeof(StuntGeneratorAttribute)) { }
 
         /// <summary>
-        /// Customizes the analyzer by specifying a custom generator attribute.
+        /// Customizes the analyzer by specifying a custom generator attribute. Like the generator,
+        /// it reads the registrations of <see cref="StuntAttribute{T}"/> for the
+        /// <see cref="StuntGeneratorAttribute"/> only, and none for any other generator attribute.
         /// </summary>
-        protected UnsafeSignatureAnalyzer(Type generatorAttribute) : this(generatorAttribute, typeof(StuntAttribute<>)) { }
+        protected UnsafeSignatureAnalyzer(Type generatorAttribute)
+            : this(generatorAttribute, StuntClosure.DefaultRegistrationAttribute(generatorAttribute)) { }
 
         /// <summary>
         /// Customizes the analyzer by specifying custom generator and registration attributes.
         /// </summary>
-        protected UnsafeSignatureAnalyzer(Type generatorAttribute, Type registrationAttribute)
+        /// <param name="generatorAttribute">The attribute that flags generator methods.</param>
+        /// <param name="registrationAttribute">The generic assembly attribute whose type arguments
+        /// request stunts, or <see langword="null"/> for none, as configured on the generator.</param>
+        protected UnsafeSignatureAnalyzer(Type generatorAttribute, Type? registrationAttribute)
             => (this.generatorAttribute, this.registrationAttribute) = (generatorAttribute, registrationAttribute);
 
         /// <inheritdoc/>
@@ -57,6 +62,9 @@ namespace Stunts
                     return;
 
                 start.RegisterOperationAction(operation => AnalyzeInvocation(operation, closure), OperationKind.Invocation);
+
+                if (registrationAttribute == null)
+                    return;
 
                 // The stunts asked for with the registration attribute, as in [assembly: Stunt<T>].
                 Dictionary<SyntaxTree, List<(ImmutableArray<ITypeSymbol> Types, SyntaxReference Syntax)>>? registrations = null;

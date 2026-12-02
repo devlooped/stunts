@@ -400,7 +400,6 @@ namespace Stunts.UnitTests
 
             public ThrowingProcessor(string marker) => this.marker = marker;
 
-            public string Language => LanguageNames.CSharp;
             public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
             public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)

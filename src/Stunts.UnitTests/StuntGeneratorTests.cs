@@ -1063,7 +1063,7 @@ namespace UnitTests
 
             var diagnostic = diagnostics.First();
 
-            Assert.Equal(StuntDiagnostics.BaseTypeNoContructor.Id, diagnostic.Id);
+            Assert.Equal(StuntDiagnostics.BaseTypeNoConstructor.Id, diagnostic.Id);
             Assert.Equal(8, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
         }
 

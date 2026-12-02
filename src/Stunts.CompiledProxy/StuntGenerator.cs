@@ -14,7 +14,7 @@ namespace Stunts
     /// source generators that wish to customize the process for their own flavors of stunts.
     /// </summary>
     [Generator(LanguageNames.CSharp)]
-    public record StuntGenerator : IIncrementalGenerator
+    public sealed record StuntGenerator : IIncrementalGenerator
     {
         ImmutableArray<IStuntCandidatesProvider> candidateProviders = ImmutableArray<IStuntCandidatesProvider>.Empty;
         Type? registrationAttribute;
@@ -114,7 +114,7 @@ namespace Stunts
         /// </remarks>
         public Type? RegistrationAttribute
         {
-            get => registrationAttribute ?? (GeneratorAttribute == DefaultGeneratorAttribute ? DefaultRegistrationAttribute : null);
+            get => registrationAttribute ?? StuntClosure.DefaultRegistrationAttribute(GeneratorAttribute);
             init => registrationAttribute = value;
         }
 

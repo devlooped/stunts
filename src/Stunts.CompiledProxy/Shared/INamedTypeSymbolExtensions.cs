@@ -3,11 +3,12 @@ using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 
-namespace Microsoft.CodeAnalysis.Shared.Extensions;
+namespace Stunts.CodeAnalysis;
 
 /// <summary>
-/// The overridable-member query Stunt used to reflect out of the Workspaces assembly.
-/// Same namespace and name, implemented with the public symbol API only.
+/// Finds the members a stunt overrides or implements: the overridable members of its base
+/// types, the interface members it has not implemented yet, and the members whose
+/// implementation is a default interface member.
 /// </summary>
 public static class INamedTypeSymbolExtensions
 {
