@@ -81,7 +81,7 @@ namespace Stunts.UnitTests
         public void ConstructorInterceptionNotSupported()
         {
             using var ambient = BehaviorPipelineFactory.UseAmbient(new RecordingBehaviorPipelineFactory());
-            StuntFactory.LocalDefault = new DynamicStuntFactory();
+            using var factory = StuntFactory.UseAmbient(new DynamicStuntFactory());
 
             var stunt = Stunt.For<ICalculator>();
             _ = stunt.ToObject();

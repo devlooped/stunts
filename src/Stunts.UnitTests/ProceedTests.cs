@@ -143,7 +143,7 @@ namespace Stunts.UnitTests
             var result = Proceed(nameof(ISample.GetAsync), (invocation, next) => invocation.CreateValueReturn(missing), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(outcome));
 
-            var exception = Assert.IsType<NullReferenceException>(result.Exception);
+            var exception = Assert.IsType<InvalidOperationException>(result.Exception);
             Assert.Contains(nameof(ISample.GetAsync), exception.Message);
         }
 

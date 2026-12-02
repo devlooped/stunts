@@ -4,14 +4,14 @@ using Xunit;
 
 namespace Stunts.UnitTests
 {
-    public class MethodInvokerTests
+    public class InvokeHandlerTests
     {
         static readonly MethodInfo AddMethod = typeof(Adder).GetMethod(nameof(Adder.Add))!;
         static readonly MethodInfo TryAddMethod = typeof(Adder).GetMethod(nameof(Adder.TryAdd))!;
         static readonly MethodInfo InterfaceAddMethod = typeof(IAdder).GetMethod(nameof(IAdder.Add))!;
 
         // An interface member has no base body. The stunt target throws; any other instance runs the member.
-        static readonly MethodInvoker InterfaceAdd = (target, call) =>
+        static readonly InvokeHandler InterfaceAdd = (target, call) =>
         {
             if (ReferenceEquals(target, call.Target))
                 throw new NotImplementedException(call.ToString());
@@ -145,7 +145,7 @@ namespace Stunts.UnitTests
         {
             var stunt = new StuntAdder();
             var missing = Assert.Throws<ArgumentNullException>(() =>
-                new MethodInvocation(stunt, AddMethod, (MethodInvoker)null!, ArgumentCollection.Create(AddMethod.GetParameters(), 2, 3)));
+                new MethodInvocation(stunt, AddMethod, (InvokeHandler)null!, ArgumentCollection.Create(AddMethod.GetParameters(), 2, 3)));
             Assert.Equal("implementation", missing.ParamName);
 
             var target = Assert.Throws<ArgumentNullException>(() => AddCall(stunt, 2, 3).Invoke(null!));
@@ -171,8 +171,8 @@ namespace Stunts.UnitTests
 
         public class StuntAdder : Adder
         {
-            public MethodInvoker AddInvoker { get; }
-            public MethodInvoker TryAddInvoker { get; }
+            public InvokeHandler AddInvoker { get; }
+            public InvokeHandler TryAddInvoker { get; }
 
             public StuntAdder()
             {

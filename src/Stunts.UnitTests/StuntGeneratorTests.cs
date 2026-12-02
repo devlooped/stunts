@@ -894,7 +894,7 @@ public static class Test
                             var value = test.captured.Value;
                             return false;
                         }
-                        catch (AccessViolationException) { return true; }
+                        catch (InvalidOperationException) { return true; }
                     }
                 }
                 """);
@@ -1488,7 +1488,7 @@ public class BaseTypeInternalCtor
             if (aotProperty != null)
                 optionsProvider = new AotOptionsProvider(optionsProvider, "build_property." + aotProperty, aotEnabled);
             var driver = CSharpGeneratorDriver.Create(
-                new ISourceGenerator[] { new StuntGenerator().AsSourceGenerator(), new SignatureRefGenerator().AsSourceGenerator() }
+                new ISourceGenerator[] { new StuntGenerator().AsSourceGenerator() }
                     .Concat(generators ?? Array.Empty<ISourceGenerator>()),
                 parseOptions: parseOptions,
                 optionsProvider: optionsProvider);

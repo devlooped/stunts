@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -43,18 +44,17 @@ namespace Stunts.UnitTests
 
             var sample = Assert.Single(observed.Samples);
             Assert.Equal("stunts.invocation.duration", observed.InstrumentName);
-            Assert.Equal("ms", observed.Unit);
+            Assert.Equal("s", observed.Unit);
             Assert.True(sample.Value >= 0);
-            Assert.Equal("ok", Tag(sample.Tags, "status"));
-            Assert.Equal(nameof(IObservabilityOrders.Count), Tag(sample.Tags, "member.name"));
-            Assert.Equal(orders.GetType().FullName, Tag(sample.Tags, "stunt.type"));
-            Assert.DoesNotContain(sample.Tags, tag => tag.Key.StartsWith("arg.", StringComparison.Ordinal));
+            Assert.Equal(nameof(IObservabilityOrders.Count), Tag(sample.Tags, "stunts.member"));
+            Assert.Equal(orders.GetType().FullName, Tag(sample.Tags, "stunts.type"));
+            Assert.Equal(new[] { "stunts.type", "stunts.member" }, sample.Tags.Select(tag => tag.Key));
 
             var activity = Assert.Single(observed.Activities);
             Assert.Equal(nameof(IObservabilityOrders.Count), activity.OperationName);
             Assert.Equal("Stunts", activity.Source.Name);
             Assert.Equal(ActivityStatusCode.Ok, activity.Status);
-            Assert.Equal("m1", activity.GetTagItem("arg.sku"));
+            Assert.Equal("m1", activity.GetTagItem("stunts.argument.sku"));
 
             var entry = Assert.Single(observed.Logger.Entries);
             Assert.Equal(LogLevel.Information, entry.Level);
@@ -81,7 +81,7 @@ namespace Stunts.UnitTests
 
             Assert.Equal(7, await pending);
             var sample = Assert.Single(observed.Samples);
-            Assert.True(sample.Value >= waited - 15, $"duration {sample.Value} ms, waited {waited} ms");
+            Assert.True(sample.Value * 1000 >= waited - 15, $"duration {sample.Value * 1000} ms, waited {waited} ms");
             Assert.Equal(nameof(IObservabilityOrders.TrackAsync), Assert.Single(observed.Activities).OperationName);
         }
 
@@ -117,8 +117,8 @@ namespace Stunts.UnitTests
             Assert.DoesNotContain("card", entry.Message, StringComparison.Ordinal);
             Assert.Contains("amount=12.5", entry.Message, StringComparison.Ordinal);
             var activity = Assert.Single(observed.Activities);
-            Assert.Null(activity.GetTagItem("arg.card"));
-            Assert.Equal(12.5m, activity.GetTagItem("arg.amount"));
+            Assert.Null(activity.GetTagItem("stunts.argument.card"));
+            Assert.Equal(12.5m, activity.GetTagItem("stunts.argument.amount"));
         }
 
         public void ReplaceShowsTheDisplayValue()
@@ -132,7 +132,7 @@ namespace Stunts.UnitTests
 
             Assert.Equal("4111111111111111", target.Card);
             Assert.Contains("card=***", Assert.Single(observed.Logger.Entries).Message, StringComparison.Ordinal);
-            Assert.Equal("***", Assert.Single(observed.Activities).GetTagItem("arg.card"));
+            Assert.Equal("***", Assert.Single(observed.Activities).GetTagItem("stunts.argument.card"));
         }
 
         public void SynchronousExceptionIsRecordedThenPropagates()
@@ -144,11 +144,13 @@ namespace Stunts.UnitTests
             var actual = Assert.Throws<InvalidOperationException>(() => orders.Count("m1"));
 
             Assert.Same(thrown, actual);
-            Assert.Equal("error", Tag(Assert.Single(observed.Samples).Tags, "status"));
+            Assert.Equal(thrown.GetType().FullName, Tag(Assert.Single(observed.Samples).Tags, "error.type"));
             var entry = Assert.Single(observed.Logger.Entries);
             Assert.Equal(LogLevel.Error, entry.Level);
             Assert.Same(thrown, entry.Exception);
-            Assert.Equal(ActivityStatusCode.Error, Assert.Single(observed.Activities).Status);
+            var failed = Assert.Single(observed.Activities);
+            Assert.Equal(ActivityStatusCode.Error, failed.Status);
+            Assert.Equal(thrown.GetType().FullName, failed.GetTagItem("error.type"));
         }
 
         public async Task CanceledTaskRecordsCanceledStatus()
@@ -158,9 +160,11 @@ namespace Stunts.UnitTests
 
             await Assert.ThrowsAsync<TaskCanceledException>(() => orders.TrackAsync("ord-1"));
 
-            Assert.Equal("canceled", Tag(Assert.Single(observed.Samples).Tags, "status"));
+            Assert.Equal(typeof(TaskCanceledException).FullName, Tag(Assert.Single(observed.Samples).Tags, "error.type"));
             Assert.Equal(LogLevel.Warning, Assert.Single(observed.Logger.Entries).Level);
-            Assert.Equal(ActivityStatusCode.Unset, Assert.Single(observed.Activities).Status);
+            var canceled = Assert.Single(observed.Activities);
+            Assert.Equal(ActivityStatusCode.Unset, canceled.Status);
+            Assert.Null(canceled.GetTagItem("error.type"));
         }
 
         public void InnerRetriesShareOneSampleAndOneActivity()
@@ -233,7 +237,7 @@ namespace Stunts.UnitTests
         public void NullLoggerOrMeterThrows()
         {
             using var meter = new Meter(nameof(NullLoggerOrMeterThrows));
-            var histogram = meter.CreateHistogram<double>("stunts.invocation.duration", "ms");
+            var histogram = meter.CreateHistogram<double>("stunts.invocation.duration", "s");
 
             Assert.Throws<ArgumentNullException>(() => new ObservabilityBehavior(null!, meter));
             Assert.Throws<ArgumentNullException>(() => new ObservabilityBehavior(new ListLogger(), (Meter)null!));
@@ -299,7 +303,7 @@ namespace Stunts.UnitTests
                 if (builtIn)
                     Behavior = new ObservabilityBehavior(log, meter);
                 else
-                    Behavior = new ObservabilityBehavior(log, meter.CreateHistogram<double>("stunts.invocation.duration", "ms"), Traces);
+                    Behavior = new ObservabilityBehavior(log, meter.CreateHistogram<double>("stunts.invocation.duration", "s"), Traces);
             }
 
             public ActivitySource Traces { get; }

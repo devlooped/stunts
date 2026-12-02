@@ -7,30 +7,28 @@ using Microsoft.CodeAnalysis;
 namespace Stunts
 {
     /// <summary>
-    /// What <c>StructRef&lt;T&gt;</c>, <c>SpanRef&lt;T&gt;</c> and <c>ReadOnlySpanRef&lt;T&gt;</c> need from a
-    /// project: the <c>allows ref struct</c> constraint, in the language and in the runtime.
+    /// What a stunt with a ref struct in a signature needs from a project: <c>StructRef&lt;T&gt;</c>,
+    /// <c>SpanRef&lt;T&gt;</c> and <c>ReadOnlySpanRef&lt;T&gt;</c>, which the .NET 9 and later builds of
+    /// Stunts.dll contain, and C# 13 or later, to pass a ref struct as their type argument.
+    /// The generated stunt does not compile without both.
     /// </summary>
-    /// <remarks>
-    /// <see cref="SignatureRefGenerator"/> adds the holders only when both are supported, and a
-    /// stunt with a ref struct in a signature does not compile without them.
-    /// </remarks>
     static class RefStructHolders
     {
         // LanguageVersion.CSharp13, the first version with the allows ref struct constraint.
         const int AllowsRefStruct = 1300;
         static readonly ConcurrentDictionary<Type, PropertyInfo?> languageVersionProperty = new();
 
-        /// <summary>Both the language version and the runtime support the holders.</summary>
+        /// <summary>The compilation references the holders and its language version can use them.</summary>
         public static bool Supported(Compilation compilation, ParseOptions parseOptions)
-            => SupportedByLanguage(parseOptions) && SupportedByRuntime(compilation);
+            => SupportedByLanguage(parseOptions) && Referenced(compilation);
 
         /// <summary>The language version is C# 13 or later.</summary>
         public static bool SupportedByLanguage(ParseOptions parseOptions)
             => LanguageVersion(parseOptions) >= AllowsRefStruct;
 
-        /// <summary>The target runtime has by-ref-like generics (.NET 9 or later).</summary>
-        public static bool SupportedByRuntime(Compilation compilation)
-            => compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics);
+        /// <summary>The compilation sees <c>Stunts.StructRef&lt;T&gt;</c>, so it targets .NET 9 or later.</summary>
+        public static bool Referenced(Compilation compilation)
+            => compilation.GetTypeByMetadataName("Stunts.StructRef`1") is not null;
 
         // The effective C# version, as the number of its LanguageVersion value. This assembly
         // cannot reference the C# compiler assembly (RS1038), so the property of

@@ -140,7 +140,7 @@ namespace Stunts.UnitTests
                     ? invocation.CreateValueReturn(default(Task<int>))
                     : invocation.CreateValueReturn(1)));
 
-            Assert.Throws<NullReferenceException>(() => worker.WorkAsync(1).GetAwaiter().GetResult());
+            Assert.Throws<InvalidOperationException>(() => worker.WorkAsync(1).GetAwaiter().GetResult());
             Assert.Equal(1, worker.Work(1));
         }
 

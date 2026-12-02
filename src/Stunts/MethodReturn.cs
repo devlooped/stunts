@@ -12,7 +12,7 @@ namespace Stunts
     /// Represents the returned value(s) or exception from a method 
     /// invocation.
     /// </summary>
-    public record MethodReturn : IMethodReturn
+    public sealed record MethodReturn : IMethodReturn
     {
         readonly IMethodInvocation invocation;
 
@@ -26,7 +26,7 @@ namespace Stunts
         {
             var meta = MethodMetadata.Get(invocation.MethodBase);
             if (meta.Parameters.Length != arguments.Count)
-                throw new ArgumentException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Length, arguments.Count), nameof(arguments));
+                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Length, arguments.Count));
 
             this.invocation = invocation;
 
@@ -83,7 +83,7 @@ namespace Stunts
                     .Append(
                         ReturnValue == null ? "null" :
                         r.ReturnType == typeof(string) ? $"\"{ReturnValue}\"" :
-                        r.ReturnType == typeof(bool) ? ReturnValue.ToString().ToLowerInvariant() :
+                        r.ReturnType == typeof(bool) ? ReturnValue.ToString()?.ToLowerInvariant() :
                         ReturnValue);
             }
 

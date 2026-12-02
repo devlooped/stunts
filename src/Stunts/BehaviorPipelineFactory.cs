@@ -29,10 +29,11 @@ namespace Stunts
         /// An ambient <see cref="IBehaviorPipelineFactory"/> can override the value of this global 
         /// default, via <see cref="UseAmbient(IBehaviorPipelineFactory)"/>. This is typically only needed for testing.
         /// </remarks>
+        /// <exception cref="ArgumentNullException">The value set is <see langword="null"/>.</exception>
         public static IBehaviorPipelineFactory Default
         {
             get => localFactory.Value ?? defaultFactory;
-            set => defaultFactory = value;
+            set => defaultFactory = value ?? throw new ArgumentNullException(nameof(value));
         }
 
         /// <summary>
@@ -40,7 +41,9 @@ namespace Stunts
         /// </summary>
         /// <param name="factory">The <see cref="IBehaviorPipelineFactory"/> to set as the ambient <see cref="Default"/>.</param>
         /// <returns>An <see cref="IDisposable"/> that, when disposed, restores the original execution context default.</returns>
-        public static IDisposable UseAmbient(IBehaviorPipelineFactory factory) => new AmbientDisposable(localFactory, factory);
+        /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
+        public static IDisposable UseAmbient(IBehaviorPipelineFactory factory)
+            => new AmbientDisposable(localFactory, factory ?? throw new ArgumentNullException(nameof(factory)));
 
         class AmbientDisposable : IDisposable
         {

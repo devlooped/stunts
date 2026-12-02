@@ -13,9 +13,7 @@ namespace Stunts
     /// Contains the arguments of a method invocation as well as their 
     /// parameter information.
     /// </summary>
-    //[DebuggerTypeProxy(typeof(DebugView))]
-    //[DebuggerDisplay("Count = {Count}")]
-    public partial class ArgumentCollection : IArgumentCollection
+    public sealed partial class ArgumentCollection : IArgumentCollection
     {
         const int DictionaryThreshold = 8;
 
@@ -23,7 +21,6 @@ namespace Stunts
 
         readonly Argument?[] values;
         Dictionary<string, int>? nameIndex;
-        Dictionary<string, Argument>? extra;
 
         /// <summary>
         /// Creates a new argument collection.
@@ -89,16 +86,13 @@ namespace Stunts
         public bool Contains(string name)
         {
             var index = IndexOf(name);
-            if (index >= 0)
-                return values[index] != null;
-
-            return extra != null && extra.ContainsKey(name);
+            return index >= 0 && values[index] != null;
         }
 
         /// <inheritdoc />
         public Argument this[int index] => index >= 0 && index < Parameters.Length
             ? values[index] ?? throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(Parameters[index].Name))
-            : throw new IndexOutOfRangeException(ThisAssembly.Strings.ArgumentIndexNotFound(index));
+            : throw new ArgumentOutOfRangeException(nameof(index), index, ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
         /// <inheritdoc />
         public Argument this[string name]
@@ -113,10 +107,10 @@ namespace Stunts
             set
             {
                 var index = IndexOf(name);
-                if (index >= 0)
-                    values[index] = value;
-                else
-                    (extra ??= new Dictionary<string, Argument>(StringComparer.Ordinal))[name] = value;
+                if (index < 0)
+                    throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
+
+                values[index] = value;
             }
         }
 
@@ -135,7 +129,7 @@ namespace Stunts
         /// </summary>
         /// <param name="index">Index of argument to retrieve.</param>
         /// <returns>The <see cref="Argument.RawValue"/>.</returns>
-        /// <exception cref="IndexOutOfRangeException">The index is outside of the bounds of <see cref="Parameters"/>.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The index is outside of the bounds of <see cref="Parameters"/>.</exception>
         public object? GetValue(int index) => this[index].RawValue;
 
         /// <summary>
@@ -159,12 +153,6 @@ namespace Stunts
                 return this;
             }
 
-            if (extra != null && extra.TryGetValue(name, out var extraArg))
-            {
-                extra[name] = extraArg.WithRawValue(value);
-                return this;
-            }
-
             throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
         }
 
@@ -175,11 +163,11 @@ namespace Stunts
         /// <param name="value">The value of the argument, which must be compatible with the 
         /// corresponding <see cref="ParameterInfo"/> from <see cref="Parameters"/>.</param>
         /// <returns>The <see cref="Argument.RawValue"/>.</returns>
-        /// <exception cref="IndexOutOfRangeException">The index is outside of the bounds of <see cref="Parameters"/>.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">The index is outside of the bounds of <see cref="Parameters"/>.</exception>
         public IArgumentCollection SetValue(int index, object? value)
         {
             if (index < 0 || index >= Parameters.Length)
-                throw new IndexOutOfRangeException(ThisAssembly.Strings.ArgumentIndexNotFound(index));
+                throw new ArgumentOutOfRangeException(nameof(index), index, ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
             var argument = values[index];
             if (argument == null)
@@ -240,7 +228,7 @@ namespace Stunts
         public void Add<T>(int index, T? value)
         {
             if (index < 0 || index >= Parameters.Length)
-                throw new IndexOutOfRangeException(ThisAssembly.Strings.ArgumentIndexNotFound(index));
+                throw new ArgumentOutOfRangeException(nameof(index), index, ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
             var argument = values[index];
             if (argument == null)
@@ -264,12 +252,6 @@ namespace Stunts
             for (var i = 0; i < values.Length; i++)
             {
                 if (values[i] is Argument argument)
-                    yield return argument;
-            }
-
-            if (extra != null)
-            {
-                foreach (var argument in extra.Values)
                     yield return argument;
             }
         }
@@ -297,7 +279,7 @@ namespace Stunts
             (type.IsByRef && type.HasElementType && type.GetElementType() == typeof(string));
 
         /// <inheritdoc />
-        public override bool Equals(object obj)
+        public override bool Equals(object? obj)
             => obj is IArgumentCollection collection && this.SequenceEqual(collection);
 
         /// <inheritdoc />
@@ -310,18 +292,12 @@ namespace Stunts
                     hash.Add(arg);
             }
 
-            if (extra != null)
-            {
-                foreach (var arg in extra.Values)
-                    hash.Add(arg);
-            }
-
             return hash.ToHashCode();
         }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-        int IndexOf(string name)
+        int IndexOf(string? name)
         {
             if (name == null)
                 return -1;
@@ -353,7 +329,7 @@ namespace Stunts
             return map.TryGetValue(name, out var index) ? index : -1;
         }
 
-        bool TryGetArgument(string name, out Argument? argument)
+        bool TryGetArgument(string? name, out Argument? argument)
         {
             var index = IndexOf(name);
             if (index >= 0)
@@ -362,25 +338,8 @@ namespace Stunts
                 return argument != null;
             }
 
-            if (extra != null && extra.TryGetValue(name, out argument))
-                return true;
-
             argument = null;
             return false;
-        }
-
-        [ExcludeFromCodeCoverage]
-        [DebuggerNonUserCode]
-        class DebugView
-        {
-            readonly ArgumentCollection arguments;
-            public DebugView(ArgumentCollection arguments) => this.arguments = arguments;
-
-            [DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
-            public KeyValuePair<ParameterInfo, object?>[] Items => arguments.Parameters
-                // TODO: get value display, not the actual value??
-                .Select(info => new KeyValuePair<ParameterInfo, object?>(info, arguments.GetValue(info.Name)))
-                .ToArray();
         }
     }
 }

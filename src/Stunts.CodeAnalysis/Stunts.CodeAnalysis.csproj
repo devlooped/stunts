@@ -44,12 +44,6 @@
     </EmbeddedResource>
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- netstandard2.0 cannot compile allows ref struct. The generator emits this source instead. -->
-    <Compile Remove="SignatureRef.cs" />
-    <EmbeddedResource Include="SignatureRef.cs" />
-  </ItemGroup>
-
   <!-- The Stunts package loads this assembly and Stunts.dll, which the reference above packs next to it,
        as analyzers, which do not read documentation. The Stunts.CompiledProxy package ships this
        assembly's documentation with it, for the projects that compile against it. Runs after the

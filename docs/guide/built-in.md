@@ -33,7 +33,7 @@ var greet = Stunt.For<Func<string>>()
 greet(); // "Hello!"
 ```
 
-`Deregister` removes a factory, and a subclass can override `GetFallbackDefaultValue` for types
+`Unregister` removes a factory, and a subclass can override `GetFallbackDefaultValue` for types
 with no factory.
 
 ## DefaultEqualityBehavior

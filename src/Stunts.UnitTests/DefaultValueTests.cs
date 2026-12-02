@@ -11,6 +11,13 @@ namespace Stunts.UnitTests
     public class DefaultValueTests
     {
         [Fact]
+        public void BehaviorRejectsNullProvider()
+        {
+            Assert.Throws<ArgumentNullException>(() => new DefaultValueBehavior(null!));
+            Assert.Throws<ArgumentNullException>(() => new DefaultValueBehavior().Provider = null!);
+        }
+
+        [Fact]
         public void DoesNotSetRefValue()
         {
             var method = typeof(IDefaultValues).GetMethod(nameof(IDefaultValues.VoidWithRef))!;
@@ -212,12 +219,12 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
-        public void DeregisterRemovesDefaultValue()
+        public void UnregisterRemovesDefaultValue()
         {
             var provider = new DefaultValueProvider();
 
             provider.Register(() => new Foo(PlatformID.Win32NT));
-            Assert.True(provider.Deregister<Foo>());
+            Assert.True(provider.Unregister<Foo>());
 
             Assert.Null(provider.GetDefault<Foo>());
         }

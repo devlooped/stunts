@@ -26,12 +26,19 @@ var orders = Stunt.For<IOrders>()
     .ToObject();
 ```
 
-The histogram is `stunts.invocation.duration`, in milliseconds, tagged with `stunt.type`,
-`member.name` and `status` (`ok`, `error` or `canceled`). Activities come from the `Stunts`
-`ActivitySource` (`ObservabilityBehavior.Source`), and log events have the id
-`ObservabilityBehavior.StuntInvocation`. Successful calls log at `Information`, cancellations at
-`Warning` and failures at `Error`. The duration of a `Task` or `ValueTask` member runs until it
-completes.
+The duration of a `Task` or `ValueTask` member runs until it completes. Each signal names it as
+follows:
+
+| Signal | Name | Unit | Tags |
+| --- | --- | --- | --- |
+| Histogram | `stunts.invocation.duration` | seconds (`s`) | `stunts.type`, `stunts.member`, and `error.type` when the call fails or is canceled |
+| Activity | the member name, from the `Stunts` `ActivitySource` (`ObservabilityBehavior.Source`) | | `stunts.type`, `stunts.member`, `stunts.argument.<name>` for each argument, and `error.type` when the call fails |
+| Log event | `ObservabilityBehavior.StuntInvocation` | milliseconds, in the message | the outcome (`ok`, `error` or `canceled`) and the arguments |
+
+`stunts.type` is the full name of the stunt type, `stunts.member` the name of the member and
+`error.type` the full name of the exception type. A failed call sets the activity status to
+`Error`, a successful one to `Ok`, and a canceled one leaves it unset. Successful calls log at
+`Information`, cancellations at `Warning` and failures at `Error`.
 
 Arguments are logged and tagged. A redaction drops or replaces them before that; the target still
 receives the originals:

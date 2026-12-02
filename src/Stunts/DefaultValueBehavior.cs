@@ -1,4 +1,4 @@
-using System.Linq;
+using System;
 using System.Reflection;
 
 namespace Stunts
@@ -8,8 +8,10 @@ namespace Stunts
     /// invocation, both for the method return type as well as any out/ref 
     /// parameters.
     /// </summary>
-    public class DefaultValueBehavior : IStuntBehavior
+    public sealed class DefaultValueBehavior : IStuntBehavior
     {
+        DefaultValueProvider provider;
+
         /// <summary>
         /// Initializes the behavior with a default <see cref="DefaultValueProvider"/>.
         /// </summary>
@@ -19,12 +21,19 @@ namespace Stunts
         /// <summary>
         /// Initializes the behavior with a specific <see cref="DefaultValueProvider"/>.
         /// </summary>
-        public DefaultValueBehavior(DefaultValueProvider provider) => Provider = provider;
+        /// <exception cref="ArgumentNullException"><paramref name="provider"/> is <see langword="null"/>.</exception>
+        public DefaultValueBehavior(DefaultValueProvider provider)
+            => this.provider = provider ?? throw new ArgumentNullException(nameof(provider));
 
         /// <summary>
         /// Gets or sets the provider of default values for the behavior.
         /// </summary>
-        public DefaultValueProvider Provider { get; set; }
+        /// <exception cref="ArgumentNullException">The value set is <see langword="null"/>.</exception>
+        public DefaultValueProvider Provider
+        {
+            get => provider;
+            set => provider = value ?? throw new ArgumentNullException(nameof(value));
+        }
 
         /// <summary>
         /// Always returns <see langword="true" />
@@ -35,7 +44,7 @@ namespace Stunts
         /// Fills in the ref, out and return values with the defaults determined 
         /// by the <see cref="DefaultValueProvider"/> utility class.
         /// </summary>
-        IMethodReturn IStuntBehavior.Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
         {
             var returnValue = invocation.MethodBase is MethodInfo info && info.ReturnType != typeof(void)
                 ? Provider.GetDefault(info.ReturnType)
