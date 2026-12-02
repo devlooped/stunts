@@ -136,6 +136,33 @@ var builder = Stunt.Builder()
 Behaviors that implement `ICloneable`, such as `NotifyPropertyChangeBehavior` and
 `SynchronizedBehavior`, are cloned for each built stunt even when added as instances.
 
+### Forwarding to an implementation
+
+`Forward` registers an object that built stunts forward their calls to, with a `TargetBehavior`
+added after the builder's behaviors. A build forwards to the registration whose type is assignable
+to every type it asks for (`T` and `T1` to `T8`), and builds that match none get no target:
+
+```csharp
+var builder = Stunt.Builder()
+    .AddBehavior(new RecordingBehavior())
+    .Forward(new Cache());                  // matched by the runtime type, Cache
+
+ICache cache = builder.Build<ICache>();     // forwards to that Cache instance
+IOrders orders = builder.Build<IOrders>();  // Cache isn't an IOrders: no target
+```
+
+- `Forward(instance)` is keyed by the runtime type of the instance, so one object serves every
+  build it is assignable to, and all those stunts share it.
+- `Forward(() => new Cache())` is keyed by the type argument, here `Cache`: the factory doesn't run
+  while matching, so type it as the class (or an interface that covers every build it should serve).
+  It runs once per built stunt, on the first forwarded call. An existing `Func<T>` variable is
+  ambiguous between the two overloads: give the type argument to choose.
+
+The target comes last, so a behavior that answers every call, such as `DefaultValueBehavior`,
+keeps calls from reaching it. A null instance or factory throws `ArgumentNullException`, and
+registering a type twice throws `InvalidOperationException`. A build that two registrations
+match throws `AmbiguousMatchException`.
+
 ## Visual Basic
 
 `Stunt.vb` has the same API. Two differences come from the language:

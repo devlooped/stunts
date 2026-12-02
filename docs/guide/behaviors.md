@@ -19,7 +19,9 @@ member's body for a class member that has one, the implementation passed to a de
 
 `AddBehavior` appends a behavior and `InsertBehavior` puts it at an index. Both are extension
 methods on `IStunt`, which `StuntReference<T>`, `StuntBuilder` and every stunt implement, and both
-return what they were called on:
+return what they were called on. The `AddBehavior<TBehavior>()` and `InsertBehavior<TBehavior>(index)`
+forms, which create the behavior with its parameterless constructor, return `IStunt` as extension
+methods; `StuntReference<T>` and `StuntBuilder` declare their own, which return them:
 
 ```csharp
 var stunt = Stunt.For<ICalculator>()
@@ -28,6 +30,13 @@ var stunt = Stunt.For<ICalculator>()
 
 stunt.InsertBehavior(0, (call, next) => next(call, next), name: "first");
 ```
+
+The constructor is an invocation too. A behavior added before the stunt is constructed (before the
+first `ToObject()` of `Stunt.For`, or on a `StuntBuilder`) sees the constructor call first: its
+`MethodBase` is a `ConstructorInfo`, and its arguments are the constructor's, none for an interface
+stunt. A behavior that reads arguments or returns a value then needs an `appliesTo`, as in the
+examples below, and a `RecordingBehavior` records the constructor as well. Behaviors added after the
+stunt exists see only the calls that follow.
 
 ![AddBehavior and InsertBehavior overloads](/images/AddInsertBehavior.png)
 

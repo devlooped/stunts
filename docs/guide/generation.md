@@ -24,7 +24,9 @@ They are written under `obj/`, in the folder of the Stunts generator.
 
 Optional parameters, inherited generic constraints, long signatures, `ref` and `out` arguments,
 spans and other ref structs, default interface members, events, indexers, and nested types.
-Ref-struct and pointer signatures need `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` (`ST009`).
+Ref-struct and pointer signatures need unsafe blocks, which the `Stunts` package enables
+(`AllowUnsafeBlocks` is `true` in every project that gets it): a project that sets it to `false`
+gets `ST009` for them.
 Ref-struct signatures also need .NET 9 and C# 13 or later (`ST023`): the holders that carry them
 through the pipeline (`StructRef<T>`, `SpanRef<T>`, `ReadOnlySpanRef<T>`) are in the .NET 9 build of
 `Stunts.dll`.

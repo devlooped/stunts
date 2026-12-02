@@ -38,7 +38,9 @@ in ordinary builds, so you see them before publishing:
 | `ST015` | Generic intercepted methods use run-time `MakeGenericMethod` | Use non-generic members with closed parameter and return types |
 | `ST015` | `IQueryable` defaults require dynamic code | Register an AOT-compatible typed `DefaultValueProvider` factory, or avoid `DefaultValueBehavior` for that member |
 
-Ref-struct signatures need .NET 9 and C# 13 or later (`ST023`), and ref-struct and pointer signatures need unsafe blocks (`ST009`).
+Ref-struct signatures need .NET 9 and C# 13 or later (`ST023`). Ref-struct and pointer signatures
+also need unsafe blocks, which the `Stunts` package enables: `ST009` reports them in a project that
+sets `AllowUnsafeBlocks` to `false`.
 
 ## Stunts the generator can't see
 

@@ -2,6 +2,8 @@
 [![OSS](https://img.shields.io/github/license/devlooped/oss.svg?color=blue)](license.txt)
 [![GitHub](https://img.shields.io/badge/-source-181717.svg?logo=GitHub)](https://github.com/devlooped/stunts)
 
+<!-- include ../../readme.md#observability -->
+<!-- include ../../readme.md#synchronized -->
 <!-- include ../../readme.md#annotations -->
 <!-- include ../../readme.md#guards -->
 

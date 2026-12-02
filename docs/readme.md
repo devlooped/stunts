@@ -72,14 +72,14 @@ public class Greeter
 }
 
 Greeter greeter = Stunt.For<Greeter>()
-    .AddBehavior((call, next) =>
-    {
-        call.Arguments.Set(0, "Stunts");
-        return next(call, next);  // runs the base implementation
-    })
+    .AddBehavior(
+        // next runs the base implementation
+        (call, next) => call.CreateValueReturn(next(call, next).ReturnValue + "!"),
+        // the constructor is a call too: this behavior is for Greet only
+        appliesTo: call => call.MethodBase.Name == nameof(Greeter.Greet))
     .ToObject();
 
-greeter.Greet("world"); // "Hello, Stunts"
+greeter.Greet("world"); // "Hello, world!"
 ```
 
 </div>
@@ -111,7 +111,8 @@ IServiceProvider services = builder.Build<IServiceProvider>();
 
 calculator.Add(2, 3);                   // 0, from DefaultValueBehavior
 services.GetService(typeof(string));    // null
-// recorder.Invocations has the calls of both: one recorder for every stunt the builder built
+// recorder.Invocations has 4 calls, the constructor and the call of each stunt:
+// one recorder for every stunt the builder built
 ```
 
 </div>
