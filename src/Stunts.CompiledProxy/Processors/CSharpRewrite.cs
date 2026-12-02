@@ -212,6 +212,10 @@ namespace Stunts.Processors
                 InvocationNames(method.ParameterList.Parameters);
                 var baseCall = GetBaseInvocation(method);
                 var prefix = LocalPrefix(method.ParameterList.Parameters);
+                // The base or default implementation gets the arguments the pipeline carries,
+                // which a behavior may have changed.
+                if (baseCall != null)
+                    baseCall = ForwardingEmitter.ReadArguments(baseCall, method.ParameterList.Parameters, invocationName);
 
                 if (HolderEmitter.NeedsHold(method))
                 {
@@ -308,7 +312,7 @@ namespace Stunts.Processors
                 {
                     var body = Execute(method.ReturnType, method.ParameterList.Parameters, baseCall, method.TypeParameterList,
                         ForwardingEmitter.ForwardedCall(method, baseCall, method.Modifiers, targetName,
-                            type => ForwardingEmitter.SynthesizeMethod(method, type, targetName, null)));
+                            type => ForwardingEmitter.SynthesizeMethod(method, type, targetName, invocationName, null)));
 
                     if (method.ReturnType.IsKind(SyntaxKind.RefType))
                         body = RefExpression(
@@ -478,9 +482,16 @@ namespace Stunts.Processors
 
                 var value = Parameter("value", node.Type);
                 var parameters = new[] { value };
+                InvocationNames(parameters);
+                var handler = ForwardingEmitter.PipelineValue(node.Type, "value", invocationName);
 
-                var defaultAdd = GetDefaultCall(node.AccessorList?.Accessors.FirstOrDefault(x => x.IsKind(SyntaxKind.AddAccessorDeclaration)));
-                var defaultRemove = GetDefaultCall(node.AccessorList?.Accessors.FirstOrDefault(x => x.IsKind(SyntaxKind.RemoveAccessorDeclaration)));
+                // The default implementation gets the handler the pipeline carries.
+                ExpressionSyntax? DefaultCall(SyntaxKind kind)
+                    => GetDefaultCall(node.AccessorList?.Accessors.FirstOrDefault(x => x.IsKind(kind))) is AssignmentExpressionSyntax call
+                        ? call.WithRight(handler) : null;
+
+                var defaultAdd = DefaultCall(SyntaxKind.AddAccessorDeclaration);
+                var defaultRemove = DefaultCall(SyntaxKind.RemoveAccessorDeclaration);
 
                 if (defaultAdd != null && defaultRemove != null)
                 {
@@ -502,7 +513,7 @@ namespace Stunts.Processors
                                 SyntaxKind.SimpleMemberAccessExpression,
                                 BaseExpression(),
                                 IdentifierName(node.Identifier)),
-                            IdentifierName("value"));
+                            handler);
                         return ArrowExpressionClause(Execute(null, parameters!, assignment,
                             forwarded: ForwardingEmitter.ForwardedCall(node, assignment, node.Modifiers, targetName, null)));
                     }
@@ -521,7 +532,7 @@ namespace Stunts.Processors
                     ExpressionSyntax AccessorBody(SyntaxKind kind)
                     {
                         var forwarded = ForwardingEmitter.ForwardedCall(node, null, node.Modifiers, targetName,
-                            type => ForwardingEmitter.SynthesizeEvent(node, type, targetName, kind));
+                            type => ForwardingEmitter.SynthesizeEvent(node, type, targetName, kind, handler));
                         return forwarded == null
                             ? CreatePipelineInvocation(null, parameters)
                             : Execute(null, parameters, forwarded: forwarded);
@@ -726,6 +737,10 @@ namespace Stunts.Processors
             ExpressionSyntax CreateInvocation(IReadOnlyList<ParameterSyntax> parameters, IReadOnlyList<ExpressionSyntax> values, LambdaExpressionSyntax? target, TypeParameterListSyntax? typeParameters, ExpressionSyntax? method = null)
             {
                 method ??= CurrentMethod(typeParameters);
+                // A dynamic value would make the whole pipeline call dynamically dispatched (CS1973).
+                values = values.Select((value, index) => ForwardingEmitter.IsDynamic(parameters[index].Type)
+                    ? CastExpression(PredefinedType(Token(SyntaxKind.ObjectKeyword)), value)
+                    : value).ToArray();
                 var arguments = new List<ArgumentSyntax>
                 {
                     Argument(ThisExpression()),
@@ -775,7 +790,7 @@ namespace Stunts.Processors
                 }
 
                 var forwarded = ForwardingEmitter.ForwardedCall(method, baseCall, method.Modifiers, targetName,
-                    type => ForwardingEmitter.SynthesizeMethod(method, type, targetName, prefix));
+                    type => ForwardingEmitter.SynthesizeMethod(method, type, targetName, invocationName, prefix));
                 if (baseCall == null && forwarded == null)
                 {
                     return new[]

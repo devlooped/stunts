@@ -11,9 +11,11 @@ order. Each behavior that applies to the call can:
 - change the arguments and call the next behavior;
 - call the next behavior and look at, or replace, what it returns.
 
-The first behavior runs outermost. When the last one calls `next`, the call reaches the target: the
-member's body for a class member that has one, the implementation passed to a delegate stunt, and a
-`NotImplementedException` otherwise.
+The first behavior runs outermost. When the last one calls `next`, the call reaches the target with
+the arguments the invocation then carries: the member's body for a class member that has one (or the
+default implementation of an interface member), the implementation passed to a delegate stunt, and a
+`NotImplementedException` otherwise. A constructor is the exception: the base class constructor has
+already run with the original arguments.
 
 ## Adding behaviors
 

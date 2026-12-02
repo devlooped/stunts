@@ -161,7 +161,7 @@ namespace Stunts.Processors
             }
         }
 
-        public static ExpressionSyntax SynthesizeMethod(MethodDeclarationSyntax method, TypeSyntax type, string targetName, string? localPrefix)
+        public static ExpressionSyntax SynthesizeMethod(MethodDeclarationSyntax method, TypeSyntax type, string targetName, string invocationName, string? localPrefix)
         {
             SimpleNameSyntax name = method.TypeParameterList == null || method.TypeParameterList.Parameters.Count == 0
                 ? IdentifierName(method.Identifier)
@@ -179,7 +179,9 @@ namespace Stunts.Processors
                 return kind.RawKind == 0 ? argument : argument.WithRefKindKeyword(Token(kind.Kind()));
             });
 
-            return InvocationExpression(MemberAccessExpression(CastTarget(type, targetName), name), arguments);
+            return ReadArguments(
+                InvocationExpression(MemberAccessExpression(CastTarget(type, targetName), name), arguments),
+                method.ParameterList.Parameters, invocationName);
         }
 
         public static ExpressionSyntax SynthesizeProperty(PropertyDeclarationSyntax property, TypeSyntax type, string targetName, ExpressionSyntax? value)
@@ -197,19 +199,34 @@ namespace Stunts.Processors
             return value == null ? access : AssignmentExpression(access, value);
         }
 
-        public static ExpressionSyntax SynthesizeEvent(EventDeclarationSyntax declaration, TypeSyntax type, string targetName, SyntaxKind kind)
+        public static ExpressionSyntax SynthesizeEvent(EventDeclarationSyntax declaration, TypeSyntax type, string targetName, SyntaxKind kind, ExpressionSyntax value)
             => AssignmentExpression(
                 kind,
                 MemberAccessExpression(CastTarget(type, targetName), IdentifierName(declaration.Identifier)),
-                IdentifierName("value"));
+                value);
 
+        // A dynamic value would make a base call dynamically dispatched (CS1971): read it as object,
+        // which converts to dynamic by identity.
         public static ExpressionSyntax PipelineValue(TypeSyntax type, string name, string invocationName)
             => InvocationExpression(
                 MemberAccessExpression(
                     MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
                     type.Kind() == SyntaxKind.NullableType
                         ? GenericName(nameof(ArgumentCollectionExtensions.GetNullable), type)
-                        : GenericName(nameof(ArgumentCollectionExtensions.Get), type)),
+                        : GenericName(nameof(ArgumentCollectionExtensions.Get), IsDynamic(type) ? PredefinedType(Token(SyntaxKind.ObjectKeyword)) : type)),
                 Argument(LiteralExpression(name)));
+
+        // The arguments of a call that proceeds to the base or default implementation, read from
+        // the invocation so that a behavior that changed them reaches it. By-ref arguments and
+        // holders are left to their callers, which read them into locals.
+        public static InvocationExpressionSyntax ReadArguments(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string invocationName)
+            => call.WithArgumentList(call.ArgumentList.WithArguments(SeparatedList(call.ArgumentList.Arguments.Select((argument, index) =>
+                index < parameters.Count && IsByValue(parameters[index]) && !argument.IsRefOut()
+                    ? argument.WithExpression(PipelineValue(parameters[index].Type!, parameters[index].Identifier.ValueText, invocationName))
+                    : argument))));
+
+        static bool IsByValue(ParameterSyntax parameter)
+            => !parameter.IsRefOut() && !parameter.Modifiers.Any(SyntaxKind.InKeyword) && !parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)
+                && !parameter.HasAnnotation(Annotations.StructRef) && !parameter.HasAnnotation(Annotations.PointerRef);
     }
 }
