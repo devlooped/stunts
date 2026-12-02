@@ -152,9 +152,10 @@ is not called.
 A synchronous member returns that exception through `CreateExceptionReturn`, so the stunt throws
 it on the caller thread. A `Task` or `ValueTask` member returns a faulted awaitable of the same
 type before the target runs, including when the predicate returns `OperationCanceledException`.
-The fault is built by `AsyncRegistry` from the adapters the source generator registers, which
-keeps the behavior valid for Native AOT. The constructor is an invocation too, and a behavior
-added before `ToObject()` sees it. `GuardBehaviorTests` covers the pipeline return shape.
+The fault is built by `AsyncRegistry.GetAwaitableType` and `FromException` from the adapters the
+source generator registers, which keeps the behavior valid for Native AOT. The constructor is an
+invocation too, and a behavior added before `ToObject()` sees it. `GuardBehaviorTests` covers the
+pipeline return shape.
 `Scenarios/GuardBehavior.cs` covers the caller through the real generator.
 
 ## Test usage pattern
@@ -194,6 +195,32 @@ Note that calling members on the reference itself would target `StuntReference<T
   `internal` on top-level classes or `private` on fields).
 - **Documenting work**: keep `AGENTS.md` updated for design and architecture changes, and update
   `readme.md` and `docs/guide/` for user-facing features, diagnostics, and properties.
+
+## Packages and assembly identity
+
+The packages are `Stunts` (`src/Stunts.Package`), `Stunts.CompiledProxy`, `Stunts.DynamicProxy`,
+`Stunts.Extensions` and `ManualStunts`. `Stunts.CodeAnalysis` and `Stunts.CodeFixes` are not
+packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.CompiledProxy` ships
+`Stunts.CodeAnalysis.dll` in `lib/netstandard2.0` (see "Standalone package").
+
+The `Stunts` package has `lib` (`netstandard2.0` and `net8.0`), `analyzers/dotnet`, `tools/5.0`,
+`build/netstandard2.0` (`Stunts.props`, `Stunts.targets`, `Stunts.Version.props`,
+`Stunt.StaticFactory.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
+`Stunt.vb`), and `contentFiles` for `Stunt.cs` and `Stunt.vb`. NuGetizer packs every `None` item of
+a packaging project, at the package root unless it has a `PackFolder`, and the NoTargets SDK makes
+every file of the folder a `None` item: `Stunts.Package.msbuildproj` updates them instead of
+including them again. The `netstandard2.0` polyfill packages of `Stunts.csproj` are dependencies
+of that framework only.
+
+`Stunts.Extensions` and `Stunts.DynamicProxy` compile against `Stunts.csproj` (`Pack="false"`) and
+reference `Stunts.Package.msbuildproj` with `ReferenceOutputAssembly="false"`, which makes the
+`Stunts` package their dependency. `Stunts.Extensions` uses no internals of `Stunts`: its behaviors
+that fail an async member call `AsyncRegistry.GetAwaitableType` and `AsyncRegistry.FromException`,
+public and hidden from the editor.
+
+The assemblies have no strong name. `.netconfig` skips `src/kzu.snk`, so the signing of
+`src/Directory.Build.props`, conditioned on that file, stays off, and `InternalsVisibleTo` items get
+no key. A consumer that needs strong-named assemblies signs them itself (StrongNamer).
 
 ## Generator execution
 
@@ -440,7 +467,8 @@ generator on `StuntGenerator`. `Stunts.CompiledProxy.targets` shapes both packag
 and `Stunts.CodeAnalysis.dll`, whose types its API uses, their XML documentation, and
 `build/Stunts.CompiledProxy.targets`. Both projects set `GenerateDocumentationFile` themselves: the
 default in `src/Directory.Build.targets` comes after the SDK has already set it to false. Their
-`Remove*Documentation` targets keep the documentation out of `tools/5.0` and `analyzers/dotnet`.
+`Remove*Documentation` targets keep the documentation out of `tools/5.0` and `analyzers/dotnet`,
+where `Stunts.CodeAnalysis` also removes that of `Stunts.dll`, which its project reference packs.
 
 A consumer of such a generator loads the Stunts assemblies from its own `Stunts` package, which the
 extender's runtime depends on: `analyzers/dotnet` reaches transitive consumers, and the targets add
@@ -456,8 +484,8 @@ whatever it adds becomes a reference of every generator built on it. Keep it to:
 - `Stunts`, for its assembly and its analyzers (`ST022` checks the extender's processors), without
   its build targets and content.
 
-Do not depend on the `Stunts.CodeAnalysis` package instead of carrying its assembly: that package
-embeds `Stunts.dll` and the BCL assemblies its analyzers load.
+`Stunts.CodeAnalysis.dll` ships in it as an assembly, not as a package: `Stunts.CodeAnalysis` is not
+packed on its own, and the `Stunts` package loads it as an analyzer.
 
 The build targets also set `Pack="false"` on the `Stunts.CompiledProxy` reference, so NuGetizer makes
 it neither a dependency nor content of the extender's package. The SDK's pack reads
@@ -503,7 +531,9 @@ build targets or analyzers. Runtime dependencies are required because xUnit refl
 generated types during discovery. A zero-test run is not successful acceptance validation:
 verify that tests are actually discovered and executed.
 
-Build and package the root solution before running `src/Acceptance/Acceptance.slnx`.
+Build and package the root solution before running `src/Acceptance/Acceptance.slnx`. Its projects
+reference the packages (`Stunts.Extensions` included), never the projects of `src`: those reference
+`Stunts.Package.msbuildproj`, so the acceptance build would repack the packages it consumes.
 `src/Acceptance/nuget.config` maps `Stunts*` and `ManualStunts` to that `bin` feed so package
 source mapping still restores the local packages.
 The root solution lists `Static.csproj` as a solution item rather than a project:

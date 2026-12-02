@@ -2,10 +2,10 @@
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <IsPackable>true</IsPackable>
+    <!-- Shipped by the Stunts package as an analyzer, and by the Stunts.CompiledProxy package as a reference. -->
+    <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- When the packaging project references it for embedding -->
-    <PackFolder Condition="'$(IsPackable)' != 'true'">analyzers\dotnet</PackFolder>
+    <PackFolder>analyzers\dotnet</PackFolder>
     <!-- Analyzers use IOperation and support C# and VB. Keep the compilation off the C# assembly (RS1038). -->
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <!-- ThisAssembly.Strings formats with CultureInfo.CurrentCulture, which RS1035 bans in analyzer assemblies. -->
@@ -25,10 +25,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- When not packed standalone, include the build targets/sources too.
-         The project readme is the package readme, not a build asset. -->
-    <None Remove="readme.md" Condition="'$(IsPackable)' != 'true'" />
-    <None Update="@(None)" PackFolder="build" FrameworkSpecific="true" Condition="'$(IsPackable)' != 'true'" />
     <InternalsVisibleTo Include="Stunts.UnitTests" />
     <InternalsVisibleTo Include="Stunts.CompiledProxy" />
   </ItemGroup>
@@ -54,11 +50,13 @@
     <EmbeddedResource Include="SignatureRef.cs" />
   </ItemGroup>
 
-  <!-- The Stunts package loads it as an analyzer, which does not read the documentation. The
-       Stunts.CompiledProxy package ships it with the assembly, for the projects that compile against it. -->
-  <Target Name="RemoveAnalyzerDocumentation" Condition="'$(IsPackable)' != 'true'" AfterTargets="InferPackageContents">
+  <!-- The Stunts package loads this assembly and Stunts.dll, which the reference above packs next to it,
+       as analyzers, which do not read documentation. The Stunts.CompiledProxy package ships this
+       assembly's documentation with it, for the projects that compile against it. Runs after the
+       contents of the referenced projects are added. -->
+  <Target Name="RemoveAnalyzerDocumentation" BeforeTargets="GetPackageContents">
     <ItemGroup>
-      <PackageFile Remove="@(DocumentationProjectOutputGroupOutput -> '%(FinalOutputPath)')" />
+      <PackageFile Remove="@(PackageFile)" Condition="'%(Extension)' == '.xml'" />
     </ItemGroup>
   </Target>
 

@@ -101,7 +101,7 @@ namespace Stunts
 
                 // For async members, the async state machine has already captured the activity in its
                 // ExecutionContext; restore the caller's Activity.Current so subsequent calls don't inherit it.
-                if (activity != null && Activity.Current == activity && AsyncRegistry.AwaitableReturn(invocation.MethodBase) != null)
+                if (activity != null && Activity.Current == activity && AsyncRegistry.GetAwaitableType(invocation.MethodBase) != null)
                     Activity.Current = previous;
 
                 return result;

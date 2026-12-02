@@ -96,7 +96,7 @@ namespace Stunts
             if (invocation.MethodBase is not MethodInfo info || info.ReturnType == typeof(void))
                 return null;
 
-            var awaitable = AsyncRegistry.AwaitableReturn(info);
+            var awaitable = AsyncRegistry.GetAwaitableType(info);
             if (awaitable == null)
                 return info.ReturnType;
             if (!awaitable.IsGenericType)

@@ -20,19 +20,20 @@ The proxy behavior is configured in code using what we call a behavior pipeline.
   <ItemGroup>
     <Content Include="Stunt.cs" CodeLanguage="cs" TargetFramework="netstandard2.0" BuildAction="Compile" />
     <Content Include="Stunt.vb" CodeLanguage="vb" TargetFramework="netstandard2.0" BuildAction="Compile" />
-    <None Include="Stunt.StaticFactory.*" PackFolder="build\netstandard2.0" />
-    <None Include="*.props;*.targets" Exclude="Stunts.Version.props" PackFolder="build\netstandard2.0" />
-    <!-- Default items still include the unversioned file. Only the poked copy in obj should ship. -->
+    <!-- A packaging project packs its None items, which default to every file in this folder, at the
+         root of the package unless they say where. Only the poked copy of Stunts.Version.props in obj ships. -->
     <None Remove="Stunts.Version.props" />
-    <PackageFile Include="@(None)" Exclude="@(None -> WithMetadataValue('Filename', 'readme'))" PackFolder="buildTransitive\netstandard2.0" Visible="true" />
+    <None Update="Stunt.cs;Stunt.vb" PackFolder="buildTransitive\netstandard2.0" />
+    <None Update="Stunt.StaticFactory.cs;Stunts.props;Stunts.targets" PackFolder="build\netstandard2.0" />
+    <PackageFile Include="Stunt.StaticFactory.cs;Stunts.props;Stunts.targets" PackFolder="buildTransitive\netstandard2.0" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Update="NuGetizer" Version="$(DogfoodingVersion)" Visible="false" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\nugetizer\bin\')" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Stunts\Stunts.csproj" />
-    <ProjectReference Include="..\Stunts.CodeAnalysis\Stunts.CodeAnalysis.csproj" AdditionalProperties="IsPackable=false" />
-    <ProjectReference Include="..\Stunts.CodeFixes\Stunts.CodeFixes.csproj" AdditionalProperties="IsPackable=false" />
+    <ProjectReference Include="..\Stunts.CodeAnalysis\Stunts.CodeAnalysis.csproj" />
+    <ProjectReference Include="..\Stunts.CodeFixes\Stunts.CodeFixes.csproj" />
     <ProjectReference Include="..\Stunts.CompiledProxy\Stunts.CompiledProxy.csproj" AdditionalProperties="IsPackable=false" />
   </ItemGroup>
   <Target Name="CopyVersion" Inputs="Stunts.Version.props" Outputs="$(IntermediateOutputPath)Stunts.Version.props">
