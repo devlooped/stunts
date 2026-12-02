@@ -63,13 +63,22 @@ namespace Stunts
                     mixinOptions.AddDelegateMixin(implementation);
                 else
                     mixinOptions.AddDelegateTypeMixin(baseType);
-                var proxy = CreateProxy(typeof(object), implementedInterfaces, Array.Empty<object>(), mixinOptions, () => new DynamicStuntInterceptor(implementation == null));
+                var proxy = CreatePipeline(CreateProxy(typeof(object), implementedInterfaces, Array.Empty<object>(), mixinOptions, () => new DynamicStuntInterceptor(implementation == null)));
                 return Delegate.CreateDelegate(baseType, proxy, proxy.GetType().GetMethod("Invoke"));
             }
             else
             {
-                return CreateProxy(baseType, implementedInterfaces, constructorArguments!, options, () => new DynamicStuntInterceptor(notImplemented));
+                return CreatePipeline(CreateProxy(baseType, implementedInterfaces, constructorArguments!, options, () => new DynamicStuntInterceptor(notImplemented)));
             }
+        }
+
+        // The interceptor creates the pipeline on its first call, which the IStunt.Behaviors getter is.
+        // Calling it here creates the pipeline while the BehaviorPipelineFactory of the caller is current,
+        // as a compiled stunt does in its constructor (StuntBuilder and StuntReference set an ambient one).
+        static object CreatePipeline(object proxy)
+        {
+            _ = ((IStunt)proxy).Behaviors;
+            return proxy;
         }
 
         /// <summary>

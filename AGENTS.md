@@ -44,6 +44,11 @@ limitation is why `Stunt.Of<T>` keeps returning `T` instead of the reference typ
 Delegate stunts are unwrapped when the instance is materialized: for a delegate `T`, the
 generated stunt is the delegate's `Target`.
 
+Every overload creates through the internal `Stunt.Create`, `StuntBuilder` included, so the first
+call of either runs the static constructor of `Stunt` that registers the factory of the assembly
+(`Stunt.StaticFactory.cs` or `Stunt.DynamicFactory.cs`). `typeof(Stunt)` alone does not run it.
+The constructor arguments are `params object?[]`, as in `IStuntFactory.CreateStunt`.
+
 The VB content file (`src/Stunts.Package/Stunt.vb`) mirrors the C# one: `StuntReference(Of T)`,
 `StuntBuilder`, `Get`, and the `Of`/`For`/`Build` overloads (including the delegate ones), with two
 VB-specific notes:
@@ -114,6 +119,10 @@ when the stunt constructor runs, so they can intercept virtual members invoked f
 constructors (`ClassProxyTests.VirtualCallDuringConstructionUsesThePipelineFactory` shows the
 raw ambient-factory version of the same thing).
 
+A compiled stunt creates its pipeline in its constructor. A Castle proxy creates it on its first
+intercepted call, so `DynamicStuntFactory.CreateStunt` reads `IStunt.Behaviors` before returning:
+the pipeline then comes from the ambient factory of the builder or the reference too.
+
 `BehaviorPipeline`'s `IEnumerable<IStuntBehavior>` constructor copies the list, so each built
 stunt gets a snapshot of the behaviors at build time, while sharing the behavior *instances*
 (a single `RecordingBehavior` records all stunts from the builder).
@@ -178,11 +187,13 @@ Note that calling members on the reference itself would target `StuntReference<T
 
 ## Building, formatting, and testing
 
-- **Build**: `dotnet build` (uses `Directory.Build.rsp`: `-nr:false -m:1 -v:m`). The `Stunts` and
-  `Stunts.CodeAnalysis` assemblies are consumed as analyzers by other projects in the solution, so
-  a full `dotnet build` may fail with file locks (`CS2012`) when an IDE has the solution open.
-  Close the IDE, and if needed run `dotnet build-server shutdown` and build with
-  `/p:UseSharedCompilation=false`.
+- **Build**: `dotnet build -m:1`. `Directory.Build.rsp` asks for `-nr:false -m:1 -v:m`, but the .NET
+  11 SDK passes `-maxcpucount` itself, which wins over the response file: the configurations of
+  `Stunts.csproj` and `Stunts.CodeAnalysis.csproj` then compile in parallel into the same `obj`
+  and fail with file locks (`CS2012`). The `Stunts` and `Stunts.CodeAnalysis` assemblies are also
+  consumed as analyzers by other projects in the solution, so a full build may fail the same way
+  when an IDE has the solution open. Close the IDE, and if needed run
+  `dotnet build-server shutdown` and build with `/p:UseSharedCompilation=false`.
 - **Test**: `dnx --yes retest` (or `dnx --yes retest -- --no-build` after building). Tests use
   xUnit in `src/Stunts.UnitTests`.
 - **Format**: CI enforces `.editorconfig` rules via `dotnet format whitespace` and
@@ -206,7 +217,8 @@ packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.Com
 The `Stunts` package has `lib` (`netstandard2.0` and `net8.0`), `analyzers/dotnet`, `tools/5.0`,
 `build/netstandard2.0` (`Stunts.props`, `Stunts.targets`, `Stunts.Version.props`,
 `Stunt.StaticFactory.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
-`Stunt.vb`), and `contentFiles` for `Stunt.cs` and `Stunt.vb`. NuGetizer packs every `None` item of
+`Stunt.vb`, see "The Stunt API and transitive consumers"), and `contentFiles` for `Stunt.cs` and
+`Stunt.vb`. NuGet imports `buildTransitive` for direct references too when the package has it. NuGetizer packs every `None` item of
 a packaging project, at the package root unless it has a `PackFolder`, and the NoTargets SDK makes
 every file of the folder a `None` item: `Stunts.Package.msbuildproj` updates them instead of
 including them again. The `netstandard2.0` polyfill packages of `Stunts.csproj` are dependencies
@@ -221,6 +233,41 @@ public and hidden from the editor.
 The assemblies have no strong name. `.netconfig` skips `src/kzu.snk`, so the signing of
 `src/Directory.Build.props`, conditioned on that file, stays off, and `InternalsVisibleTo` items get
 no key. A consumer that needs strong-named assemblies signs them itself (StrongNamer).
+
+## The Stunt API and transitive consumers
+
+A project uses the `Stunt` API when it has a `PackageReference` to `Stunts` or to
+`Stunts.DynamicProxy`. Only such a project compiles a part of `Stunt` and gets `ST011` and
+`ST028`. A project that gets Stunts from another package or project (a library built on Stunts,
+such as Moq, or its consumers) keeps everything else of `Stunts.props` and `Stunts.targets`, which
+Moq relies on: `AllowUnsafeBlocks`, the `EnableCompileTimeStunts` default, the
+`CompilerVisibleProperty` items, the `ResolveCompileTimeStunts` target under that name (Moq runs
+after it and looks for `Stunts.CompiledProxy` in `@(Analyzer)`), `ResolveStuntsCacheDir`, the
+`System.ComponentModel.Annotations` analyzer for the .NET Framework compiler, `ST024` and `ST014`.
+
+The rule is evaluated in targets that run before `CoreCompile` (`_StuntsCompileStuntApi` in
+`Stunts.targets`, `_StuntsCompileDynamicFactory` in `Stunts.DynamicProxy.targets`), so it sees the
+`PackageReference` items of `Directory.Build.targets` too, which is imported after the package
+targets. MSBuild compares the ids case-insensitively. It adds no public property: the
+DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi`.
+
+- `Stunt.StaticFactory` compiles with compile-time stunts, `Stunt.DynamicFactory` without.
+- `Stunt.cs` and `Stunt.vb` come from the `contentFiles` of a direct `Stunts` reference, which do
+  not flow. With `Stunts.DynamicProxy` alone, `Stunts.targets` compiles the copy next to it in
+  `buildTransitive`, so the one-package install works.
+- `ST028`: the content files need C# 8. The C# targets of the SDK set `LangVersion` from the target
+  framework when the project does not (7.3 for .NET Framework and `netstandard2.0`) and pass it to
+  the compiler, so `CheckStuntsLangVersion` reports a version below 8 before `CS8370` would. The
+  keywords (`latest`, `default`, `preview`, `latestMajor`) are 8 or later on every compiler that
+  runs these targets, and an empty value is the compiler's own default: neither is reported.
+
+`Phase4CoverageTests.MSBuildTargets_ReportST011_ST014_ST024_And_ST028` runs the targets on a project
+without the SDK. `src/Acceptance` covers them from the packed packages: `Transitive` (C#),
+`Transitive.Basic` and `Transitive.FSharp` reference `Library` (multi-targeted, with a generic
+wrapper the C# project closes) with `ST011` as an error, and `DynamicOnly` and `Dynamic.Basic`
+reference `Stunts.DynamicProxy` alone. A library and its test project that both reference Stunts,
+with `InternalsVisibleTo` from the library, get `CS0436` for `Stunt`, `StuntReference<T>`,
+`StuntBuilder` and the stunts both generate: the compiler picks the types of the test project.
 
 ## Generator execution
 
@@ -292,7 +339,8 @@ members, the `Invoke` method of a delegate, and for compile-time stunts the acce
 of the base class (run-time stunts do not intercept constructors).
 
 Visual Basic only supports run-time stunts: `Stunts.targets` forces `EnableCompileTimeStunts`
-to false for VB and warns (`ST011`) unless Stunts.DynamicProxy is installed. `GenericWrapperAnalyzer`
+to false for VB and warns (`ST011`) unless Stunts.DynamicProxy is installed, when the project
+uses the `Stunt` API. `GenericWrapperAnalyzer`
 is C#-only and is skipped when `EnableCompileTimeStunts` is explicitly false.
 
 `src/Acceptance/CompiledAot` is published and executed as a native binary in CI, for `net8.0`

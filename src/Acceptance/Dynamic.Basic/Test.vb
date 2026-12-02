@@ -25,6 +25,13 @@ Namespace Sample
             Console.WriteLine(recorder.ToString())
         End Sub
 
+        <Fact>
+        Public Sub BuilderBehaviorsReachTheStunt()
+            Dim calculator = New StuntBuilder().AddBehavior(New DefaultValueBehavior()).Build(Of ICalculator)()
+
+            Assert.Equal(0, calculator.Add(5, 10))
+        End Sub
+
     End Class
 
 End Namespace

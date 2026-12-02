@@ -5,9 +5,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <IsPackable>true</IsPackable>
     <Description>
-      Provides run-time stunt generation using Castle DynamicProxy, for projects that 
-      cannot use the compile-time stunt generation built into Stunts, which 
-      requires C# 9.0. Installing this package disables compile-time stunts.
+      Provides run-time stunt generation using Castle DynamicProxy, for projects that
+      cannot use the compile-time stunt generation built into Stunts, which
+      requires C# 9. Run-time stunts need C# 8 or later, or Visual Basic.
+      Installing this package disables compile-time stunts.
     </Description>
   </PropertyGroup>
 

@@ -25,12 +25,6 @@
     <CompilerVisibleProperty Include="EnableAotAnalyzer" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(EnableCompileTimeStunts)' == 'true'">
-    <Compile Include="$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)"
-             Condition="Exists('$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)')"
-             Visible="false" />
-  </ItemGroup>
-
   <ItemGroup>
     <Compile Update="@(Compile)">
       <!-- Hide Stunt.cs/vb from the project -->
@@ -96,12 +90,51 @@
     </PropertyGroup>
   </Target>
 
-  <Target Name="CheckRunTimeStunts" BeforeTargets="CoreCompile"
+  <!-- The Stunt class is for the projects that reference Stunts or Stunts.DynamicProxy themselves.
+       One that gets them from another package (a library built on Stunts, such as Moq) keeps the
+       rest of these targets, but compiles no part of Stunt and gets no ST011 or ST028.
+       Stunts.DynamicProxy.targets reads _StuntsUsesStuntApi for Stunt.DynamicFactory.
+       Its Stunt.cs or Stunt.vb comes from the contentFiles of a direct Stunts reference, which do
+       not flow, or from the copy next to this file when only Stunts.DynamicProxy is referenced. -->
+  <Target Name="_StuntsCompileStuntApi" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_StuntsPackageReference Include="@(PackageReference)" Condition="'%(Identity)' == 'Stunts'" />
+      <_StuntsApiPackageReference Include="@(PackageReference)" Condition="'%(Identity)' == 'Stunts' OR '%(Identity)' == 'Stunts.DynamicProxy'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_StuntsUsesStuntApi Condition="'@(_StuntsApiPackageReference)' != ''">true</_StuntsUsesStuntApi>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_StuntsUsesStuntApi)' == 'true'">
+      <Compile Include="$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)"
+               Condition="'@(_StuntsPackageReference)' == '' AND Exists('$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)')"
+               Visible="false" />
+      <Compile Include="$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)"
+               Condition="'$(EnableCompileTimeStunts)' == 'true' AND Exists('$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)')"
+               Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CheckRunTimeStunts" BeforeTargets="CoreCompile" DependsOnTargets="_StuntsCompileStuntApi"
           Condition="'$(EnableCompileTimeStunts)' != 'true' AND '$(StuntsDynamicProxy)' != 'true' AND '$(DesignTimeBuild)' != 'true'">
-    <Warning Code="ST011" Condition="'$(Language)' == 'VB'"
+    <Warning Code="ST011" Condition="'$(_StuntsUsesStuntApi)' == 'true' AND '$(Language)' == 'VB'"
              Text="Visual Basic only supports run-time stunts. Install the Stunts.DynamicProxy package to create stunts." />
-    <Warning Code="ST011" Condition="'$(Language)' != 'VB'"
+    <Warning Code="ST011" Condition="'$(_StuntsUsesStuntApi)' == 'true' AND '$(Language)' != 'VB'"
              Text="Compile-time stunts are disabled or not supported by this project. Install the Stunts.DynamicProxy package to use run-time stunts." />
+  </Target>
+
+  <!-- Stunt.cs needs C# 8. The C# targets of the SDK set LangVersion from the target framework when
+       the project does not (7.3 for .NET Framework and netstandard2.0), and pass it to the compiler.
+       Only a version below 8 is reported: the keywords (latest, default, preview) are 8 or later on
+       every compiler that runs these targets, and an empty value is the compiler's own default. -->
+  <Target Name="CheckStuntsLangVersion" BeforeTargets="CoreCompile" DependsOnTargets="_StuntsCompileStuntApi"
+          Condition="'$(Language)' == 'C#' AND '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_StuntsLangVersion>$(LangVersion.Trim().ToLowerInvariant())</_StuntsLangVersion>
+      <_StuntsLangVersionMajor Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_StuntsLangVersion)', '^\d+(\.\d+)?$'))">$(_StuntsLangVersion.Split('.')[0])</_StuntsLangVersionMajor>
+      <_StuntsLangVersionMajor Condition="'$(_StuntsLangVersion)' == 'iso-1' OR '$(_StuntsLangVersion)' == 'iso-2'">2</_StuntsLangVersionMajor>
+    </PropertyGroup>
+    <Error Code="ST028" Condition="'$(_StuntsUsesStuntApi)' == 'true' AND '$(_StuntsLangVersionMajor)' != '' AND $(_StuntsLangVersionMajor) &lt; 8"
+           Text="Stunt.cs requires C# 8 or later, and LangVersion is $(LangVersion). Set LangVersion to 8 or later (9 or later for compile-time stunts)." />
   </Target>
 
   <Target Name="CheckNativeAotStunts" BeforeTargets="CoreCompile"

@@ -7,7 +7,8 @@ using Stunts;
 [assembly: Stunt<ISet<Guid>>]
 
 var recording = new RecordingBehavior();
-var builder = Stunt.Builder().AddBehavior(recording).AddBehavior(new DefaultValueBehavior());
+// The first Stunts call of the process: a new builder registers the factory of this assembly too.
+var builder = new StuntBuilder().AddBehavior(recording).AddBehavior(new DefaultValueBehavior());
 var sample = builder.Build<ISample, IDisposable>();
 Check(sample.Add(1, 2) == 0, "Interface interception");
 sample.Split(out var number, out var names);
@@ -43,6 +44,8 @@ reference.AddBehavior((invocation, next) => invocation.MethodBase.Name == nameof
     : next(invocation, next));
 var greeter = reference.ToObject();
 Check(greeter.Seen == "intercepted", "Constructor interception");
+// Nullable is enabled and warnings are errors: a null constructor argument must not warn (CS8625).
+Check(Stunt.Of<Named>(null, "value").Value == "value", "Null constructor argument");
 var buffer = Stunt.Builder().AddBehavior(recording).Build<Buffer>();
 #if NET9_0_OR_GREATER
 Check(buffer.First(new[] { 9 }.AsSpan()) == 9, "Ref-struct interception");
@@ -149,6 +152,14 @@ public class Greeter
     public Greeter() => Seen = Name();
     public string Seen { get; }
     public virtual string Name() => "base";
+}
+
+public class Named
+{
+    public Named(string? name, string value) => (Name, Value) = (name, value);
+    public string? Name { get; }
+    public string Value { get; }
+    public virtual string Describe() => Name + Value;
 }
 
 public struct SampleValue

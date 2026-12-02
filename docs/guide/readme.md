@@ -66,7 +66,8 @@ The package adds the runtime, the source generator, the analyzers, and the `Stun
 create stunts. `Stunt` is compiled into your project (from the `Stunt.cs` or `Stunt.vb` the
 package ships), which is how the generator knows which stunts your code asks for.
 
-Compile-time stunts need C# 9 or later. Visual Basic projects use run-time proxies instead: see
+Compile-time stunts need C# 9 or later, and the `Stunt` class C# 8. Visual Basic projects use
+run-time proxies instead: see
 [Compile time and run time](generation.md).
 
 ## Your first stunt

@@ -92,10 +92,7 @@ namespace Stunts
                 var fallback = BehaviorPipelineFactory.Default;
                 using var _ = BehaviorPipelineFactory.UseAmbient(new ReferencePipelineFactory(behaviors, fallback));
                 var created = lazy.Value;
-                var resolved = Unwrap(created);
-                // Dynamic proxies create their pipeline on the first intercept, which includes this getter.
-                EnsurePipeline(resolved);
-                stunt = resolved;
+                stunt = Unwrap(created);
                 return created;
             }
 
@@ -143,8 +140,6 @@ namespace Stunts
                 (value as Delegate)?.Target as IStunt ??
                 throw new ArgumentException($"Value of type {typeof(T)} does not implement IStunt.", nameof(value));
         }
-
-        static void EnsurePipeline(IStunt instance) => _ = instance.Behaviors;
 
         class ReferencePipelineFactory : IBehaviorPipelineFactory
         {
@@ -259,7 +254,7 @@ namespace Stunts
             return this;
         }
 
-        T Create<T>(object[] constructorArgs, params Type[] interfaces)
+        T Create<T>(object?[] constructorArgs, params Type[] interfaces)
         {
             // The pipeline factory only sees the generated stunt class, so the requested
             // interfaces have to be matched here, before that class is constructed.
@@ -269,7 +264,7 @@ namespace Stunts
                 behaviors.Add(match.CreateBehavior());
 
             using (BehaviorPipelineFactory.UseAmbient(new BuilderPipelineFactory(behaviors)))
-                return (T)StuntFactory.GetFactory(typeof(Stunt).Assembly).CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
+                return Stunt.Create<T>(constructorArgs, interfaces);
         }
 
         ForwardRegistration? Match(Type primary, Type[] interfaces)
@@ -307,7 +302,7 @@ namespace Stunts
         /// Creates a stunt that inherits or implements the type <typeparamref name="T"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T>(params object[] constructorArgs) => Create<T>(constructorArgs);
+        public T Build<T>(params object?[] constructorArgs) => Create<T>(constructorArgs);
 
         /// <summary>
         /// Creates a stunt for the delegate <typeparamref name="T"/> that forwards to
@@ -320,7 +315,7 @@ namespace Stunts
             if (implementation == null)
                 throw new ArgumentNullException(nameof(implementation));
 
-            return Create<T>(new object[] { implementation });
+            return Create<T>(new object?[] { implementation });
         }
 
         /// <summary>
@@ -328,14 +323,14 @@ namespace Stunts
         /// additionally implements <typeparamref name="T1"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
+        public T Build<T, T1>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
         /// additionally implements <typeparamref name="T1"/> and <typeparamref name="T2"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2));
+        public T Build<T, T1, T2>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -343,7 +338,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3));
+        public T Build<T, T1, T2, T3>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -351,7 +346,7 @@ namespace Stunts
         /// <typeparamref name="T3"/> and <typeparamref name="T4"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4));
+        public T Build<T, T1, T2, T3, T4>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -359,7 +354,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>, <typeparamref name="T4"/> and <typeparamref name="T5"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
+        public T Build<T, T1, T2, T3, T4, T5>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -368,7 +363,7 @@ namespace Stunts
         /// and <typeparamref name="T6"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5, T6>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6));
+        public T Build<T, T1, T2, T3, T4, T5, T6>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -377,7 +372,7 @@ namespace Stunts
         /// <typeparamref name="T6"/> and <typeparamref name="T7"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5, T6, T7>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7));
+        public T Build<T, T1, T2, T3, T4, T5, T6, T7>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -386,7 +381,7 @@ namespace Stunts
         /// <typeparamref name="T6"/>, <typeparamref name="T7"/> and <typeparamref name="T8"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
+        public T Build<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
 
         sealed class ForwardRegistration
         {
@@ -430,7 +425,9 @@ namespace Stunts
     [ExcludeFromCodeCoverage]
     partial class Stunt
     {
-        static T Create<T>(object[] constructorArgs, params Type[] interfaces) =>
+        // StuntBuilder creates through this member too, so the first call of either one runs the
+        // static constructor that registers the factory of this assembly.
+        internal static T Create<T>(object?[] constructorArgs, params Type[] interfaces) =>
             (T)StuntFactory.GetFactory(typeof(Stunt).Assembly).CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
 
 #if NET5_0_OR_GREATER
@@ -456,7 +453,7 @@ namespace Stunts
         /// Creates a stunt that inherits or implements the type <typeparamref name="T"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T>(params object[] constructorArgs) => Create<T>(constructorArgs);
+        public static T Of<T>(params object?[] constructorArgs) => Create<T>(constructorArgs);
 
         /// <summary>
         /// Creates a stunt for the delegate <typeparamref name="T"/> that forwards to
@@ -469,7 +466,7 @@ namespace Stunts
             if (implementation == null)
                 throw new ArgumentNullException(nameof(implementation));
 
-            return Create<T>(new object[] { implementation });
+            return Create<T>(new object?[] { implementation });
         }
 
         /// <summary>
@@ -477,14 +474,14 @@ namespace Stunts
         /// additionally implements <typeparamref name="T1"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
+        public static T Of<T, T1>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
         /// additionally implements <typeparamref name="T1"/> and <typeparamref name="T2"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1, T2>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2));
+        public static T Of<T, T1, T2>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -492,7 +489,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1, T2, T3>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3));
+        public static T Of<T, T1, T2, T3>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -500,7 +497,7 @@ namespace Stunts
         /// <typeparamref name="T3"/> and <typeparamref name="T4"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1, T2, T3, T4>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4));
+        public static T Of<T, T1, T2, T3, T4>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -508,7 +505,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>, <typeparamref name="T4"/> and <typeparamref name="T5"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1, T2, T3, T4, T5>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
+        public static T Of<T, T1, T2, T3, T4, T5>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -517,7 +514,7 @@ namespace Stunts
         /// and <typeparamref name="T6"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1, T2, T3, T4, T5, T6>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6));
+        public static T Of<T, T1, T2, T3, T4, T5, T6>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -526,7 +523,7 @@ namespace Stunts
         /// <typeparamref name="T6"/> and <typeparamref name="T7"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1, T2, T3, T4, T5, T6, T7>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7));
+        public static T Of<T, T1, T2, T3, T4, T5, T6, T7>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -535,7 +532,7 @@ namespace Stunts
         /// <typeparamref name="T6"/>, <typeparamref name="T7"/> and <typeparamref name="T8"/>.
         /// </summary>
         [StuntGenerator]
-        public static T Of<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
+        public static T Of<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
 
         /// <summary>
         /// Creates a stunt that inherits or implements the type <typeparamref name="T"/>, 
@@ -543,7 +540,7 @@ namespace Stunts
         /// The instance is constructed on the first <see cref="StuntReference{T}.ToObject"/> call.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs));
+        public static StuntReference<T> For<T>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs));
 
         /// <summary>
         /// Creates a stunt for the delegate <typeparamref name="T"/> that forwards to
@@ -557,7 +554,7 @@ namespace Stunts
             if (implementation == null)
                 throw new ArgumentNullException(nameof(implementation));
 
-            return Defer(() => Create<T>(new object[] { implementation }));
+            return Defer(() => Create<T>(new object?[] { implementation }));
         }
 
         /// <summary>
@@ -566,7 +563,7 @@ namespace Stunts
         /// to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1)));
+        public static StuntReference<T> For<T, T1>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1)));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -574,7 +571,7 @@ namespace Stunts
         /// returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2)));
+        public static StuntReference<T> For<T, T1, T2>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2)));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -582,7 +579,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>, returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3)));
+        public static StuntReference<T> For<T, T1, T2, T3>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3)));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -591,7 +588,7 @@ namespace Stunts
         /// to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4)));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -600,7 +597,7 @@ namespace Stunts
         /// returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5)));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -609,7 +606,7 @@ namespace Stunts
         /// and <typeparamref name="T6"/>, returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6)));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -619,7 +616,7 @@ namespace Stunts
         /// to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7)));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -629,6 +626,6 @@ namespace Stunts
         /// returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8)));
     }
 }
