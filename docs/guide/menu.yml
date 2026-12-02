@@ -7,6 +7,7 @@ guide:
   - {path: factories.md, title: "<i class='bi bi-tools' aria-hidden='true'></i> Custom factories"}
   - {path: generation.md, title: "<i class='bi bi-cpu' aria-hidden='true'></i> Compile time and run time"}
   - {path: aot.md, title: "<i class='bi bi-lightning-charge' aria-hidden='true'></i> Native AOT"}
+  - {path: compatibility.md, title: "<i class='bi bi-shield-check' aria-hidden='true'></i> Compatibility"}
   - {path: diagnostics.md, title: "<i class='bi bi-exclamation-triangle' aria-hidden='true'></i> Diagnostics"}
   - {path: debugging.md, title: "<i class='bi bi-bug' aria-hidden='true'></i> Debugging"}
   - {path: samples.md, title: "<i class='bi bi-collection' aria-hidden='true'></i> Samples"}

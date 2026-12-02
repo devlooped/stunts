@@ -160,6 +160,49 @@ see the rejection. The constructor is an invocation too, so a behavior added bef
 materialized sees that call.
 <!-- #guards -->
 
+<!-- #observability -->
+## Observability
+
+The `Stunts.Extensions` package adds `ObservabilityBehavior`. It logs each call with an `ILogger`,
+records its duration in the `stunts.invocation.duration` histogram (seconds), and writes an
+`Activity` named for the member, from the `Stunts` `ActivitySource`:
+
+```csharp
+using var meter = new Meter("MyApp");
+
+var orders = Stunt.For<IOrders>()
+    .AddBehavior(new ObservabilityBehavior(logger, meter))
+    .AddBehavior(new TargetBehavior(new Orders()))
+    .ToObject();
+```
+
+The duration of a `Task` or `ValueTask` member runs until it completes. Arguments are logged and
+tagged; pass a redaction to drop or replace them first (the target still receives the originals).
+Add this behavior first, so one activity and one duration cover every behavior after it. A failing
+logger or listener never changes the outcome of the call. The
+[guide](https://www.devlooped.com/stunts/guide/extensions/#observability) lists the tags.
+<!-- #observability -->
+
+<!-- #synchronized -->
+## Synchronization
+
+The `Stunts.Extensions` package adds `SynchronizedBehavior`, which serializes overlapping calls on a
+stunt:
+
+```csharp
+var cache = Stunt.For<ICache>()
+    .AddBehavior(new SynchronizedBehavior())
+    .AddBehavior(new TargetBehavior(new Cache()))
+    .ToObject();
+```
+
+Add it first, so the lock covers every behavior after it. A `Task` or `ValueTask` member keeps the
+lock until it completes. Re-entering from the thread that holds the lock throws
+`InvalidOperationException` instead of deadlocking; other threads wait. The parameterless
+constructor gives each stunt its own lock (a builder clones it per stunt), and
+`new SynchronizedBehavior(syncRoot)` shares one lock across every behavior created with that object.
+<!-- #synchronized -->
+
 ## Building Stunts
 
 When you need the same behaviors on multiple stunts, `Stunt.Builder()` returns a `StuntBuilder` 
@@ -220,10 +263,10 @@ The `[StuntGenerator]` attribute is required if you want to leverage the built-i
 
 ```csharp
 [StuntGenerator]
-public static T Of<T>(params object[] constructorArgs) => Create<T>(constructorArgs);
+public static T Of<T>(params object?[] constructorArgs) => Create<T>(constructorArgs);
 
 [StuntGenerator]
-public static T Of<T, T1>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
+public static T Of<T, T1>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
 ```
 
 As you can see, the Stunts API itself uses the same extensibility mechanism that your own custom factory methods can use.
@@ -260,7 +303,8 @@ classes, delegates, additional interfaces, constructor interception, default int
 and closed generic targets are supported.
 Ref-struct signatures additionally require .NET 9 and C# 13 or later: the holders that carry ref
 structs through the pipeline are in the .NET 9 build of `Stunts.dll`.
-Ref-struct and pointer signatures require unsafe blocks.
+Ref-struct and pointer signatures require unsafe blocks, which the `Stunts` package enables
+(`AllowUnsafeBlocks`): a project that turns them off gets `ST009` for such signatures.
 
 Set `<PublishAot>true</PublishAot>` to publish a native executable. `IsAotCompatible` or
 `EnableAotAnalyzer` also enables the Stunts compatibility warnings during ordinary builds:
@@ -277,7 +321,7 @@ overload, which carries the standard .NET AOT and trimming warnings.
 
 Arrays, enumerable results, tasks, value tasks, tuples, and output defaults used by closed
 stunts have typed factories. Defaults for other runtime-only types require explicit
-`DefaultValueProvider.Register<T>` factories. Custom registrations, deregistration, and virtual
+`DefaultValueProvider.Register<T>` factories. Custom registrations, `Unregister`, and virtual
 fallback overrides remain available.
 
 ### Compiled vs Dynamic Stunts
@@ -297,8 +341,8 @@ Projects that only get Stunts from another package (such as a library built on i
 Visual Basic projects only support run-time stunts, so they always need `Stunts.DynamicProxy`.
 
 Compile-time stunts support optional parameters, inherited generic constraints, long signatures,
-and `ref`/`out` arguments alongside spans and other ref structs. Ref-struct and pointer signatures
-require unsafe blocks to be enabled, and ref-struct ones .NET 9 and C# 13 or later.
+and `ref`/`out` arguments alongside spans and other ref structs. Ref-struct ones need .NET 9 and
+C# 13 or later.
 
 Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard
 .NET `.gitignore` already excludes. A later build reuses a stunt as long as the types it implements
@@ -350,7 +394,7 @@ calc.Add(2, 3); // 5
 
 ### Compose behaviors
 
-Behaviors run in order. Put recording first to capture calls and results, and a default-value behavior last to handle calls not matched by the `Add` behavior:
+Behaviors run in order. Put recording first to capture calls and results, and a default-value behavior last to handle calls not matched by the `Add` behavior. Behaviors added before `ToObject()` also see the constructor, which is an invocation too:
 
 ```csharp
 var recorder = new RecordingBehavior();
@@ -362,7 +406,7 @@ var calc = Stunt.For<ICalculator>()
     .ToObject();
 
 calc.Add(2, 3); // 5
-var calls = recorder.Invocations.Count; // 1
+var calls = recorder.Invocations.Count; // 2: the constructor and Add
 ```
 
 ### Customize default values

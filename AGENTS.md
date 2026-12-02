@@ -11,8 +11,11 @@ public static TStunt AddBehavior<TStunt>(this TStunt stunt, ...) where TStunt : 
 
 The constraint makes the API discoverable only on actual stunts (instead of any object), and
 the generic type parameter preserves the concrete receiver type so calls can be chained.
-Parameterless-constructor factory overloads (`AddBehavior<TBehavior>` and
-`InsertBehavior<TBehavior>`) likewise preserve `TStunt` for chaining.
+The overloads that create the behavior with its parameterless constructor
+(`AddBehavior<TBehavior>()` and `InsertBehavior<TBehavior>(index)`) cannot infer `TStunt`, since
+`TBehavior` must be given, so as extension methods they take and return `IStunt`.
+`StuntReference<T>` and `StuntBuilder` declare instance methods of the same shape that call them
+and return the reference or the builder, which keeps chaining on them.
 
 ## `Stunt.Of` vs `Stunt.For` vs `Stunt.Get`
 
@@ -62,7 +65,7 @@ VB-specific notes:
 - The `Widening` conversion to `T` has the same interface limitation as C# (BC30512 under
   `Option Strict On`), so `ToObject()` is the pattern to show.
 
-There is no VB project in the main solution, so `Phase4CoverageTests.VisualBasicContentFilesCompileWithOptionStrict`
+There is no VB project in the main solution, so `Phase4CoverageTests.VisualBasicContentFiles_CompileCleanlyWithOptionStrictOn`
 validates `Stunt.vb` and `Stunt.DynamicFactory.vb` by compiling them in-process with Roslyn VB under
 `Option Strict On` (for both `NET5_0_OR_GREATER` true and false), and `Acceptance.slnx` includes
 `Dynamic.Basic`.
@@ -318,7 +321,7 @@ and implements, see `src/Stunts.CompiledProxy/readme.md`:
 - `ISyntaxProcessor` has no `Language`: compile-time stunts are C# only. `ProcessorContext.Language`
   stays, since `StuntPipeline` and `StuntFingerprint` read it and `ST022` allows it.
 - `INamedTypeSymbolExtensions` (overridable, unimplemented and default-implemented members) is in
-  `Stunts.CodeAnalysis`, in this assembly.
+  the namespace `Stunts.CodeAnalysis`, in the `Stunts.CompiledProxy` assembly.
 - `DependencyResolver` and `SyntaxProcessorDriver` are internal, as are `StuntClosure` and its result
   types, `NestedTypeStunt` and the `SymbolExtensions` members other than `CanBeIntercepted` (which
   Moq's generator calls) in `Stunts.CodeAnalysis`. `Stunts.CodeAnalysis` gives `InternalsVisibleTo`
@@ -376,8 +379,8 @@ Moq-like recursive mocks) create stunts from runtime `Type`s.
 
 `CSharpAot` runs after pipeline rewriting. It roots closed invocation metadata, annotates the
 exact `GetCurrentMethod` callers, and emits typed default factories in a static constructor.
-Factory selection must preserve user registrations, deregistration, and virtual provider
-fallbacks. Static constructors do not count as available instance constructors during generation.
+Factory selection must preserve user registrations, `DefaultValueProvider.Unregister`, and virtual
+provider fallbacks. Static constructors do not count as available instance constructors during generation.
 
 `PublishAot`, `IsAotCompatible`, and `EnableAotAnalyzer` are compiler-visible properties.
 `ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts; `ST015`
@@ -671,6 +674,9 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
 - `docs/css/stunts.scss` holds the palette, taken from the logo: .NET purple and the violet-to-teal
   gradient of `docs/images/hero.jpg`. It overrides the theme's `--lunet-*` variables for both modes,
   and repaints the Bootstrap colors the theme compiles in (buttons, focus rings, pills).
+- `docs/guide/compatibility.md` states the 1.0 compatibility promise (what semantic versioning
+  covers and does not, target frameworks and language versions, strong names, `CS0436`): a change
+  to any of those updates it.
 - `docs/agents/` is for agents (see below) and is excluded from the site.
 - A page is a Scriban template: two opening or two closing braces in a row must not appear in its
   text or its code.
@@ -687,4 +693,6 @@ Five canonical roles, each label string equal to its name: `needs-triage`, `need
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context. `docs/agents/domain.md` says where a `GLOSSARY.md` and `docs/adr/` go at the
+repository root; neither exists yet, and they are created when a term or a decision is first
+recorded.

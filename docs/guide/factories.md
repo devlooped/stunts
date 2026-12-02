@@ -10,10 +10,10 @@ The source generator finds the stunts your code needs by looking at calls to met
 
 ```csharp
 [StuntGenerator]
-public static T Of<T>(params object[] constructorArgs) => Create<T>(constructorArgs);
+public static T Of<T>(params object?[] constructorArgs) => Create<T>(constructorArgs);
 
 [StuntGenerator]
-public static T Of<T, T1>(params object[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
+public static T Of<T, T1>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
 ```
 
 Your own API works the same way.
