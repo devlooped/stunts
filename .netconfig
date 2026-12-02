@@ -47,9 +47,7 @@
 
 [file "_config.yml"]
 	url = https://github.com/devlooped/oss/blob/main/_config.yml
-	sha = 68b409c486842062e0de0e5b11e6fdb7cd12d6e2
-	etag = d608aa0ddaedc2d8a87260f50756e8d8314964ad4671b76bd085bcb458757010
-	weak
+	skip
 
 [file "license.txt"]
 	url = https://github.com/devlooped/oss/blob/main/license.txt
@@ -75,9 +73,7 @@
 
 [file "assets/css/style.scss"]
 	url = https://github.com/devlooped/oss/blob/main/assets/css/style.scss
-	sha = 9db26e2710b084d219d6355339d822f159bf5780
-	etag = f710d8919abfd5a8d00050b74ba7d0bb05c6d02e40842a3012eb96555c208504
-	weak
+	skip
 
 [file ".github/workflows/changelog.yml"]
 	url = https://github.com/devlooped/oss/blob/main/.github/workflows/changelog.yml
@@ -101,9 +97,7 @@
 	weak
 [file ".github/copilot-instructions.md"]
 	url = https://github.com/devlooped/oss/blob/main/.github/copilot-instructions.md
-	sha = e616d89d9537c4b8ccf1c20dd277ab82104167c4
-	etag = 6ee650d118a57494d3545d54718ccaa5257b09d54504e9c21514fe596edd9678
-	weak
+	skip
 [file ".github/release.yml"]
 	url = https://github.com/devlooped/oss/blob/main/.github/release.yml
 	sha = 0c23e24704625cf75b2cb1fdc566cef7e20af313
