@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Stunts\Stunts.csproj" Pack="false" />
+    <ProjectReference Include="..\Stunts.Package\Stunts.Package.msbuildproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

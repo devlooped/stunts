@@ -11,7 +11,7 @@
     <RestoreSources Condition="Exists('$(MSBuildThisFileDirectory)..\..\ThisAssembly\bin\')">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\ThisAssembly\bin'));$(RestoreSources)</RestoreSources>
     
     <TypeNameFormatterInternal>true</TypeNameFormatterInternal>
-    <PackageProjectUrl>https://clarius.org/stunts</PackageProjectUrl>
+    <PackageProjectUrl>https://www.devlooped.com/stunts/</PackageProjectUrl>
 
     <DogfoodingVersion>0.6.2</DogfoodingVersion>
 

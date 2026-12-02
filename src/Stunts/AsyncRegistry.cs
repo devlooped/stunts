@@ -34,8 +34,21 @@ namespace Stunts
             adapters.TryAdd(typeof(ValueTask<T>), Adapter.ValueTaskOf<T>());
         }
 
-        internal static Type? AwaitableReturn(MethodBase method)
+        /// <summary>
+        /// Gets the awaitable type a method returns: <see cref="Task"/>, <see cref="ValueTask"/>,
+        /// or a closed <see cref="Task{TResult}"/> or <see cref="ValueTask{TResult}"/>.
+        /// </summary>
+        /// <param name="method">The method or constructor to inspect.</param>
+        /// <returns>
+        /// The return type of <paramref name="method"/> when it is one of those awaitables, or
+        /// <see langword="null"/> for a constructor, a <see langword="void"/>, by-reference or other return type.
+        /// </returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static Type? GetAwaitableType(MethodBase method)
         {
+            if (method == null)
+                throw new ArgumentNullException(nameof(method));
+
             if (method is not MethodInfo info || info.ReturnType == typeof(void) || info.ReturnType.IsByRef)
                 return null;
 
@@ -62,10 +75,21 @@ namespace Stunts
             => Start(awaitable, Task.FromResult((outcome.Value, outcome.Exception)));
 
         /// <summary>
-        /// Returns a faulted <paramref name="awaitable"/> carrying <paramref name="exception"/>.
-        /// <see cref="OperationCanceledException"/> stays faulted with that instance.
+        /// Creates a faulted <paramref name="awaitable"/> carrying <paramref name="exception"/>.
+        /// An <see cref="OperationCanceledException"/> faults it too, with that instance, instead of canceling it.
         /// </summary>
-        internal static object Fault(Type awaitable, Exception exception)
+        /// <param name="awaitable">
+        /// The awaitable type to create, as returned by <see cref="GetAwaitableType(MethodBase)"/>.
+        /// A closed <see cref="Task{TResult}"/> or <see cref="ValueTask{TResult}"/> uses the adapters the
+        /// source generator registers with <see cref="Register{T}"/>, or creates them where dynamic code runs.
+        /// </param>
+        /// <param name="exception">The exception the awaitable faults with.</param>
+        /// <returns>The faulted awaitable, boxed.</returns>
+        /// <exception cref="NotSupportedException">
+        /// No adapters are registered for <paramref name="awaitable"/> and they cannot be created at run time (Native AOT).
+        /// </exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static object FromException(Type awaitable, Exception exception)
         {
             if (awaitable == null)
                 throw new ArgumentNullException(nameof(awaitable));

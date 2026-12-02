@@ -59,11 +59,11 @@ namespace Stunts
             if (error == null)
                 return next(invocation, next);
 
-            var awaitable = AsyncRegistry.AwaitableReturn(invocation.MethodBase);
+            var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
             if (awaitable == null)
                 return invocation.CreateExceptionReturn(error);
 
-            return invocation.CreateValueReturn(AsyncRegistry.Fault(awaitable, error), invocation.Arguments);
+            return invocation.CreateValueReturn(AsyncRegistry.FromException(awaitable, error), invocation.Arguments);
         }
     }
 }

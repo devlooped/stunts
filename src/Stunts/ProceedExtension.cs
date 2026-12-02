@@ -109,7 +109,7 @@ namespace Stunts
                 var started = Stopwatch.GetTimestamp();
                 var result = InvokeNext();
                 arguments = ArgumentsOf(result);
-                var awaitable = AsyncRegistry.AwaitableReturn(invocation.MethodBase);
+                var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
 
                 if (result.Exception != null || (awaitable != null && result.ReturnValue is null))
                 {
@@ -174,7 +174,7 @@ namespace Stunts
                 var result = InvokeNext();
                 var used = ArgumentsOf(result);
                 arguments = used;
-                var awaitable = AsyncRegistry.AwaitableReturn(invocation.MethodBase);
+                var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
                 if (result.Exception != null)
                     return new ValueTask<ProceedOutcome>(ProceedOutcome.Failure(result.Exception, Elapsed(started), used));
                 if (awaitable == null)
