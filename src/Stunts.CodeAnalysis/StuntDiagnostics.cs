@@ -204,25 +204,10 @@ namespace Stunts.CodeAnalysis
             helpLinkUri: HelpLink("ST004"));
 
         /// <summary>
-        /// Reserved legacy diagnostic formerly reported for pointer members.
-        /// Pointer signatures are now supported with compile-time stunts and unsafe blocks;
-        /// see <see cref="UnsafeSignature"/> (<c>ST009</c>).
-        /// </summary>
-        public static DiagnosticDescriptor PointerMember { get; } = new DiagnosticDescriptor(
-            "ST005",
-            Strings.PointerMember.Title,
-            Resources.PointerMember_Message,
-            "Build",
-            DiagnosticSeverity.Error,
-            true,
-            Strings.PointerMember.Description,
-            helpLinkUri: HelpLink("ST005"));
-
-        /// <summary>
         /// Diagnostic reported whenever the specified base type for a
         /// <see cref="StuntGeneratorAttribute"/>-annotated method has no accessible constructor.
         /// </summary>
-        public static DiagnosticDescriptor BaseTypeNoContructor { get; } = new DiagnosticDescriptor(
+        public static DiagnosticDescriptor BaseTypeNoConstructor { get; } = new DiagnosticDescriptor(
             "ST006",
             Strings.BaseTypeNoCtor.Title,
             Resources.BaseTypeNoCtor_Message,

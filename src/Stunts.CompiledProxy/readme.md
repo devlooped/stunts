@@ -29,7 +29,7 @@ A generator of your own is for when the *generated code* must be different:
 
 What you keep: everything Stunts generates (members routed through the `BehaviorPipeline`,
 `ref`/`out` and ref struct arguments, default interface members, generic wrappers, Native AOT
-registrations), the diagnostics of the generator, and the generation cache. Your proxies are still stunts: they
+registrations), the diagnostics of the generator and of its analyzers (see [Diagnostics](#diagnostics)), and the generation cache. Your proxies are still stunts: they
 implement `IStunt`, so your runtime configures them with behaviors.
 
 ## Example: a Moq-flavored generator
@@ -123,12 +123,41 @@ class MockNaming : NamingConvention
 Generic methods that pass their type parameters to `Mock.Of<T>` must be marked
 `[MockGenerator]` too: the generator follows them like
 [generic wrappers](https://github.com/devlooped/stunts/blob/main/docs/guide/factories.md#generic-wrappers).
-The analyzer that reports unmarked wrappers (`ST016` to `ST019`) takes the attribute to look for:
+
+### Diagnostics
+
+The generator reports what stops it from generating a proxy: `ST003`, `ST006`, `ST007`, `ST012`,
+`ST013`, `ST015`, `ST020`, `ST021` and `ST025` to `ST027`. The other checks are analyzers, which
+look for calls to the methods marked with a generator attribute. The `Stunts` package runs them for
+`[StuntGenerator]` only, so derive each one with your attribute, in your generator assembly, for
+your users to get the same diagnostics:
+
+| Analyzer | Reports | Of which the generator reports too |
+| --- | --- | --- |
+| `ValidateTypesAnalyzer` | `ST001` to `ST004`, `ST008`, `ST010`, `ST012`, `ST013`, `ST025`, `ST026` | `ST003`, `ST012`, `ST013`, `ST025`, `ST026` |
+| `UnsafeSignatureAnalyzer` | `ST009`, `ST023` | |
+| `GenericWrapperAnalyzer` | `ST016` to `ST019` | |
 
 ```csharp
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Stunts.CodeAnalysis;
+
+namespace Moq.CodeGen;
+
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+class MockValidateTypesAnalyzer : ValidateTypesAnalyzer
+{
+    public MockValidateTypesAnalyzer() : base(typeof(MockGeneratorAttribute)) { }
+}
+
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+class MockSignatureAnalyzer : UnsafeSignatureAnalyzer
+{
+    // The registration attribute, as configured on the generator. With the generator
+    // attribute alone, it reads none, like the generator.
+    public MockSignatureAnalyzer() : base(typeof(MockGeneratorAttribute), typeof(MockAttribute<>)) { }
+}
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 class MockWrapperAnalyzer : GenericWrapperAnalyzer
@@ -136,6 +165,9 @@ class MockWrapperAnalyzer : GenericWrapperAnalyzer
     public MockWrapperAnalyzer() : base(typeof(MockGeneratorAttribute)) { }
 }
 ```
+
+The code fixes of the `Stunts` package apply to them too: the one for `ST016` adds your attribute,
+the one for `ST008` makes the containing type `partial`.
 
 ### Adding `IMocked` to every mock
 
@@ -153,8 +185,6 @@ using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 [SyntaxOnlyProcessor]
 class CSharpMocked : ISyntaxProcessor
 {
-    public string Language => LanguageNames.CSharp;
-
     public ProcessorPhase Phase => ProcessorPhase.Prepare;
 
     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
@@ -193,6 +223,7 @@ extra interfaces.
 
 ```csharp
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -204,7 +235,7 @@ class RecursiveMocksProvider : IStuntCandidatesProvider
         => node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Setup" } } invocation &&
             invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is LambdaExpressionSyntax;
 
-    public IEnumerable<(SyntaxNode source, INamedTypeSymbol[] candidate)> GetCandidates(SyntaxNode node, ProcessorContext context)
+    public IEnumerable<(SyntaxNode Source, ImmutableArray<INamedTypeSymbol> Types)> GetCandidates(SyntaxNode node, ProcessorContext context)
     {
         if (node is not InvocationExpressionSyntax invocation ||
             invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression is not LambdaExpressionSyntax lambda)
@@ -216,7 +247,7 @@ class RecursiveMocksProvider : IStuntCandidatesProvider
         {
             if (access.Expression is MemberAccessExpressionSyntax inner &&
                 model.GetTypeInfo(inner, context.CancellationToken).Type is INamedTypeSymbol { TypeKind: TypeKind.Interface } type)
-                yield return (inner, new[] { type });
+                yield return (inner, ImmutableArray.Create(type));
         }
     }
 }
@@ -285,7 +316,7 @@ only reference it needs:
 ```
 
 The package brings the Roslyn 5.0 API this library compiles against, with the analyzers that check
-generators, `Stunts.CodeAnalysis.dll` (for `NamingConvention` and `GenericWrapperAnalyzer`), and the
+generators, `Stunts.CodeAnalysis.dll` (for `NamingConvention` and the analyzers), and the
 `Stunts` assembly and analyzers, which report `ST022` on your processors. In the project that
 references it, it turns on `EnforceExtendedAnalyzerRules` unless the project sets it.
 

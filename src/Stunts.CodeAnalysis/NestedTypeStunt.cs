@@ -9,7 +9,7 @@ namespace Stunts.CodeAnalysis
     /// from inside its containing type, so the stunt is nested there. That requires
     /// every enclosing type to be partial.
     /// </summary>
-    public static class NestedTypeStunt
+    static class NestedTypeStunt
     {
         /// <summary>
         /// Whether a stunt for <paramref name="type"/> has to be nested in its containing type.

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 
 namespace Stunts
@@ -25,8 +26,8 @@ namespace Stunts
         /// <param name="context">The current generation context, from which the compilation and symbols can be resolved.</param>
         /// <returns>
         /// Pairs of the <see cref="SyntaxNode"/> that caused the nomination of a candidate
-        /// for stunt generation, and the array of <see cref="INamedTypeSymbol"/> symbols to implement.
+        /// for stunt generation, and the <see cref="INamedTypeSymbol"/> symbols to implement.
         /// </returns>
-        IEnumerable<(SyntaxNode source, INamedTypeSymbol[] candidate)> GetCandidates(SyntaxNode node, ProcessorContext context);
+        IEnumerable<(SyntaxNode Source, ImmutableArray<INamedTypeSymbol> Types)> GetCandidates(SyntaxNode node, ProcessorContext context);
     }
 }

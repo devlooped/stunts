@@ -263,14 +263,14 @@ namespace Stunts.UnitTests
                 => node is InvocationExpressionSyntax invocation &&
                     invocation.Expression is GenericNameSyntax { Identifier.ValueText: "Nominate" };
 
-            public IEnumerable<(SyntaxNode source, INamedTypeSymbol[] candidate)> GetCandidates(SyntaxNode node, ProcessorContext context)
+            public IEnumerable<(SyntaxNode Source, ImmutableArray<INamedTypeSymbol> Types)> GetCandidates(SyntaxNode node, ProcessorContext context)
             {
                 var model = context.Compilation.GetSemanticModel(node.SyntaxTree);
                 if (model.GetSymbolInfo(node, context.CancellationToken).Symbol is IMethodSymbol method &&
                     method.TypeArguments.Length > 0 &&
                     method.TypeArguments.All(t => t is INamedTypeSymbol))
                 {
-                    yield return (node, method.TypeArguments.Cast<INamedTypeSymbol>().ToArray());
+                    yield return (node, method.TypeArguments.Cast<INamedTypeSymbol>().ToImmutableArray());
                 }
             }
         }

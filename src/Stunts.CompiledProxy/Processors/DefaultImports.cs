@@ -41,11 +41,6 @@ namespace Stunts.Processors
         string IConfiguredSyntaxProcessor.Configuration => string.Join(" ", namespaces);
 
         /// <summary>
-        /// Applies to <see cref="LanguageNames.CSharp"/>.
-        /// </summary>
-        public string Language { get; } = LanguageNames.CSharp;
-
-        /// <summary>
         /// Runs in the first phase of code gen, <see cref="ProcessorPhase.Prepare"/>.
         /// </summary>
         public ProcessorPhase Phase => ProcessorPhase.Prepare;

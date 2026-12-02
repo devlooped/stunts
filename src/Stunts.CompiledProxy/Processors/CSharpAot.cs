@@ -11,9 +11,6 @@ namespace Stunts.Processors
     public class CSharpAot : ISyntaxProcessor
     {
         /// <inheritdoc/>
-        public string Language => LanguageNames.CSharp;
-
-        /// <inheritdoc/>
         public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
         /// <inheritdoc/>

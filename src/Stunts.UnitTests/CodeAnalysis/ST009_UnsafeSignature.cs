@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Stunts.CodeAnalysis;
+using Stunts.UnitTests.CustomGenerator;
 using Xunit;
 
 namespace Stunts.UnitTests
@@ -293,6 +294,27 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public void ReadsNoRegistrationAttributeForACustomGeneratorAttribute()
+        {
+            // Like StuntGenerator: [assembly: Stunt<T>] asks for a stunt, which a custom generator does not create.
+            var diagnostic = Assert.Single(Analyze(CustomGenerator, new MockSignatureAnalyzer(), LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Equal("Mocks.Of<Buffer>()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReadsTheRegistrationAttributeOfACustomGenerator()
+        {
+            var diagnostics = Analyze(CustomGenerator, new MockSignatureAnalyzer(typeof(MockAttribute<>)), LanguageVersion.CSharp12);
+
+            Assert.All(diagnostics, diagnostic => Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id));
+            Assert.Equal(
+                ["Mock<Buffer>", "Mocks.Of<Buffer>()"],
+                diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)).Order());
+        }
+
+        [Fact]
         public void ReportsADelegateParameterWhenUnsafeBlocksAreOff()
         {
             var diagnostic = Assert.Single(Analyze(SpanDelegate, compileTimeStunts: true, allowUnsafe: false));
@@ -411,6 +433,39 @@ namespace Stunts.UnitTests
             }
             """;
 
+        // The attributes of a custom generator are those of the test assembly, which the compilation references.
+        const string CustomGenerator = """
+            using System;
+            using Stunts;
+            using Stunts.UnitTests.CustomGenerator;
+
+            [assembly: Stunt<Buffer>]
+            [assembly: Mock<Buffer>]
+
+            public class Buffer
+            {
+                public virtual int Sum(Span<int> data) => 0;
+            }
+
+            public static class Mocks
+            {
+                [MockGenerator]
+                public static T Of<T>() => default!;
+            }
+
+            public class Test
+            {
+                public void Run() => Mocks.Of<Buffer>();
+            }
+            """;
+
+        sealed class MockSignatureAnalyzer : UnsafeSignatureAnalyzer
+        {
+            public MockSignatureAnalyzer() : base(typeof(MockGeneratorAttribute)) { }
+
+            public MockSignatureAnalyzer(Type? registrationAttribute) : base(typeof(MockGeneratorAttribute), registrationAttribute) { }
+        }
+
         // A core library without RuntimeFeature.ByRefLikeGenerics, as the ones before .NET 9.
         const string SpanStuntWithoutByRefLikeGenerics = """
             namespace System
@@ -452,8 +507,11 @@ namespace Stunts.UnitTests
             LanguageVersion languageVersion = LanguageVersion.Latest)
             => Analyze(source, Options(compileTimeStunts, allowUnsafe), languageVersion);
 
+        static Diagnostic[] Analyze(string source, DiagnosticAnalyzer analyzer, LanguageVersion languageVersion)
+            => Analyze(source, Options(compileTimeStunts: true, allowUnsafe: true), languageVersion, analyzer);
+
         static Diagnostic[] Analyze(string source, AnalyzerConfigOptionsProvider? options,
-            LanguageVersion languageVersion = LanguageVersion.Latest)
+            LanguageVersion languageVersion = LanguageVersion.Latest, DiagnosticAnalyzer? analyzer = null)
         {
             // A compilation takes one language version, as a project does.
             var parseOptions = new CSharpParseOptions(languageVersion);
@@ -468,7 +526,7 @@ namespace Stunts.UnitTests
                     },
                     MetadataReferences(),
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true)),
-                options);
+                options, analyzer);
         }
 
         static Diagnostic[] AnalyzeWithoutByRefLikeGenerics(LanguageVersion languageVersion)
@@ -483,10 +541,10 @@ namespace Stunts.UnitTests
             return Analyze(compilation, Options(compileTimeStunts: true, allowUnsafe: true));
         }
 
-        static Diagnostic[] Analyze(Compilation compilation, AnalyzerConfigOptionsProvider? options)
+        static Diagnostic[] Analyze(Compilation compilation, AnalyzerConfigOptionsProvider? options, DiagnosticAnalyzer? analyzer = null)
         {
             var analyzers = compilation.WithAnalyzers(
-                ImmutableArray.Create<DiagnosticAnalyzer>(new UnsafeSignatureAnalyzer()),
+                ImmutableArray.Create(analyzer ?? new UnsafeSignatureAnalyzer()),
                 options == null ? null : new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, options));
 
             return analyzers.GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult()
@@ -533,4 +591,13 @@ namespace Stunts.UnitTests
             }
         }
     }
+}
+
+namespace Stunts.UnitTests.CustomGenerator
+{
+    [AttributeUsage(AttributeTargets.Method)]
+    public class MockGeneratorAttribute : Attribute { }
+
+    [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+    public class MockAttribute<T> : Attribute { }
 }

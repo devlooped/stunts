@@ -305,12 +305,42 @@ Custom candidate discovery plugs in via `IStuntCandidatesProvider` and
 `GeneratorExecutionContext` so processors work uniformly across incremental generation and unit
 tests. Generated line endings are normalized to `\n`.
 
+### Generator API
+
+The public surface of `Stunts.CompiledProxy` is what an extender (Moq's `MockGenerator`) configures
+and implements, see `src/Stunts.CompiledProxy/readme.md`:
+
+- `StuntGenerator` and `ProcessorContext` are sealed records: extenders chain
+  `new StuntGenerator(...).With...()` and receive the context. `ProcessorContext.Compilation` has an
+  `internal init`: `SyntaxProcessorDriver` replaces it with the compilation that contains the syntax
+  a binding processor receives.
+- `IStuntCandidatesProvider.GetCandidates` returns `(SyntaxNode Source, ImmutableArray<INamedTypeSymbol> Types)`.
+- `ISyntaxProcessor` has no `Language`: compile-time stunts are C# only. `ProcessorContext.Language`
+  stays, since `StuntPipeline` and `StuntFingerprint` read it and `ST022` allows it.
+- `INamedTypeSymbolExtensions` (overridable, unimplemented and default-implemented members) is in
+  `Stunts.CodeAnalysis`, in this assembly.
+- `DependencyResolver` and `SyntaxProcessorDriver` are internal, as are `StuntClosure` and its result
+  types, `NestedTypeStunt` and the `SymbolExtensions` members other than `CanBeIntercepted` (which
+  Moq's generator calls) in `Stunts.CodeAnalysis`. `Stunts.CodeAnalysis` gives `InternalsVisibleTo`
+  to `Stunts.CompiledProxy`, `Stunts.CodeFixes` and `Stunts.UnitTests`.
+- The analyzers (`ValidateTypesAnalyzer`, `UnsafeSignatureAnalyzer`, `GenericWrapperAnalyzer`) are in
+  `Stunts.CodeAnalysis` and take the generator attribute in a protected constructor, so an extender
+  derives them for its users. Only they report `ST001`, `ST002`, `ST004`, `ST008`-`ST010`, `ST016`-`ST019`
+  and `ST023`; the readme lists them.
+- A generator without a registration attribute of its own reads `StuntAttribute<>` for the default
+  generator attribute and none otherwise (`StuntClosure.DefaultRegistrationAttribute`), and so does
+  `UnsafeSignatureAnalyzer` with only a generator attribute; its other constructor takes
+  `Type? registrationAttribute`, null for none.
+
 Per-stunt generation runs in `Parallel.For` with isolated exception handling reporting `ST027` so
 one unexpected failure does not block unrelated stunts. `InterfaceImplementation` additionally
 diagnoses `static abstract` interface members (`ST025`) and `file`-local types (`ST026`);
 `Stunts.targets` reports `ST024` if `tools/5.0/Stunts.CompiledProxy.dll` is missing. Every
 `DiagnosticDescriptor` in `StuntDiagnostics` links to its anchor on
-`https://www.devlooped.com/stunts/guide/diagnostics/#st...`.
+`https://www.devlooped.com/stunts/guide/diagnostics/#st...`. An id no longer reported keeps its row
+in `docs/guide/diagnostics.md` as `Reserved` and is never reused (`ST005`, once pointer members);
+`Phase4CoverageTests` checks that the rows are the descriptors, the codes of `Stunts.targets` and the
+reserved ids.
 
 ### Native AOT
 
@@ -382,7 +412,8 @@ is C#-only and is skipped when `EnableCompileTimeStunts` is explicitly false.
 and `net10.0`. It references the packed `Stunts` package, same as the other projects in
 `Acceptance.slnx`, and covers generic wrappers, assembly registrations and the unregistered-stunt
 message. It stays out of the package-building solution. On Windows, initialize the Visual C++
-environment (with `vswhere.exe` on `PATH`) before publishing.
+environment (with `vswhere.exe` on `PATH`; it is in `C:\Program Files (x86)\Microsoft Visual Studio\Installer`)
+before publishing.
 
 `DependencyResolver` accepts simple-name assembly probes (their `Version` is null),
 and keeps registered paths in an immutable snapshot for concurrent compiler runs.

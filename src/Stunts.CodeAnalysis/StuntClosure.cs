@@ -14,7 +14,7 @@ namespace Stunts.CodeAnalysis
     /// The stunt types a generator method creates, in terms of its type parameters, 
     /// and the name of the assembly that requests them at run time.
     /// </summary>
-    public sealed class StuntDefinition
+    sealed class StuntDefinition
     {
         /// <summary>Initializes the stunt definition.</summary>
         public StuntDefinition(ImmutableArray<ITypeSymbol> types, string assembly)
@@ -28,7 +28,7 @@ namespace Stunts.CodeAnalysis
     }
 
     /// <summary>Why the stunt definitions of a generator method cannot be determined.</summary>
-    public enum StuntClosureError
+    enum StuntClosureError
     {
         /// <summary>The stunt definitions were determined.</summary>
         None,
@@ -43,7 +43,7 @@ namespace Stunts.CodeAnalysis
     }
 
     /// <summary>The stunt definitions of a generator method.</summary>
-    public sealed class StuntClosureResult
+    sealed class StuntClosureResult
     {
         internal StuntClosureResult(ImmutableArray<StuntDefinition> definitions, int depth, bool isLeaf, StuntClosureError error = StuntClosureError.None)
             => (Definitions, Depth, IsLeaf, Error) = (definitions, depth, isLeaf, error);
@@ -66,7 +66,7 @@ namespace Stunts.CodeAnalysis
     /// (generator methods passing their own type parameters to other generator methods) 
     /// over the type arguments at each concrete call site.
     /// </summary>
-    public sealed class StuntClosure
+    sealed class StuntClosure
     {
         /// <summary>Maximum length of a chain of generic wrappers.</summary>
         public const int MaxDepth = 8;
@@ -102,6 +102,14 @@ namespace Stunts.CodeAnalysis
         public static StuntClosure? Create(Compilation compilation, Type generatorAttribute)
             => compilation.GetTypeByMetadataName(generatorAttribute.FullName!) is INamedTypeSymbol attribute
                 ? new StuntClosure(compilation, attribute, generatorAttribute.FullName!) : null;
+
+        /// <summary>
+        /// The registration attribute of a generator that does not set one: <see cref="StuntAttribute{T}"/>
+        /// for the <see cref="StuntGeneratorAttribute"/>, which asks for stunts, and none for any other
+        /// generator attribute.
+        /// </summary>
+        public static Type? DefaultRegistrationAttribute(Type generatorAttribute)
+            => generatorAttribute == typeof(StuntGeneratorAttribute) ? typeof(StuntAttribute<>) : null;
 
         /// <summary>The compilation being analyzed.</summary>
         public Compilation Compilation { get; }

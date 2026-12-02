@@ -513,7 +513,6 @@ namespace Stunts.UnitTests
 
         sealed class NoopProcessor : ISyntaxProcessor
         {
-            public string Language => LanguageNames.CSharp;
             public ProcessorPhase Phase => ProcessorPhase.Fixup;
             public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context) => syntax;
         }
@@ -523,7 +522,6 @@ namespace Stunts.UnitTests
         {
             public const string Comment = "SyntaxOnlyProcessorSentinel";
 
-            public string Language => LanguageNames.CSharp;
             public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
             public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
@@ -535,7 +533,6 @@ namespace Stunts.UnitTests
         sealed class ConfiguredProcessor(string name) : IConfiguredSyntaxProcessor
         {
             public string Configuration => name;
-            public string Language => LanguageNames.CSharp;
             public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
             public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)

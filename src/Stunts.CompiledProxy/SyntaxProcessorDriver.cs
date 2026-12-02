@@ -24,43 +24,30 @@ namespace Stunts
     /// A syntax processor driver that applies the provided set of 
     /// <see cref="ISyntaxProcessor"/> to a <see cref="SyntaxNode"/>.
     /// </summary>
-    public class SyntaxProcessorDriver
+    class SyntaxProcessorDriver
     {
-        // Configured processors, by language, then phase.
-        readonly Dictionary<string, Dictionary<ProcessorPhase, ISyntaxProcessor[]>> configuredProcessors;
+        // Configured processors, by phase, in the order they were given.
+        readonly Dictionary<ProcessorPhase, ISyntaxProcessor[]> configuredProcessors;
         readonly HashSet<Type> syntaxOnlyProcessors;
 
         /// <summary>
-        /// Creates the driver with the processors to apply, by language and phase.
+        /// Creates the driver with the processors to apply, by phase.
         /// </summary>
         public SyntaxProcessorDriver(params ISyntaxProcessor[] processors)
             : this((IEnumerable<ISyntaxProcessor>)processors) { }
 
         /// <summary>
-        /// Creates the driver with the processors to apply, by language and phase.
+        /// Creates the driver with the processors to apply, by phase.
         /// </summary>
         public SyntaxProcessorDriver(IEnumerable<ISyntaxProcessor> processors)
         {
-            syntaxOnlyProcessors = new HashSet<Type>();
-            configuredProcessors = processors
-                .GroupBy(processor => processor.Language)
-                .ToDictionary(
-                    bylang => bylang.Key,
-                    bylang => bylang
-                        .GroupBy(proclang => proclang.Phase)
-                        .ToDictionary(
-                            byphase => byphase.Key,
-                            byphase =>
-                            {
-                                var list = byphase.ToArray();
-                                foreach (var processor in list)
-                                {
-                                    if (processor.GetType().IsDefined(typeof(SyntaxOnlyProcessorAttribute), inherit: false))
-                                        syntaxOnlyProcessors.Add(processor.GetType());
-                                }
-
-                                return list;
-                            }));
+            var list = processors.ToArray();
+            configuredProcessors = list
+                .GroupBy(processor => processor.Phase)
+                .ToDictionary(byphase => byphase.Key, byphase => byphase.ToArray());
+            syntaxOnlyProcessors = new HashSet<Type>(list
+                .Select(processor => processor.GetType())
+                .Where(type => type.IsDefined(typeof(SyntaxOnlyProcessorAttribute), inherit: false)));
         }
 
         /// <summary>
@@ -70,22 +57,19 @@ namespace Stunts
         /// <param name="context">The processor context.</param>
         public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
         {
-            if (!configuredProcessors.TryGetValue(context.Language, out var supportedProcessors))
-                return syntax;
-
             // Binding processors receive a compilation that contains the syntax they are about
             // to rewrite. Syntax-only processors leave that compilation unchanged.
             SyntaxTree? attachedTree = null;
 
-            syntax = Run(supportedProcessors, ProcessorPhase.Prepare, syntax, ref context, ref attachedTree);
-            syntax = Run(supportedProcessors, ProcessorPhase.Scaffold, syntax, ref context, ref attachedTree);
-            syntax = Run(supportedProcessors, ProcessorPhase.Rewrite, syntax, ref context, ref attachedTree);
-            return Run(supportedProcessors, ProcessorPhase.Fixup, syntax, ref context, ref attachedTree);
+            syntax = Run(ProcessorPhase.Prepare, syntax, ref context, ref attachedTree);
+            syntax = Run(ProcessorPhase.Scaffold, syntax, ref context, ref attachedTree);
+            syntax = Run(ProcessorPhase.Rewrite, syntax, ref context, ref attachedTree);
+            return Run(ProcessorPhase.Fixup, syntax, ref context, ref attachedTree);
         }
 
-        SyntaxNode Run(Dictionary<ProcessorPhase, ISyntaxProcessor[]> supportedProcessors, ProcessorPhase phase, SyntaxNode syntax, ref ProcessorContext context, ref SyntaxTree? attachedTree)
+        SyntaxNode Run(ProcessorPhase phase, SyntaxNode syntax, ref ProcessorContext context, ref SyntaxTree? attachedTree)
         {
-            if (!supportedProcessors.TryGetValue(phase, out var processors))
+            if (!configuredProcessors.TryGetValue(phase, out var processors))
                 return syntax;
 
             foreach (var processor in processors)

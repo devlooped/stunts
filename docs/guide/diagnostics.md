@@ -14,7 +14,7 @@ the stunt, at build time.
 | <a id="st002"></a>`ST002` | Error | Multiple base types specified | Pass at most one class; the other type arguments are interfaces. |
 | <a id="st003"></a>`ST003` | Error | Invalid sealed base type | A sealed class can't be derived from. Use an interface it implements. |
 | <a id="st004"></a>`ST004` | Error | Invalid enum base type | Enums can't be proxied. |
-| <a id="st005"></a>`ST005` | | Types using pointer parameters are not supported | No longer reported: pointer signatures are supported, see `ST009`. |
+| <a id="st005"></a>`ST005` | | Reserved | Not reported. It was the error for pointer signatures, which are supported now (see `ST009`), and the id is not reused. |
 | <a id="st006"></a>`ST006` | Error | Invalid base type | The class needs a public or protected constructor. |
 | <a id="st007"></a>`ST007` | Error | Invalid generator attribute | The configured generator attribute isn't in the compilation. |
 | <a id="st008"></a>`ST008` | Error | Containing type is not partial | A private or protected nested type is proxied from inside its containing type: make that type `partial`. |

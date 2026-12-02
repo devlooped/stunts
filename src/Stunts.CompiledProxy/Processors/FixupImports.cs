@@ -13,11 +13,6 @@ namespace Stunts.Processors
     public class FixupImports : ISyntaxProcessor
     {
         /// <summary>
-        /// Applies to <see cref="LanguageNames.CSharp"/> only.
-        /// </summary>
-        public string Language { get; } = LanguageNames.CSharp;
-
-        /// <summary>
         /// Runs in the last phase of code gen, <see cref="ProcessorPhase.Fixup"/>.
         /// </summary>
         public ProcessorPhase Phase => ProcessorPhase.Fixup;

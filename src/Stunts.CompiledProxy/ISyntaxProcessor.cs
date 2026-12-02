@@ -9,11 +9,6 @@ namespace Stunts
     public interface ISyntaxProcessor
     {
         /// <summary>
-        /// Gets the language supported by the processor.
-        /// </summary>
-        string Language { get; }
-
-        /// <summary>
         /// Gets the phase at which an <see cref="ISyntaxProcessor"/> acts.
         /// </summary>
         ProcessorPhase Phase { get; }

@@ -6,40 +6,15 @@ using System.Reflection;
 namespace Stunts
 {
     /// <summary>
-    /// Provides dependency resolution for the source generation process. 
+    /// Resolves the dependencies of the generator from the directories registered with
+    /// <see cref="AddSearchPath"/>, which the compiler does not probe.
     /// </summary>
     /// <remarks>
-    /// This class is needed for cases where you want to have flexibility in how 
-    /// your dependencies are resolved, without having to add them all as Analyzer 
-    /// items, which might cause issues with Roslyn's built-in dependencies which 
-    /// may not align with the ones you need.
-    /// <para>
-    /// The typical usage is to provide a `CompilerVisibleProperty` via targets in 
-    /// your package that exposes to the source generator the path to your dependencies, 
-    /// such as:
-    /// <code>
-    /// &lt;PropertyGroup&gt;
-    ///   &lt;StuntsAnalyzerDir&gt;$(MSBuildThisFileDirectory)..\..\tools\netstandard2.0&lt;/StuntsAnalyzerDir&gt;
-    /// &lt;/PropertyGroup&gt;
-    /// 
-    /// &lt;ItemGroup&gt;
-    ///   &lt;CompilerVisibleProperty Include = "StuntsAnalyzerDir" / &gt;
-    /// &lt;/ItemGroup&gt;
-    /// </code>
-    /// Then the source generator can access that property and register the search 
-    /// path with:
-    /// <code>
-    /// public void Execute(GeneratorExecutionContext context)
-    /// {
-    /// 	if (BuildProperties.StuntsAnalyzerDir(context.AnalyzerConfigOptions.GlobalOptions) is string analyzerDir)
-    /// 		DependencyResolver.AddSearchPath(analyzerDir);
-    /// 		
-    /// 	...
-    /// }
-    /// </code>
-    /// </para>
+    /// <c>Stunts.targets</c> sets the compiler-visible <c>StuntsAnalyzerDir</c> property to the
+    /// <c>tools/5.0</c> folder of the package, and <see cref="StuntGenerator"/> registers it
+    /// before it runs, so the generator's dependencies there need no <c>Analyzer</c> items.
     /// </remarks>
-    public static class DependencyResolver
+    static class DependencyResolver
     {
         static ImmutableHashSet<string> searchPaths = ImmutableHashSet<string>.Empty;
 

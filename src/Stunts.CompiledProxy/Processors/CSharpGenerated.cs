@@ -15,11 +15,6 @@ namespace Stunts.Processors
     public class CSharpGenerated : ISyntaxProcessor
     {
         /// <summary>
-        /// Applies to <see cref="LanguageNames.CSharp"/> only.
-        /// </summary>
-        public string Language { get; } = LanguageNames.CSharp;
-
-        /// <summary>
         /// Runs in the final phase of codegen, <see cref="ProcessorPhase.Fixup"/>.
         /// </summary>
         public ProcessorPhase Phase => ProcessorPhase.Fixup;

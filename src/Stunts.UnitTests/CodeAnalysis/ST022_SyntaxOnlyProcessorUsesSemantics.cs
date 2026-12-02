@@ -26,7 +26,6 @@ namespace Stunts.UnitTests
                 [SyntaxOnlyProcessor]
                 public class Processor : ISyntaxProcessor
                 {
-                    public string Language => LanguageNames.CSharp;
                     public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
                     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
@@ -64,7 +63,6 @@ namespace Stunts.UnitTests
                 [SyntaxOnlyProcessor]
                 public class Processor : ISyntaxProcessor
                 {
-                    public string Language => LanguageNames.CSharp;
                     public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
                     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
@@ -89,7 +87,6 @@ namespace Stunts.UnitTests
                 [SyntaxOnlyProcessor]
                 public class Processor : ISyntaxProcessor
                 {
-                    public string Language => LanguageNames.CSharp;
                     public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
                     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context) => new Rewriter().Visit(syntax);
@@ -119,7 +116,6 @@ namespace Stunts.UnitTests
                 {
                     public INamedTypeSymbol Target { get; set; }
 
-                    public string Language => LanguageNames.CSharp;
                     public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
                     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
@@ -145,7 +141,6 @@ namespace Stunts.UnitTests
                 [SyntaxOnlyProcessor]
                 public class Processor : ISyntaxProcessor
                 {
-                    public string Language => LanguageNames.CSharp;
                     public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
                     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context) => Helper.Apply(syntax, context);
@@ -164,7 +159,6 @@ namespace Stunts.UnitTests
 
                 public class Processor : ISyntaxProcessor
                 {
-                    public string Language => LanguageNames.CSharp;
                     public ProcessorPhase Phase => ProcessorPhase.Rewrite;
 
                     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
@@ -183,7 +177,6 @@ namespace Stunts.UnitTests
                 [SyntaxOnlyProcessor]
                 public class Processor : ISyntaxProcessor
                 {
-                    public string Language => LanguageNames.CSharp;
                     public ProcessorPhase Phase => ProcessorPhase.Fixup;
 
                     public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)

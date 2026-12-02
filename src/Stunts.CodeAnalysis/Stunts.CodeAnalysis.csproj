@@ -13,7 +13,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Superpower" PrivateAssets="all" />
     <!-- 5.0 is the floor of the 5.x compiler line. The generator is packed once under tools\5.0. -->
     <PackageReference Include="Microsoft.CodeAnalysis.Common" VersionOverride="$(RoslynVersion)" Pack="false" />
     <PackageReference Include="System.Reflection.Metadata" PrivateAssets="all" />
@@ -27,6 +26,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Stunts.UnitTests" />
     <InternalsVisibleTo Include="Stunts.CompiledProxy" />
+    <InternalsVisibleTo Include="Stunts.CodeFixes" />
   </ItemGroup>
 
   <ItemGroup>

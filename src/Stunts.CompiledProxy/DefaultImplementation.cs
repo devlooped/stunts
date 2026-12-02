@@ -82,8 +82,6 @@ namespace Stunts
 
         class Scaffold : ISyntaxProcessor
         {
-            public string Language => LanguageNames.CSharp;
-
             public ProcessorPhase Phase => ProcessorPhase.Scaffold;
 
             public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
