@@ -145,7 +145,7 @@ namespace Stunts.Processors
             }
 
             if (baseCall is InvocationExpressionSyntax invocation)
-                baseCall = RewriteCall(invocation, parameters, prefix);
+                baseCall = RewriteCall(invocation, parameters, prefix, invocationName);
 
             ExpressionSyntax? forwarded = null;
             if (forwardType != null && baseCall != null)
@@ -341,7 +341,7 @@ namespace Stunts.Processors
             return LambdaExpression(new[] { Parameter(targetName), Parameter(invocationName) }, body);
         }
 
-        static InvocationExpressionSyntax RewriteCall(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string prefix)
+        static InvocationExpressionSyntax RewriteCall(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string prefix, string invocationName)
         {
             var args = call.ArgumentList.Arguments;
             var rewritten = new List<ArgumentSyntax>(args.Count);
@@ -355,15 +355,21 @@ namespace Stunts.Processors
                 }
 
                 var parameter = parameters[i];
-                var holder = IdentifierName(HolderName(parameter.Identifier.ValueText, prefix));
+                // A by-value holder is read from the invocation, where a behavior may have replaced it.
+                // A by-ref one stays the local the caller's slot is bound to.
+                ExpressionSyntax Held() => CapturedByRef(parameter) || arg.IsRefOut()
+                    ? IdentifierName(HolderName(parameter.Identifier.ValueText, prefix))
+                    : InvocationExpression(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
+                        GenericName(nameof(ArgumentCollectionExtensions.Get), HolderType(parameter.Type!)),
+                        Argument(LiteralExpression(parameter.Identifier.ValueText)));
                 if (parameter.HasAnnotation(Annotations.PointerRef) && !arg.IsRefOut())
                 {
                     rewritten.Add(arg.WithExpression(CastExpression(
                         parameter.Type!,
-                        MemberAccessExpression(holder, "Value"))));
+                        MemberAccessExpression(Held(), "Value"))));
                 }
                 else if (parameter.HasAnnotation(Annotations.StructRef))
-                    rewritten.Add(arg.WithExpression(MemberAccessExpression(holder, "Value")));
+                    rewritten.Add(arg.WithExpression(MemberAccessExpression(Held(), "Value")));
                 else if (CapturedByRef(parameter))
                     rewritten.Add(arg.WithExpression(IdentifierName(prefix + parameter.Identifier.ValueText)));
                 else

@@ -580,7 +580,14 @@ Mixed holder and ordinary `ref`/`out` signatures copy pipeline outputs back to t
 the same holders (`CSharpRewrite.CreateHolder`, `HolderType`), the same `ArgumentCollection` past
 the overload limit, and `ExecuteRef`/`AsRef` for a `ref` return. Its implementation lambda reads
 every argument, holders included, from the invocation, so a behavior can replace them; a nullable
-value type is read as declared (`GetNullable<int?>`).
+value type is read as declared (`GetNullable<int?>`). So do the implementation lambdas of
+`CSharpRewrite`: `ForwardingEmitter.ReadArguments` rewrites the by-value arguments of the base,
+default-implementation and forwarded calls to `PipelineValue` (a `dynamic` one as `object`, which
+`CS1971` would reject in a base call), `HolderEmitter.RewriteCall` reads by-value holders, by-ref
+arguments come from the locals the lambda reads, and an event accessor passes the handler the
+invocation carries. Only a constructor cannot: its base initializer has already run. A `dynamic`
+parameter is also passed to `MethodInvocation` as `object`, or the pipeline call itself would be
+dynamically dispatched (`CS1973`).
 
 `InterfaceImplementation` is shared by the analyzer and generator. `ST012` rejects abstract
 interface members inaccessible to the consuming assembly, including internal setters:
