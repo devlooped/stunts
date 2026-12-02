@@ -1,0 +1,6 @@
+#nullable enable
+Stunts.DynamicStuntFactory
+Stunts.DynamicStuntFactory.CreateStunt(System.Reflection.Assembly! assembly, System.Type! baseType, System.Type![]! implementedInterfaces, object?[]! constructorArguments) -> object!
+Stunts.DynamicStuntFactory.DynamicStuntFactory() -> void
+Stunts.DynamicStuntFactory.Generator.get -> Castle.DynamicProxy.ProxyGenerator!
+virtual Stunts.DynamicStuntFactory.CreateProxy(System.Type! baseType, System.Type![]! implementedInterfaces, object![]! constructorArguments, Castle.DynamicProxy.ProxyGenerationOptions! options, System.Func<Castle.DynamicProxy.IInterceptor!>! getDefaultInterceptor) -> object!

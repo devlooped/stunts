@@ -1,0 +1,107 @@
+#nullable enable
+override Stunts.ProcessorContext.Equals(object? obj) -> bool
+override Stunts.ProcessorContext.GetHashCode() -> int
+override Stunts.ProcessorContext.ToString() -> string!
+override Stunts.StuntGenerator.Equals(object? obj) -> bool
+override Stunts.StuntGenerator.GetHashCode() -> int
+override Stunts.StuntGenerator.ToString() -> string!
+static Stunts.CodeAnalysis.INamedTypeSymbolExtensions.GetDefaultImplementedInterfaceMembers(this Microsoft.CodeAnalysis.INamedTypeSymbol! containingType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Immutable.ImmutableArray<(Microsoft.CodeAnalysis.ISymbol! Member, Microsoft.CodeAnalysis.INamedTypeSymbol! Provider)>
+static Stunts.CodeAnalysis.INamedTypeSymbolExtensions.GetOverridableMembers(this Microsoft.CodeAnalysis.INamedTypeSymbol! containingType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.ISymbol!>
+static Stunts.CodeAnalysis.INamedTypeSymbolExtensions.GetUnimplementedInterfaceMembers(this Microsoft.CodeAnalysis.INamedTypeSymbol! containingType, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.ISymbol!>
+static Stunts.ProcessorContext.operator !=(Stunts.ProcessorContext? left, Stunts.ProcessorContext? right) -> bool
+static Stunts.ProcessorContext.operator ==(Stunts.ProcessorContext? left, Stunts.ProcessorContext? right) -> bool
+static Stunts.StuntGenerator.DefaultGeneratorAttribute.get -> System.Type!
+static Stunts.StuntGenerator.DefaultNamingConvention.get -> Stunts.CodeAnalysis.NamingConvention!
+static Stunts.StuntGenerator.DefaultProcessors.get -> Stunts.ISyntaxProcessor![]!
+static Stunts.StuntGenerator.DefaultRegistrationAttribute.get -> System.Type!
+static Stunts.StuntGenerator.operator !=(Stunts.StuntGenerator? left, Stunts.StuntGenerator? right) -> bool
+static Stunts.StuntGenerator.operator ==(Stunts.StuntGenerator? left, Stunts.StuntGenerator? right) -> bool
+Stunts.CodeAnalysis.INamedTypeSymbolExtensions
+Stunts.IConfiguredSyntaxProcessor
+Stunts.IConfiguredSyntaxProcessor.Configuration.get -> string!
+Stunts.IStuntCandidatesProvider
+Stunts.IStuntCandidatesProvider.GetCandidates(Microsoft.CodeAnalysis.SyntaxNode! node, Stunts.ProcessorContext! context) -> System.Collections.Generic.IEnumerable<(Microsoft.CodeAnalysis.SyntaxNode! Source, System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.INamedTypeSymbol!> Types)>!
+Stunts.IStuntCandidatesProvider.IsCandidate(Microsoft.CodeAnalysis.SyntaxNode! node) -> bool
+Stunts.ISyntaxProcessor
+Stunts.ISyntaxProcessor.Phase.get -> Stunts.ProcessorPhase
+Stunts.ISyntaxProcessor.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.ProcessorContext
+Stunts.ProcessorContext.<Clone>$() -> Stunts.ProcessorContext!
+Stunts.ProcessorContext.AdditionalFiles.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.AdditionalText!>
+Stunts.ProcessorContext.AddSource(string! hintName, Microsoft.CodeAnalysis.Text.SourceText! sourceText) -> void
+Stunts.ProcessorContext.AddSource(string! hintName, string! source) -> void
+Stunts.ProcessorContext.AnalyzerConfigOptions.get -> Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptionsProvider!
+Stunts.ProcessorContext.CancellationToken.get -> System.Threading.CancellationToken
+Stunts.ProcessorContext.Compilation.get -> Microsoft.CodeAnalysis.Compilation!
+Stunts.ProcessorContext.Equals(Stunts.ProcessorContext? other) -> bool
+Stunts.ProcessorContext.Language.get -> string!
+Stunts.ProcessorContext.NamingConvention.get -> Stunts.CodeAnalysis.NamingConvention!
+Stunts.ProcessorContext.NamingConvention.init -> void
+Stunts.ProcessorContext.ParseOptions.get -> Microsoft.CodeAnalysis.ParseOptions!
+Stunts.ProcessorContext.ProcessorContext(Microsoft.CodeAnalysis.Compilation! compilation, Microsoft.CodeAnalysis.ParseOptions! parseOptions, Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptionsProvider? analyzerConfigOptions = null, System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.AdditionalText!> additionalFiles = default(System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.AdditionalText!>), System.Action<string!, Microsoft.CodeAnalysis.Text.SourceText!>? addSource = null, System.Action<Microsoft.CodeAnalysis.Diagnostic!>? reportDiagnostic = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
+Stunts.ProcessorContext.ReportDiagnostic(Microsoft.CodeAnalysis.Diagnostic! diagnostic) -> void
+Stunts.ProcessorPhase
+Stunts.ProcessorPhase.Fixup = 3 -> Stunts.ProcessorPhase
+Stunts.ProcessorPhase.Prepare = 0 -> Stunts.ProcessorPhase
+Stunts.ProcessorPhase.Rewrite = 2 -> Stunts.ProcessorPhase
+Stunts.ProcessorPhase.Scaffold = 1 -> Stunts.ProcessorPhase
+Stunts.Processors.CSharpAot
+Stunts.Processors.CSharpAot.CSharpAot() -> void
+Stunts.Processors.CSharpAot.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.CSharpAot.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.CSharpFileHeader
+Stunts.Processors.CSharpFileHeader.CSharpFileHeader() -> void
+Stunts.Processors.CSharpFileHeader.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.CSharpFileHeader.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.CSharpGenerated
+Stunts.Processors.CSharpGenerated.CSharpGenerated() -> void
+Stunts.Processors.CSharpGenerated.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.CSharpGenerated.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.CSharpPragmas
+Stunts.Processors.CSharpPragmas.CSharpPragmas() -> void
+Stunts.Processors.CSharpPragmas.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.CSharpPragmas.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.CSharpRewrite
+Stunts.Processors.CSharpRewrite.CSharpRewrite() -> void
+Stunts.Processors.CSharpRewrite.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.CSharpRewrite.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.CSharpStunt
+Stunts.Processors.CSharpStunt.CSharpStunt() -> void
+Stunts.Processors.CSharpStunt.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.CSharpStunt.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.DefaultImports
+Stunts.Processors.DefaultImports.DefaultImports() -> void
+Stunts.Processors.DefaultImports.DefaultImports(params string![]! namespaces) -> void
+Stunts.Processors.DefaultImports.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.DefaultImports.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.FixupImports
+Stunts.Processors.FixupImports.FixupImports() -> void
+Stunts.Processors.FixupImports.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.FixupImports.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.Processors.MemberScaffold
+Stunts.Processors.MemberScaffold.MemberScaffold() -> void
+Stunts.Processors.MemberScaffold.Phase.get -> Stunts.ProcessorPhase
+Stunts.Processors.MemberScaffold.Process(Microsoft.CodeAnalysis.SyntaxNode! syntax, Stunts.ProcessorContext! context) -> Microsoft.CodeAnalysis.SyntaxNode!
+Stunts.StuntGenerator
+Stunts.StuntGenerator.<Clone>$() -> Stunts.StuntGenerator!
+Stunts.StuntGenerator.Equals(Stunts.StuntGenerator? other) -> bool
+Stunts.StuntGenerator.GeneratorAttribute.get -> System.Type!
+Stunts.StuntGenerator.GeneratorAttribute.init -> void
+Stunts.StuntGenerator.Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context) -> void
+Stunts.StuntGenerator.NamingConvention.get -> Stunts.CodeAnalysis.NamingConvention!
+Stunts.StuntGenerator.NamingConvention.init -> void
+Stunts.StuntGenerator.Processors.get -> System.Collections.Immutable.ImmutableArray<Stunts.ISyntaxProcessor!>
+Stunts.StuntGenerator.Processors.init -> void
+Stunts.StuntGenerator.RegistrationAttribute.get -> System.Type?
+Stunts.StuntGenerator.RegistrationAttribute.init -> void
+Stunts.StuntGenerator.StuntGenerator() -> void
+Stunts.StuntGenerator.StuntGenerator(Stunts.CodeAnalysis.NamingConvention! naming, System.Type! generatorAttribute, params Stunts.ISyntaxProcessor![]! processors) -> void
+Stunts.StuntGenerator.StuntGenerator(Stunts.CodeAnalysis.NamingConvention! naming, System.Type! generatorAttribute, System.Collections.Generic.IEnumerable<Stunts.ISyntaxProcessor!>! processors) -> void
+Stunts.StuntGenerator.WithCandidateProvider(Stunts.IStuntCandidatesProvider! provider) -> Stunts.StuntGenerator!
+Stunts.StuntGenerator.WithGeneratorAttribute(System.Type! generatorAttribute) -> Stunts.StuntGenerator!
+Stunts.StuntGenerator.WithNamingConvention(Stunts.CodeAnalysis.NamingConvention! naming) -> Stunts.StuntGenerator!
+Stunts.StuntGenerator.WithProcessor(Stunts.ISyntaxProcessor! processor) -> Stunts.StuntGenerator!
+Stunts.StuntGenerator.WithProcessors(params Stunts.ISyntaxProcessor![]! processors) -> Stunts.StuntGenerator!
+Stunts.StuntGenerator.WithRegistrationAttribute(System.Type? registrationAttribute) -> Stunts.StuntGenerator!
+Stunts.SyntaxOnlyProcessorAttribute
+Stunts.SyntaxOnlyProcessorAttribute.SyntaxOnlyProcessorAttribute() -> void

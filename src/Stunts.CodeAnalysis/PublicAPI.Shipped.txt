@@ -1,0 +1,60 @@
+#nullable enable
+const Stunts.CodeAnalysis.GenericWrapperAnalyzer.AttributeProperty = "Attribute" -> string!
+override sealed Stunts.CodeAnalysis.GenericWrapperAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override sealed Stunts.CodeAnalysis.SyntaxOnlyProcessorAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override sealed Stunts.CodeAnalysis.UnsafeSignatureAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override sealed Stunts.CodeAnalysis.ValidateTypesAnalyzer.SupportedDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.DiagnosticDescriptor!>
+override Stunts.CodeAnalysis.GenericWrapperAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override Stunts.CodeAnalysis.SyntaxOnlyProcessorAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override Stunts.CodeAnalysis.UnsafeSignatureAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+override Stunts.CodeAnalysis.ValidateTypesAnalyzer.Initialize(Microsoft.CodeAnalysis.Diagnostics.AnalysisContext! context) -> void
+static Stunts.CodeAnalysis.StuntDiagnostics.AotUnsupportedMember.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.BaseTypeNoConstructor.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.BaseTypeNotFirst.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.ContainingTypeNotPartial.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.ContainingTypeParameter.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.DelegateWithOtherTypes.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.DuplicateBaseType.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.EnumType.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.FileLocalType.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.GenerationFailed.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.GeneratorAttributeNotFound.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.GenericContainingType.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.InaccessibleInterfaceMember.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.LanguageVersionNotSupported.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.RefStructSignature.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.SealedBaseType.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.StaticAbstractInterfaceMember.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.SyntaxOnlyProcessorUsesSemantics.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.UnannotatedGenericWrapper.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.UnboundedGenericWrapper.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.UnsafeSignature.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.UnsupportedRuntimeSignature.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.StuntDiagnostics.VirtualGenericWrapper.get -> Microsoft.CodeAnalysis.DiagnosticDescriptor!
+static Stunts.CodeAnalysis.SymbolExtensions.CanBeIntercepted(this Microsoft.CodeAnalysis.ITypeSymbol! symbol) -> bool
+Stunts.CodeAnalysis.GenericWrapperAnalyzer
+Stunts.CodeAnalysis.GenericWrapperAnalyzer.GenericWrapperAnalyzer() -> void
+Stunts.CodeAnalysis.GenericWrapperAnalyzer.GenericWrapperAnalyzer(System.Type! generatorAttribute) -> void
+Stunts.CodeAnalysis.NamingConvention
+Stunts.CodeAnalysis.NamingConvention.GetDefaultImplementationFullName(Microsoft.CodeAnalysis.INamedTypeSymbol! symbol) -> string!
+Stunts.CodeAnalysis.NamingConvention.GetDefaultImplementationName(Microsoft.CodeAnalysis.INamedTypeSymbol! symbol) -> string!
+Stunts.CodeAnalysis.NamingConvention.GetFullName(System.Collections.Generic.IEnumerable<Microsoft.CodeAnalysis.INamedTypeSymbol!>! symbols) -> string!
+Stunts.CodeAnalysis.NamingConvention.GetName(System.Collections.Generic.IEnumerable<Microsoft.CodeAnalysis.INamedTypeSymbol!>! symbols) -> string!
+Stunts.CodeAnalysis.NamingConvention.GetNamespace(System.Collections.Generic.IEnumerable<Microsoft.CodeAnalysis.INamedTypeSymbol!>! symbols) -> string!
+Stunts.CodeAnalysis.NamingConvention.GetUniqueDefaultImplementationName(Microsoft.CodeAnalysis.INamedTypeSymbol! symbol) -> string!
+Stunts.CodeAnalysis.NamingConvention.GetUniqueName(System.Collections.Generic.IEnumerable<Microsoft.CodeAnalysis.INamedTypeSymbol!>! symbols) -> string!
+Stunts.CodeAnalysis.NamingConvention.NamingConvention() -> void
+Stunts.CodeAnalysis.StuntDiagnostics
+Stunts.CodeAnalysis.SymbolExtensions
+Stunts.CodeAnalysis.SyntaxOnlyProcessorAnalyzer
+Stunts.CodeAnalysis.SyntaxOnlyProcessorAnalyzer.SyntaxOnlyProcessorAnalyzer() -> void
+Stunts.CodeAnalysis.UnsafeSignatureAnalyzer
+Stunts.CodeAnalysis.UnsafeSignatureAnalyzer.UnsafeSignatureAnalyzer() -> void
+Stunts.CodeAnalysis.UnsafeSignatureAnalyzer.UnsafeSignatureAnalyzer(System.Type! generatorAttribute) -> void
+Stunts.CodeAnalysis.UnsafeSignatureAnalyzer.UnsafeSignatureAnalyzer(System.Type! generatorAttribute, System.Type? registrationAttribute) -> void
+Stunts.CodeAnalysis.ValidateTypesAnalyzer
+Stunts.CodeAnalysis.ValidateTypesAnalyzer.ValidateTypesAnalyzer() -> void
+Stunts.CodeAnalysis.ValidateTypesAnalyzer.ValidateTypesAnalyzer(System.Type! generatorAttribute) -> void
+virtual Stunts.CodeAnalysis.NamingConvention.DefaultImplementationPrefix.get -> string!
+virtual Stunts.CodeAnalysis.NamingConvention.NameSuffix.get -> string!
+virtual Stunts.CodeAnalysis.NamingConvention.RootNamespace.get -> string!

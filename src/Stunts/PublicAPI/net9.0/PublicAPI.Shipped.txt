@@ -1,0 +1,11 @@
+#nullable enable
+override Stunts.Argument<T>.<Clone>$() -> Stunts.Argument<T>!
+override Stunts.ObjectArgument.<Clone>$() -> Stunts.ObjectArgument!
+Stunts.ReadOnlySpanRef<T>
+Stunts.ReadOnlySpanRef<T>.ReadOnlySpanRef(ref System.ReadOnlySpan<T> value) -> void
+Stunts.SpanRef<T>
+Stunts.SpanRef<T>.SpanRef(ref System.Span<T> value) -> void
+Stunts.StructRef<T>
+Stunts.StructRef<T>.Invalidate(ref T value) -> void
+Stunts.StructRef<T>.StructRef(ref T value) -> void
+Stunts.StructRef<T>.Value.get -> T

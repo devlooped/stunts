@@ -1,5 +1,9 @@
 <Project>
 
+  <PropertyGroup>
+    <PublicApiAnalyzersVersion>5.6.0</PublicApiAnalyzersVersion>
+  </PropertyGroup>
+
   <ItemGroup Condition="'$(ManagePackageVersionsCentrally)' == 'true'">
     <PackageReference Include="NuGetizer" PrivateAssets="all" Visible="false" />
     <PackageReference Include="ThisAssembly" PrivateAssets="all" Visible="false" />
@@ -19,6 +23,9 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0"/>
     <PackageVersion Include="Microsoft.CodeAnalysis.VisualBasic.Workspaces" Version="5.9.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.CodeStyle" Version="5.9.0" />
+    <!-- Public API baselines of the shipping assemblies. Stunts.CompiledProxy, which does not manage
+         its versions centrally, reads the version from the property. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="$(PublicApiAnalyzersVersion)" />
     <!-- Required to unify this dependency across projects. -->
     <PackageVersion Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.2" />
     <PackageVersion Include="System.Reflection.Metadata" Version="9.0.0" />
