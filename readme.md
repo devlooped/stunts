@@ -290,7 +290,9 @@ not supported (or unwanted), install the `Stunts.DynamicProxy` package, which sw
 </ItemGroup>
 ```
 
-The package sets `EnableCompileTimeStunts=false` for you. Projects that can't use compile-time stunts and don't reference `Stunts.DynamicProxy` get a build warning (`ST011`).
+The package sets `EnableCompileTimeStunts=false` for you and brings in `Stunts`, so it is the only reference needed.
+Projects that reference `Stunts`, can't use compile-time stunts and don't reference `Stunts.DynamicProxy` get a build warning (`ST011`).
+Projects that only get Stunts from another package (such as a library built on it) are left alone.
 Visual Basic projects only support run-time stunts, so they always need `Stunts.DynamicProxy`.
 
 Compile-time stunts support optional parameters, inherited generic constraints, long signatures,

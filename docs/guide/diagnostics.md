@@ -20,7 +20,7 @@ the stunt, at build time.
 | <a id="st008"></a>`ST008` | Error | Containing type is not partial | A private or protected nested type is proxied from inside its containing type: make that type `partial`. |
 | <a id="st009"></a>`ST009` | Error | Ref structs and pointers require compile-time stunts | Enable compile-time stunts and `AllowUnsafeBlocks`. |
 | <a id="st010"></a>`ST010` | Error | Delegate type combined with other types | A delegate stunt has the delegate as its only type argument. |
-| <a id="st011"></a>`ST011` | Warning | Compile-time stunts are disabled or not supported | Install Stunts.DynamicProxy for run-time stunts. Always the case for Visual Basic. |
+| <a id="st011"></a>`ST011` | Warning | Compile-time stunts are disabled or not supported | Install Stunts.DynamicProxy for run-time stunts. Always the case for Visual Basic. Only reported to projects that reference Stunts or Stunts.DynamicProxy themselves. |
 | <a id="st012"></a>`ST012` | Error | Interface member is inaccessible | An abstract interface member (an internal setter of another assembly, for example) can't be implemented here. |
 | <a id="st013"></a>`ST013` | Error | Unsupported CLR signature | `TypedReference`, `ArgIterator` and `RuntimeArgumentHandle` can't go through the pipeline, and neither can a ref struct or pointer returned by reference (`ref Span<int>`): return it by value. |
 | <a id="st014"></a>`ST014` | Warning | Native AOT requires compile-time stunts | Set `EnableCompileTimeStunts` to `true`. See [Native AOT](aot.md). |
@@ -29,7 +29,7 @@ the stunt, at build time.
 | <a id="st017"></a>`ST017` | Error | Stunt types cannot use type parameters of a containing type | Make them type parameters of a `[StuntGenerator]` method. |
 | <a id="st018"></a>`ST018` | Error | Generic stunt wrapper cannot be virtual | Make the wrapper non-virtual, and not an interface member. |
 | <a id="st019"></a>`ST019` | Error | Generic stunt wrapper cannot be closed | Remove recursion with different type arguments, or chains deeper than 8 wrappers. |
-| <a id="st020"></a>`ST020` | Error | Compile-time stunts require C# 9 or later | Set `LangVersion` to 9 or later, or use Stunts.DynamicProxy. |
+| <a id="st020"></a>`ST020` | Error | Compile-time stunts require C# 9 or later | Set `LangVersion` to 9 or later, or use Stunts.DynamicProxy, which needs C# 8 or later. |
 | <a id="st021"></a>`ST021` | Error | Stunts cannot be nested in generic types | Make the nested type internal or public. |
 | <a id="st022"></a>`ST022` | Error | Syntax-only processor reads untracked inputs | For custom generator processors marked `[SyntaxOnlyProcessor]`: stop reading semantic inputs, or remove the attribute. |
 | <a id="st023"></a>`ST023` | Error | Ref structs require .NET 9 and C# 13 | Target .NET 9 or later, set `LangVersion` to 13 or later, or both: the message says which. |
@@ -37,6 +37,7 @@ the stunt, at build time.
 | <a id="st025"></a>`ST025` | Error | Interface has static abstract members | `static abstract` interface members cannot be implemented through an instance behavior pipeline. Proxy a non-static-abstract interface instead. |
 | <a id="st026"></a>`ST026` | Error | File-local type cannot be proxied | Types declared with the `file` modifier are inaccessible from generated source files. Make the type `internal` or `public`. |
 | <a id="st027"></a>`ST027` | Error | Stunt generation failed | Generating a single stunt threw an unexpected error while other stunts continued generating. Inspect the message and report a bug with the target type declaration. |
+| <a id="st028"></a>`ST028` | Error | Stunt.cs requires C# 8 or later | Set `LangVersion` to 8 or later (9 or later for compile-time stunts). .NET Framework and `netstandard2.0` projects default to C# 7.3. |
 
 An invalid stunt doesn't stop the others from being generated: fix the reported calls, and the rest
 of the project already has its stunts.

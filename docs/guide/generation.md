@@ -65,8 +65,13 @@ creates the proxies at run time with Castle.Core:
 </ItemGroup>
 ```
 
-The package sets `EnableCompileTimeStunts` to `false` and `StuntsDynamicProxy` to `true`. A project
-without compile-time stunts and without Stunts.DynamicProxy gets warning `ST011`.
+The package sets `EnableCompileTimeStunts` to `false` and `StuntsDynamicProxy` to `true`, and brings
+`Stunts` with it, the `Stunt` class included: it is the only package to install. The `Stunt` class
+needs C# 8 or later (`ST028`). A project that references `Stunts` without compile-time stunts and
+without Stunts.DynamicProxy gets warning `ST011`.
+
+A project that gets Stunts from another package or project only, such as a library built on Stunts,
+compiles no `Stunt` class and gets no `ST011`: it can be in any .NET language.
 
 Visual Basic only supports run-time stunts, so VB projects always need Stunts.DynamicProxy.
 

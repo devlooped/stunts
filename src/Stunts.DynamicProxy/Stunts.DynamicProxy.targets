@@ -1,9 +1,14 @@
 <Project>
 
-  <ItemGroup Condition="'$(EnableCompileTimeStunts)' != 'true'">
-    <Compile Include="$(MSBuildThisFileDirectory)Stunt.DynamicFactory$(DefaultLanguageSourceExtension)"
-             Condition="Exists('$(MSBuildThisFileDirectory)Stunt.DynamicFactory$(DefaultLanguageSourceExtension)')"
-             Visible="false" />
-  </ItemGroup>
+  <!-- Like Stunt.StaticFactory, for the projects that use the Stunt API (see Stunts.targets of the
+       Stunts package, which this package depends on). -->
+  <Target Name="_StuntsCompileDynamicFactory" BeforeTargets="CoreCompile" DependsOnTargets="_StuntsCompileStuntApi"
+          Condition="'$(EnableCompileTimeStunts)' != 'true'">
+    <ItemGroup Condition="'$(_StuntsUsesStuntApi)' == 'true'">
+      <Compile Include="$(MSBuildThisFileDirectory)Stunt.DynamicFactory$(DefaultLanguageSourceExtension)"
+               Condition="Exists('$(MSBuildThisFileDirectory)Stunt.DynamicFactory$(DefaultLanguageSourceExtension)')"
+               Visible="false" />
+    </ItemGroup>
+  </Target>
 
 </Project>

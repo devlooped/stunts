@@ -93,10 +93,7 @@ Namespace Global.Stunts
                 Dim fallback = BehaviorPipelineFactory.Default
                 Using BehaviorPipelineFactory.UseAmbient(New ReferencePipelineFactory(behaviorList, fallback))
                     Dim created = lazy.Value
-                    Dim resolved = Unwrap(created)
-                    ' Dynamic proxies create their pipeline on the first intercept, which includes this getter.
-                    EnsurePipeline(resolved)
-                    stunt = resolved
+                    stunt = Unwrap(created)
                     Return created
                 End Using
             End If
@@ -152,10 +149,6 @@ Namespace Global.Stunts
 
             Return instance
         End Function
-
-        Private Shared Sub EnsurePipeline(ByVal instance As IStunt)
-            Dim unused = instance.Behaviors
-        End Sub
 
         Private Class ReferencePipelineFactory
             Implements IBehaviorPipelineFactory
@@ -285,7 +278,7 @@ Namespace Global.Stunts
             End If
 
             Using BehaviorPipelineFactory.UseAmbient(New BuilderPipelineFactory(behaviors))
-                Return DirectCast(StuntFactory.GetFactory(GetType(Stunt).Assembly).CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
+                Return Stunt.Create(Of T)(constructorArgs, interfaces)
             End Using
         End Function
 
@@ -476,7 +469,9 @@ Namespace Global.Stunts
     <CompilerGenerated>
     <ExcludeFromCodeCoverage>
     Partial Friend Class Stunt
-        Private Shared Function Create(Of T)(ByVal constructorArgs As Object(), ParamArray interfaces As Type()) As T
+        ' StuntBuilder creates through this member too, so the first call of either one runs the
+        ' static constructor that registers the factory of this assembly.
+        Friend Shared Function Create(Of T)(ByVal constructorArgs As Object(), ParamArray interfaces As Type()) As T
             Return DirectCast(StuntFactory.GetFactory(GetType(Stunt).Assembly).CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
         End Function
 

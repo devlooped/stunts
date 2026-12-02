@@ -7,5 +7,10 @@
   <Project Path="CompiledAot/CompiledAot.csproj" />
   <Project Path="Dynamic.Basic/Dynamic.Basic.vbproj" />
   <Project Path="Dynamic/Dynamic.csproj" />
+  <Project Path="DynamicOnly/DynamicOnly.csproj" />
+  <Project Path="Library/Library.csproj" />
   <Project Path="Static/Static.csproj" />
+  <Project Path="Transitive.Basic/Transitive.Basic.vbproj" />
+  <Project Path="Transitive.FSharp/Transitive.FSharp.fsproj" />
+  <Project Path="Transitive/Transitive.csproj" />
 </Solution>

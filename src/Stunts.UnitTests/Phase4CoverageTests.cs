@@ -96,75 +96,117 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
-        public void MSBuildTargets_ReportST011_ST014_And_ST024()
+        public void MSBuildTargets_ReportST011_ST014_ST024_And_ST028()
         {
-            var targetsPath = Path.GetFullPath(Path.Combine(
-                ThisAssembly.Project.MSBuildProjectDirectory,
-                "..", "Stunts.Package", "Stunts.targets"));
-            Assert.True(File.Exists(targetsPath), $"Expected Stunts.targets at {targetsPath}");
+            var packageDir = Path.GetFullPath(Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, "..", "Stunts.Package"));
+            var dynamicProxyDir = Path.GetFullPath(Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, "..", "Stunts.DynamicProxy"));
+            Assert.True(File.Exists(Path.Combine(packageDir, "Stunts.targets")), $"Expected Stunts.targets in {packageDir}");
 
             var tempDir = Path.Combine(Path.GetTempPath(), "stunts-msbuild-tests", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(tempDir);
             try
             {
-                var copiedTargets = Path.Combine(tempDir, "build", "netstandard2.0", "Stunts.targets");
-                Directory.CreateDirectory(Path.GetDirectoryName(copiedTargets)!);
-                File.Copy(targetsPath, copiedTargets);
+                // The layout of buildTransitive in the two packages.
+                var stuntsDir = Path.Combine(tempDir, "stunts", "buildTransitive", "netstandard2.0");
+                var dynamicDir = Path.Combine(tempDir, "dynamic", "buildTransitive", "netstandard2.0");
+                Directory.CreateDirectory(stuntsDir);
+                Directory.CreateDirectory(dynamicDir);
+                foreach (var file in new[] { "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.StaticFactory.cs" })
+                    File.Copy(Path.Combine(packageDir, file), Path.Combine(stuntsDir, file));
+                foreach (var file in new[] { "Stunts.DynamicProxy.targets", "Stunt.DynamicFactory.cs", "Stunt.DynamicFactory.vb" })
+                    File.Copy(Path.Combine(dynamicProxyDir, file), Path.Combine(dynamicDir, file));
 
+                // A package id per property: a list in one -p value stays a single item.
                 var projectPath = Path.Combine(tempDir, "Test.proj");
                 File.WriteAllText(projectPath, $"""
                     <Project>
-                      <Import Project="{copiedTargets}" />
-                      <Target Name="CoreCompile" />
+                      <PropertyGroup>
+                        <DefaultLanguageSourceExtension Condition="'$(Language)' == 'VB'">.vb</DefaultLanguageSourceExtension>
+                        <DefaultLanguageSourceExtension Condition="'$(Language)' != 'VB'">.cs</DefaultLanguageSourceExtension>
+                      </PropertyGroup>
+                      <ItemGroup>
+                        <PackageReference Include="$(Reference)" Condition="'$(Reference)' != ''" />
+                        <PackageReference Include="$(OtherReference)" Condition="'$(OtherReference)' != ''" />
+                      </ItemGroup>
+                      <Import Project="{Path.Combine(stuntsDir, "Stunts.targets")}" />
+                      <Import Project="{Path.Combine(dynamicDir, "Stunts.DynamicProxy.targets")}" />
+                      <Target Name="CoreCompile">
+                        <Message Importance="high" Text="Compiled: @(Compile->'%(Filename)%(Extension)', ',')." />
+                      </Target>
                     </Project>
                     """);
 
-                // ST011 for VB without Stunts.DynamicProxy.
-                var vbResult = RunMSBuild(projectPath, "CheckRunTimeStunts", new Dictionary<string, string>
+                (int ExitCode, string Output) Build(string target, string references, params (string Name, string Value)[] properties)
                 {
-                    ["Language"] = "VB",
-                });
+                    var values = properties.ToDictionary(x => x.Name, x => x.Value);
+                    var ids = references.Split('+');
+                    values["Reference"] = ids[0];
+                    values["OtherReference"] = ids.Length > 1 ? ids[1] : "";
+                    if (!values.ContainsKey("Language"))
+                        values["Language"] = "C#";
+                    return RunMSBuild(projectPath, target, values);
+                }
+
+                // ST011 for VB that references Stunts and not Stunts.DynamicProxy.
+                var vbResult = Build("CheckRunTimeStunts", "Stunts", ("Language", "VB"));
                 Assert.Equal(0, vbResult.ExitCode);
                 Assert.Contains("ST011", vbResult.Output);
                 Assert.Contains("Visual Basic only supports run-time stunts", vbResult.Output);
 
                 // ST011 for C# with EnableCompileTimeStunts=false and no Stunts.DynamicProxy.
-                var disabledCsResult = RunMSBuild(projectPath, "CheckRunTimeStunts", new Dictionary<string, string>
-                {
-                    ["Language"] = "C#",
-                    ["EnableCompileTimeStunts"] = "false",
-                });
+                var disabledCsResult = Build("CheckRunTimeStunts", "Stunts", ("EnableCompileTimeStunts", "false"));
                 Assert.Equal(0, disabledCsResult.ExitCode);
                 Assert.Contains("ST011", disabledCsResult.Output);
                 Assert.Contains("Compile-time stunts are disabled", disabledCsResult.Output);
 
                 // ST011 suppressed when StuntsDynamicProxy=true.
-                var dynamicProxyResult = RunMSBuild(projectPath, "CheckRunTimeStunts", new Dictionary<string, string>
-                {
-                    ["Language"] = "VB",
-                    ["StuntsDynamicProxy"] = "true",
-                });
+                var dynamicProxyResult = Build("CheckRunTimeStunts", "Stunts", ("Language", "VB"), ("StuntsDynamicProxy", "true"));
                 Assert.Equal(0, dynamicProxyResult.ExitCode);
                 Assert.DoesNotContain("ST011", dynamicProxyResult.Output);
 
-                // ST014 when PublishAot=true and EnableCompileTimeStunts=false.
-                var aotResult = RunMSBuild(projectPath, "CheckNativeAotStunts", new Dictionary<string, string>
-                {
-                    ["Language"] = "C#",
-                    ["PublishAot"] = "true",
-                    ["EnableCompileTimeStunts"] = "false",
-                });
+                // No ST011 for a project that gets Stunts from another package. Package ids ignore case.
+                var transitiveResult = Build("CheckRunTimeStunts", "Moq", ("Language", "VB"));
+                Assert.Equal(0, transitiveResult.ExitCode);
+                Assert.DoesNotContain("ST011", transitiveResult.Output);
+                Assert.Contains("ST011", Build("CheckRunTimeStunts", "stunts", ("Language", "VB")).Output);
+
+                // The Stunt class compiles only for the projects that reference Stunts or Stunts.DynamicProxy.
+                // SkipCompilerExecution skips ResolveCompileTimeStunts, which reports ST024 in this layout.
+                Assert.Contains("Compiled: Stunt.StaticFactory.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
+                Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
+                Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "false")).Output);
+                Assert.Contains("Compiled: Stunt.DynamicFactory.cs.", Build("CoreCompile", "Moq+Stunts", ("EnableCompileTimeStunts", "false")).Output);
+                Assert.Contains("Compiled: Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts+Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
+                // Stunts.DynamicProxy alone also compiles the copy of Stunt.cs next to Stunts.targets.
+                Assert.Contains("Compiled: Stunt.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
+                Assert.Contains("Compiled: Stunt.vb,Stunt.DynamicFactory.vb.", Build("CoreCompile", "Stunts.DynamicProxy", ("Language", "VB"), ("EnableCompileTimeStunts", "false")).Output);
+
+                // ST014 when PublishAot=true and EnableCompileTimeStunts=false, also through another package.
+                var aotResult = Build("CheckNativeAotStunts", "Moq", ("PublishAot", "true"), ("EnableCompileTimeStunts", "false"));
                 Assert.Equal(0, aotResult.ExitCode);
                 Assert.Contains("ST014", aotResult.Output);
 
-                // ST024 when Stunts.CompiledProxy.dll is missing under tools\5.0.
-                var missingGeneratorResult = RunMSBuild(projectPath, "ResolveCompileTimeStunts", new Dictionary<string, string>
-                {
-                    ["Language"] = "C#",
-                    ["EnableCompileTimeStunts"] = "true",
-                });
+                // ST024 when Stunts.CompiledProxy.dll is missing under tools\5.0, also through another package.
+                var missingGeneratorResult = Build("ResolveCompileTimeStunts", "Moq", ("EnableCompileTimeStunts", "true"));
                 Assert.NotEqual(0, missingGeneratorResult.ExitCode);
                 Assert.Contains("ST024", missingGeneratorResult.Output);
+
+                // ST028 when a C# project that uses the Stunt API asks for a version below C# 8.
+                foreach (var version in new[] { "7.3", "7", "ISO-2" })
+                {
+                    var oldResult = Build("CheckStuntsLangVersion", "Stunts", ("LangVersion", version));
+                    Assert.NotEqual(0, oldResult.ExitCode);
+                    Assert.Contains("ST028", oldResult.Output);
+                }
+
+                foreach (var version in new[] { "8", "8.0", "13.0", "latest", "Preview", "default", "latestMajor", "" })
+                {
+                    var result = Build("CheckStuntsLangVersion", "Stunts.DynamicProxy", ("LangVersion", version));
+                    Assert.Equal(0, result.ExitCode);
+                    Assert.DoesNotContain("ST028", result.Output);
+                }
+
+                Assert.DoesNotContain("ST028", Build("CheckStuntsLangVersion", "Moq", ("LangVersion", "7.3")).Output);
+                Assert.DoesNotContain("ST028", Build("CheckStuntsLangVersion", "Stunts", ("Language", "VB"), ("LangVersion", "15")).Output);
             }
             finally
             {
