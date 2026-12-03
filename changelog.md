@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.0.0-beta.8](https://github.com/devlooped/stunts/tree/v1.0.0-beta.8) (2026-12-03)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.7...v1.0.0-beta.8)
+
+:sparkles: Implemented enhancements:
+
+- Report HasImplementation false for members without a body [\#388](https://github.com/devlooped/stunts/pull/388) (@kzu)
+
 ## [v1.0.0-beta.7](https://github.com/devlooped/stunts/tree/v1.0.0-beta.7) (2026-12-02)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.6...v1.0.0-beta.7)
