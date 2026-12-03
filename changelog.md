@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.0.0-beta.9](https://github.com/devlooped/stunts/tree/v1.0.0-beta.9) (2026-12-03)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.8...v1.0.0-beta.9)
+
+:bug: Fixed bugs:
+
+- Build each project in one configuration, so dotnet build is safe in parallel [\#389](https://github.com/devlooped/stunts/pull/389) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- bug [\#390](https://github.com/devlooped/stunts/pull/390) (@kzu)
+
 ## [v1.0.0-beta.8](https://github.com/devlooped/stunts/tree/v1.0.0-beta.8) (2026-12-03)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.7...v1.0.0-beta.8)
