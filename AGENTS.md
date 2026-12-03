@@ -223,10 +223,12 @@ Note that calling members on the reference itself would target `StuntReference<T
 
 ## Building, formatting, and testing
 
-- **Build**: `dotnet build -m:1`. `Directory.Build.rsp` asks for `-nr:false -m:1 -v:m`, but the .NET
-  11 SDK passes `-maxcpucount` itself, which wins over the response file: the configurations of
-  `Stunts.csproj` and `Stunts.CodeAnalysis.csproj` then compile in parallel into the same `obj`
-  and fail with file locks (`CS2012`). The `Stunts` and `Stunts.CodeAnalysis` assemblies are also
+- **Build**: `dotnet build`. The build runs in parallel, since the .NET 11 SDK passes `-maxcpucount`,
+  which wins over the `-m:1` of `Directory.Build.rsp`. That is safe while each project builds in one
+  configuration: a global property on a project reference (`AdditionalProperties`) builds the project
+  and all it references again, into the same `obj`, and fails with file locks (`CS2012`). NuGetizer
+  passes a reference's `PackFolder` to `GetPackageContents` alone, which is how `Stunts.Package` packs
+  the generator as a tool. The `Stunts` and `Stunts.CodeAnalysis` assemblies are also
   consumed as analyzers by other projects in the solution, so a full build may fail the same way
   when an IDE has the solution open. Close the IDE, and if needed run
   `dotnet build-server shutdown` and build with `/p:UseSharedCompilation=false`.
@@ -617,13 +619,15 @@ the base class implements) is not reported.
 
 `Stunts.CompiledProxy` is also packed on its own, as the only reference of a project that builds a
 generator on `StuntGenerator`. `Stunts.CompiledProxy.targets` shapes both packages from
-`IsPackable`. `Stunts.Package` passes false and gets the generator with its run-time closure under
-`tools/5.0`. Packed by itself, the project gets `lib/netstandard2.0` with `Stunts.CompiledProxy.dll`
+`IsPackable`. `Stunts.Package` references it with `PackFolder="tools\5.0"`, which makes it not
+packable, and gets the generator with its run-time closure under `tools/5.0`. NuGetizer passes that
+`PackFolder` to `GetPackageContents` alone, so the generator builds once (see "Building, formatting,
+and testing"). Packed by itself, the project gets `lib/netstandard2.0` with `Stunts.CompiledProxy.dll`
 and `Stunts.CodeAnalysis.dll`, whose types its API uses, their XML documentation, and
 `build/Stunts.CompiledProxy.targets`. Both projects set `GenerateDocumentationFile` themselves: the
 default in `src/Directory.Build.targets` comes after the SDK has already set it to false. Their
 `Remove*Documentation` targets keep the documentation out of `tools/5.0` and `analyzers/dotnet`,
-where `Stunts.CodeAnalysis` also removes that of `Stunts.dll`, which its project reference packs.
+that of their own assembly and that of `Stunts.dll`, which their project references pack there.
 
 A consumer of such a generator loads the Stunts assemblies from its own `Stunts` package, which the
 extender's runtime depends on: `analyzers/dotnet` reaches transitive consumers, and the targets add
