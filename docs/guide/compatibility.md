@@ -44,8 +44,9 @@ languages use Stunts through a library built on it: see
 
 ## Strong names
 
-The assemblies are not strong-named. A project that needs strong-named references signs them
-itself, for example with the [StrongNamer](https://www.nuget.org/packages/StrongNamer) package.
+The assemblies are strong-named with the signing key of the devlooped OSS projects
+(`src/kzu.snk`), so a project that needs strong-named references can use them as they are. The key
+is public and gives no identity guarantee: it only satisfies the requirement of a strong name.
 
 ## A library and its tests
 

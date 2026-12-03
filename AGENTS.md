@@ -292,9 +292,9 @@ reference `Stunts.Package.msbuildproj` with `ReferenceOutputAssembly="false"`, w
 that fail an async member call `AsyncRegistry.GetAwaitableType` and `AsyncRegistry.FromException`,
 public and hidden from the editor.
 
-The assemblies have no strong name. `.netconfig` skips `src/kzu.snk`, so the signing of
-`src/Directory.Build.props`, conditioned on that file, stays off, and `InternalsVisibleTo` items get
-no key. A consumer that needs strong-named assemblies signs them itself (StrongNamer).
+The assemblies are strong-named with `src/kzu.snk`, the single OSS key synced by `.netconfig`.
+`src/Directory.Build.props` signs when the file exists and gives `InternalsVisibleTo` items the
+public key. `Stunts.props` exposes it to consumers as `StuntsPublicKey` and `StuntsPublicKeyToken`.
 
 ## The Stunt API and transitive consumers
 
