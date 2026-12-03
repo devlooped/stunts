@@ -93,7 +93,8 @@ public class TraceBehavior : IStuntBehavior
 | `Target` | The stunt that received the call. |
 | `Context` | A dictionary the behaviors of one call share. |
 | `SkipBehaviors` | Behavior types to skip for this call (`invocation.SkipBehavior<T>()`). |
-| `HasImplementation` | Whether the member has a body to run at the end of the pipeline. |
+| `HasImplementation` | Whether the member has a body to run at the end of the pipeline: `false` for an abstract member, an interface member without a default implementation and a delegate stunt without an implementation. |
+| `Invoke(target)` | Runs the member on another instance, or its body on the stunt (`NotImplementedException` when it has none). |
 
 ## Ending a call
 

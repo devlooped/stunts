@@ -675,11 +675,13 @@ namespace Stunts.Processors
                             typeParameters);
                 }
 
+                // Without a base call the stunt has no body: the invoker only runs the member on other targets.
                 return CreatePipelineInvocation(returnType.IsVoid() ? null : returnType, parameters,
-                    ForwardingEmitter.Branch(returnType, baseCall, forwarded, targetName, invocationName), typeParameters);
+                    ForwardingEmitter.Branch(returnType, baseCall, forwarded, targetName, invocationName), typeParameters,
+                    hasImplementation: baseCall != null);
             }
 
-            InvocationExpressionSyntax CreatePipelineInvocation(TypeSyntax? returnType, IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null)
+            InvocationExpressionSyntax CreatePipelineInvocation(TypeSyntax? returnType, IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null, bool hasImplementation = true)
             {
                 SimpleNameSyntax execute = returnType.IsVoid() ?
                     IdentifierName("Execute") :
@@ -687,7 +689,7 @@ namespace Stunts.Processors
                     GenericName("ExecuteRef", ((RefTypeSyntax)returnType).Type) :
                     GenericName("Execute", returnType!);
 
-                var create = CreateMethodInvocation(parameters, target, typeParameters);
+                var create = CreateMethodInvocation(parameters, target, typeParameters, hasImplementation: hasImplementation);
 
                 return InvocationExpression(
                         Pipeline,
@@ -729,12 +731,12 @@ namespace Stunts.Processors
                         .ToArray());
             }
 
-            ExpressionSyntax CreateMethodInvocation(IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null, ExpressionSyntax? method = null)
+            ExpressionSyntax CreateMethodInvocation(IEnumerable<ParameterSyntax> parameters, LambdaExpressionSyntax? target = null, TypeParameterListSyntax? typeParameters = null, ExpressionSyntax? method = null, bool hasImplementation = true)
                 => CreateInvocation(parameters.ToArray(), parameters.Select(parameter =>
                     parameter.HasAnnotation(Annotations.PointerRef) || parameter.HasAnnotation(Annotations.StructRef)
-                        ? HolderEmitter.CreateHolder(parameter) : (ExpressionSyntax)IdentifierName(parameter.Identifier)).ToArray(), target, typeParameters, method);
+                        ? HolderEmitter.CreateHolder(parameter) : (ExpressionSyntax)IdentifierName(parameter.Identifier)).ToArray(), target, typeParameters, method, hasImplementation);
 
-            ExpressionSyntax CreateInvocation(IReadOnlyList<ParameterSyntax> parameters, IReadOnlyList<ExpressionSyntax> values, LambdaExpressionSyntax? target, TypeParameterListSyntax? typeParameters, ExpressionSyntax? method = null)
+            ExpressionSyntax CreateInvocation(IReadOnlyList<ParameterSyntax> parameters, IReadOnlyList<ExpressionSyntax> values, LambdaExpressionSyntax? target, TypeParameterListSyntax? typeParameters, ExpressionSyntax? method = null, bool hasImplementation = true)
             {
                 method ??= CurrentMethod(typeParameters);
                 // A dynamic value would make the whole pipeline call dynamically dispatched (CS1973).
@@ -750,6 +752,24 @@ namespace Stunts.Processors
                 if (target != null)
                     arguments.Add(Argument(target));
 
+                // An invoker that only runs the member on other targets says so through the constructor
+                // that takes hasImplementation: the Create overloads have no such parameter.
+                if (target != null && !hasImplementation)
+                {
+                    arguments.Add(Argument(parameters.Count switch
+                    {
+                        0 => ObjectCreationExpression(nameof(ArgumentCollection)),
+                        > 16 => ArgumentValues(parameters, values, method),
+                        _ => InvocationExpression(
+                            IdentifierName(nameof(ArgumentCollection)),
+                            GenericName(nameof(ArgumentCollection.Create), parameters.Select(ArgumentType)),
+                            new[] { Argument(InvocationExpression(method, nameof(MethodBase.GetParameters))) }
+                                .Concat(values.Select(value => SyntaxFactory.Argument(value))).ToArray()),
+                    }));
+                    arguments.Add(Argument(FalseLiteralExpression));
+                    return ObjectCreationExpression(nameof(MethodInvocation), arguments);
+                }
+
                 if (parameters.Count > 16)
                 {
                     arguments.Add(Argument(ArgumentValues(parameters, values, method)));
@@ -759,11 +779,13 @@ namespace Stunts.Processors
                 arguments.AddRange(values.Select(value => SyntaxFactory.Argument(value)));
 
                 SimpleNameSyntax factory = parameters.Count == 0 ? IdentifierName(nameof(MethodInvocation.Create)) :
-                    GenericName(nameof(MethodInvocation.Create), parameters.Select(parameter =>
-                        parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef)
-                            ? HolderEmitter.HolderType(parameter.Type!) : parameter.Type!));
+                    GenericName(nameof(MethodInvocation.Create), parameters.Select(ArgumentType));
                 return InvocationExpression(IdentifierName(nameof(MethodInvocation)), factory, arguments.ToArray());
             }
+
+            static TypeSyntax ArgumentType(ParameterSyntax parameter)
+                => parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef)
+                    ? HolderEmitter.HolderType(parameter.Type!) : parameter.Type!;
 
             static ExpressionSyntax ArgumentValues(IReadOnlyList<ParameterSyntax> parameters, IReadOnlyList<ExpressionSyntax> values, ExpressionSyntax method)
                 => ObjectCreationExpression(nameof(ArgumentCollection), Argument(InvocationExpression(method, nameof(MethodBase.GetParameters))))
@@ -862,7 +884,8 @@ namespace Stunts.Processors
                             Argument(prefix + prefix + "method"),
                             Argument(lambda),
                             Argument(RefOutOutputs(method, prefix, locals: false))
-                        })),
+                        // Without a base call the stunt has no body: the invoker only runs the member on other targets.
+                        }.Concat(baseCall == null ? new[] { Argument(FalseLiteralExpression) } : Array.Empty<ArgumentSyntax>()))),
                     Argument(TrueLiteralExpression)
                 };
             }

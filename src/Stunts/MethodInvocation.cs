@@ -67,6 +67,21 @@ namespace Stunts
         /// <param name="implementation">Delegate that invokes the member on a target.</param>
         /// <param name="arguments">The arguments of the method invocation.</param>
         public MethodInvocation(object target, MethodBase method, InvokeHandler implementation, IArgumentCollection arguments)
+            : this(target, method, implementation, arguments, true)
+        {
+        }
+
+        /// <summary>
+        /// Initializes the <see cref="MethodInvocation"/> with the given parameters.
+        /// </summary>
+        /// <param name="target">The target object where the invocation is being performed.</param>
+        /// <param name="method">The method being invoked.</param>
+        /// <param name="implementation">Delegate that invokes the member on a target.</param>
+        /// <param name="arguments">The arguments of the method invocation.</param>
+        /// <param name="hasImplementation">Whether <paramref name="implementation"/> runs a member body when the
+        /// target is the stunt. Pass <see langword="false"/> for an abstract member or an interface member without
+        /// a default implementation, whose <paramref name="implementation"/> only runs the member on other instances.</param>
+        public MethodInvocation(object target, MethodBase method, InvokeHandler implementation, IArgumentCollection arguments, bool hasImplementation)
         {
             // TODO: validate that arguments length and type match the method info?
             Target = target ?? throw new ArgumentNullException(nameof(target));
@@ -78,7 +93,7 @@ namespace Stunts
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
             this.implementation = implementation ?? throw new ArgumentNullException(nameof(implementation));
-            HasImplementation = true;
+            HasImplementation = hasImplementation;
         }
 
         /// <inheritdoc />

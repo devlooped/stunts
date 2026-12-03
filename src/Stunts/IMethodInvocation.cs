@@ -38,8 +38,11 @@ namespace Stunts
         /// Whether <see cref="Invoke"/> runs a member body when the target is the stunt.
         /// </summary>
         /// <remarks>
-        /// A class member's invoker calls the base body for the stunt. A member with no
-        /// body uses an invoker that throws <see cref="NotImplementedException"/>.
+        /// A class member's invoker calls the base body for the stunt, and so does the invoker of an
+        /// interface member with a default implementation. An abstract member and an interface member
+        /// without a default implementation have no body: this is <see langword="false"/>, and
+        /// <see cref="Invoke"/> throws <see cref="NotImplementedException"/> for the stunt while it
+        /// still runs the member on any other instance.
         /// </remarks>
         bool HasImplementation { get; }
 

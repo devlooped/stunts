@@ -1,1 +1,2 @@
 #nullable enable
+Stunts.MethodInvocation.MethodInvocation(object! target, System.Reflection.MethodBase! method, Stunts.InvokeHandler! implementation, Stunts.IArgumentCollection! arguments, bool hasImplementation) -> void

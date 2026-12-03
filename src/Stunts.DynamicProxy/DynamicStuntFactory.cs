@@ -35,8 +35,7 @@ namespace Stunts
         /// <inheritdoc />
         public object CreateStunt(Assembly assembly, Type baseType, Type[] implementedInterfaces, object?[] constructorArguments)
         {
-            var notImplemented = false;
-
+            // The interceptor reports abstract members (interface members included) as having no body.
             if (baseType.IsInterface)
             {
                 var fixedInterfaces = new Type[implementedInterfaces.Length + 1];
@@ -44,7 +43,6 @@ namespace Stunts
                 implementedInterfaces.CopyTo(fixedInterfaces, 1);
                 implementedInterfaces = fixedInterfaces;
                 baseType = typeof(object);
-                notImplemented = true;
             }
 
             if (!implementedInterfaces.Contains(typeof(IStunt)))
@@ -68,7 +66,7 @@ namespace Stunts
             }
             else
             {
-                return CreatePipeline(CreateProxy(baseType, implementedInterfaces, constructorArguments!, options, () => new DynamicStuntInterceptor(notImplemented)));
+                return CreatePipeline(CreateProxy(baseType, implementedInterfaces, constructorArguments!, options, () => new DynamicStuntInterceptor(notImplemented: false)));
             }
         }
 
