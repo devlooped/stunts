@@ -190,6 +190,13 @@ which keep their `init` setters so a behavior can change them. `Ref` is abstract
 `private protected` constructor. `CompiledStuntFactory` (Moq derives from it), `DefaultValueProvider`,
 `StructRef`, `StructRef<T>`, `StuntGeneratorAttribute` and the record `Argument` stay unsealed.
 
+`HasImplementation` is `false` when the stunt has no body for the member: an abstract member, an
+interface member without a default implementation, a delegate stunt without an implementation.
+Its invoker may still run the member on another instance (`Invoke(target)`, which `TargetBehavior`
+uses). The generator then creates the invocation with the constructor that takes `hasImplementation`
+(the `Create` overloads have no such parameter), with `ArgumentCollection.Create(method.GetParameters(), ...)`.
+`DynamicStuntInterceptor` reads `MethodInfo.IsAbstract` and forwards to another instance by reflection.
+
 `ArgumentCollection` has the fixed set of names of its parameters: setting an unknown name throws
 `KeyNotFoundException`, and an index outside them `ArgumentOutOfRangeException`. An argument count
 that does not match the method throws `TargetParameterCountException` everywhere (`MethodInvocation`,

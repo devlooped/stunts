@@ -16,6 +16,7 @@ namespace Stunts
         static readonly ConcurrentDictionary<Type, Func<BehaviorPipeline>> createPipelineFactories = new();
         static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MethodBase, ParameterInfo[]> parameterCache = new();
 
+        // A delegate stunt without an implementation: its Invoke is not abstract but has no body.
         readonly bool notImplemented;
         BehaviorPipeline? pipeline;
 
@@ -58,21 +59,28 @@ namespace Stunts
                     args[i] = new ObjectArgument(parameters[i], invocation.GetArgumentValue(i));
             }
 
+            // An interface member without a default implementation and an abstract member are abstract.
+            var hasImplementation = !notImplemented && !invocation.Method.IsAbstract;
+            // Proceed continues from the interceptor that runs it, and restarts at this interceptor once
+            // the call returned. The captured position lets Invoke run the body after the call too.
+            var proceed = hasImplementation ? invocation.CaptureProceedInfo() : null;
             var input = new MethodInvocation(invocation.Proxy, invocation.Method,
                 (target, m) =>
                 {
+                    if (!ReferenceEquals(target, invocation.Proxy))
+                        return Forward(target, invocation.GetConcreteMethod(), m);
+                    if (proceed == null)
+                        throw new NotImplementedException();
+
                     try
                     {
-                        if (notImplemented)
-                            throw new NotImplementedException();
-
                         // We need to adapt the invocation so it uses the potentially 
                         // updated values from the pipeline.
                         var argCount = m.Arguments.Count;
                         for (var i = 0; i < argCount; i++)
                             invocation.SetArgumentValue(i, m.Arguments.GetValue(i));
 
-                        invocation.Proceed();
+                        proceed.Invoke();
 
                         // return the new values, including arguments.
                         if (argCount == 0)
@@ -89,7 +97,8 @@ namespace Stunts
                         return m.CreateExceptionReturn(ex);
                     }
                 },
-                args.Length == 0 ? new ArgumentCollection() : new ArgumentCollection(args));
+                args.Length == 0 ? new ArgumentCollection() : new ArgumentCollection(args),
+                hasImplementation);
 
             var returns = current.Invoke(input);
             var exception = returns.Exception;
@@ -103,6 +112,36 @@ namespace Stunts
                 foreach (var output in returns.Outputs)
                     invocation.SetArgumentValue(output.Parameter.Position, output.RawValue);
             }
+        }
+
+        // Runs the member on another instance, as the invoker of a compiled stunt does.
+        // The exception of that instance propagates unchanged.
+        static IMethodReturn Forward(object target, MethodInfo method, IMethodInvocation invocation)
+        {
+            var count = invocation.Arguments.Count;
+            var values = new object?[count];
+            for (var i = 0; i < count; i++)
+                values[i] = invocation.Arguments.GetValue(i);
+
+            object? result;
+            try
+            {
+                result = method.Invoke(target, values);
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException != null)
+            {
+                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
+
+            if (count == 0)
+                return invocation.CreateValueReturn(result, invocation.Arguments);
+
+            var updated = new Argument[count];
+            for (var i = 0; i < count; i++)
+                updated[i] = invocation.Arguments[i].WithRawValue(values[i]);
+
+            return invocation.CreateValueReturn(result, new ArgumentCollection(updated));
         }
 
         static Expression<Func<BehaviorPipeline>> CreatePipeline<TStunt>() => () => BehaviorPipelineFactory.Default.CreatePipeline<TStunt>();
