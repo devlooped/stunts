@@ -34,7 +34,9 @@ The proxy behavior is configured in code using what we call a behavior pipeline.
     <ProjectReference Include="..\Stunts\Stunts.csproj" />
     <ProjectReference Include="..\Stunts.CodeAnalysis\Stunts.CodeAnalysis.csproj" />
     <ProjectReference Include="..\Stunts.CodeFixes\Stunts.CodeFixes.csproj" />
-    <ProjectReference Include="..\Stunts.CompiledProxy\Stunts.CompiledProxy.csproj" AdditionalProperties="IsPackable=false" />
+    <!-- NuGetizer passes the PackFolder to GetPackageContents alone, so the generator builds once, as the solution
+         builds it, and only its contents take the shape of a tool. -->
+    <ProjectReference Include="..\Stunts.CompiledProxy\Stunts.CompiledProxy.csproj" PackFolder="tools\$(RoslynToolsVersion)" />
   </ItemGroup>
   <Target Name="CopyVersion" Inputs="Stunts.Version.props" Outputs="$(IntermediateOutputPath)Stunts.Version.props">
     <Copy SourceFiles="Stunts.Version.props" DestinationFiles="$(IntermediateOutputPath)Stunts.Version.props" SkipUnchangedFiles="true" />

@@ -7,7 +7,7 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
-  <!-- When packaged as part of Stunts.Package, we get this property as false so we pack differently as a tool -->
+  <!-- Packed as a tool by Stunts.Package, which passes the PackFolder (see the project). -->
   <PropertyGroup Condition="'$(IsPackable)' != 'true'">
     <RoslynToolsVersion Condition="'$(RoslynToolsVersion)' == ''">5.0</RoslynToolsVersion>
     <PackFolder>tools\$(RoslynToolsVersion)</PackFolder>
@@ -79,10 +79,12 @@
   </Target>
 
   <!-- Documentation is for the projects that compile against the standalone package. The compiler
-       that loads the generator as a tool does not read it. -->
-  <Target Name="RemoveToolDocumentation" Condition="'$(IsPackable)' != 'true'" AfterTargets="InferPackageContents">
+       that loads the generator as a tool does not read it, neither this assembly's nor that of the
+       references packed with it, which get the PackFolder of the tool too. Runs after the contents
+       of the referenced projects are added. -->
+  <Target Name="RemoveToolDocumentation" Condition="'$(IsPackable)' != 'true'" BeforeTargets="GetPackageContents">
     <ItemGroup>
-      <PackageFile Remove="@(DocumentationProjectOutputGroupOutput -> '%(FinalOutputPath)')" />
+      <PackageFile Remove="@(PackageFile)" Condition="'%(Extension)' == '.xml'" />
     </ItemGroup>
   </Target>
 

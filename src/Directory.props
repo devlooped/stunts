@@ -19,7 +19,7 @@
          so the same generator loads on 5.0 through the latest 5.x compiler. -->
     <RoslynVersion>5.0.0</RoslynVersion>
     <RoslynToolsVersion>5.0</RoslynToolsVersion>
-    <NuGetizerVersion>1.5.1</NuGetizerVersion>
+    <NuGetizerVersion>1.5.2</NuGetizerVersion>
     <PolySharpVersion>1.16.0</PolySharpVersion>
   </PropertyGroup>
 

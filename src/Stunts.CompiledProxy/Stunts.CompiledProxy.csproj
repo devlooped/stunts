@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
-    <IsPackable>true</IsPackable>
+    <!-- Its own package, unless Stunts.Package packs it as a tool, which it asks for with a PackFolder. -->
+    <IsPackable Condition="'$(PackFolder)' == ''">true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- Extended analyzer rules ban the assembly probing in DependencyResolver (RS1035),
          so RS1036 stays suppressed here. -->
