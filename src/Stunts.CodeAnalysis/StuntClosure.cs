@@ -3,7 +3,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Metadata;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -78,6 +80,11 @@ namespace Stunts.CodeAnalysis
         readonly ConcurrentDictionary<IMethodSymbol, StuntClosureResult> results = new(SymbolEqualityComparer.Default);
         readonly ConcurrentDictionary<SyntaxTree, SemanticModel> models = new();
         readonly ConcurrentDictionary<IAssemblySymbol, ILookup<string, IMethodSymbol>> metadata = new(SymbolEqualityComparer.Default);
+        static readonly ConcurrentDictionary<(Guid Mvid, string Generator, bool IncludeInternals), ImmutableArray<string>> peGeneratorNames = new();
+        static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<(string Generator, bool IncludeInternals), ImmutableArray<string>>> compilationGeneratorNames = new();
+        readonly string? attributeNamespace;
+        readonly string attributeName;
+        readonly bool attributeIsNested;
 
         StuntClosure(Compilation compilation, INamedTypeSymbol generatorAttribute, string generatorName)
         {
@@ -86,6 +93,11 @@ namespace Stunts.CodeAnalysis
             GeneratorName = generatorName;
             GeneratedSuffix = generatorName == typeof(StuntGeneratorAttribute).FullName ? "" :
                 "_" + new string(generatorName.Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+            attributeName = generatorAttribute.MetadataName;
+            attributeIsNested = generatorAttribute.ContainingType != null;
+            attributeNamespace = generatorAttribute.ContainingNamespace is { IsGlobalNamespace: false } ns
+                ? ns.ToDisplayString()
+                : "";
         }
 
         /// <summary>
@@ -148,20 +160,51 @@ namespace Stunts.CodeAnalysis
         /// </summary>
         public IEnumerable<(ImmutableArray<ITypeSymbol> Types, string Assembly)> Close(IMethodSymbol method, CancellationToken cancellation = default)
         {
-            if (method.TypeArguments.Any(ContainsTypeParameter) || method.ContainingType?.TypeArguments.Any(ContainsTypeParameter) == true)
+            if (HasTypeParameter(method.TypeArguments) ||
+                (method.ContainingType != null && HasTypeParameter(method.ContainingType.TypeArguments)))
                 yield break;
 
             var definition = Normalize(method.OriginalDefinition, cancellation);
-            var map = new Dictionary<ITypeParameterSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+            var closure = GetDefinitions(definition, cancellation);
+            if (closure.Definitions.IsEmpty)
+                yield break;
+
+            if (closure.IsLeaf && closure.Definitions.Length == 1 &&
+                method.TypeArguments.Length == definition.TypeParameters.Length)
+            {
+                yield return (method.TypeArguments, closure.Definitions[0].Assembly);
+                yield break;
+            }
+
+            var map = new Dictionary<ITypeParameterSymbol, ITypeSymbol>(definition.TypeParameters.Length, SymbolEqualityComparer.Default);
             for (var i = 0; i < definition.TypeParameters.Length; i++)
                 map[definition.TypeParameters[i]] = method.TypeArguments[i];
 
-            foreach (var stuntDefinition in GetDefinitions(definition, cancellation).Definitions)
+            foreach (var stuntDefinition in closure.Definitions)
             {
-                var types = stuntDefinition.Types.Select(type => Substitute(type, map)).ToImmutableArray();
-                if (types.Length > 0 && !types.Any(ContainsTypeParameter))
+                var types = SubstituteAll(stuntDefinition.Types, map);
+                if (types.Length > 0 && !HasTypeParameter(types))
                     yield return (types, stuntDefinition.Assembly);
             }
+        }
+
+        static bool HasTypeParameter(ImmutableArray<ITypeSymbol> types)
+        {
+            for (var i = 0; i < types.Length; i++)
+            {
+                if (ContainsTypeParameter(types[i]))
+                    return true;
+            }
+
+            return false;
+        }
+
+        ImmutableArray<ITypeSymbol> SubstituteAll(ImmutableArray<ITypeSymbol> types, Dictionary<ITypeParameterSymbol, ITypeSymbol> map)
+        {
+            var builder = ImmutableArray.CreateBuilder<ITypeSymbol>(types.Length);
+            for (var i = 0; i < types.Length; i++)
+                builder.Add(Substitute(types[i], map));
+            return builder.MoveToImmutable();
         }
 
         /// <summary>Gets the stunt definitions of a generator method.</summary>
@@ -306,12 +349,178 @@ namespace Stunts.CodeAnalysis
                 if (!References(assembly, attributeAssembly))
                     continue;
 
-                foreach (var name in GeneratorNames(assembly))
+                var includeInternals = assembly.GivesAccessTo(Compilation.Assembly);
+                var reference = Compilation.GetMetadataReference(assembly);
+                if (!attributeIsNested && reference is PortableExecutableReference pe &&
+                    TryAddPeGeneratorNames(pe, includeInternals, names))
+                    continue;
+
+                if (reference is CompilationReference source)
+                {
+                    var cache = compilationGeneratorNames.GetOrCreateValue(source.Compilation);
+                    var cached = cache.GetOrAdd((GeneratorName, includeInternals), _ =>
+                        GeneratorNames(assembly, includeInternals).Distinct(StringComparer.Ordinal).ToImmutableArray());
+                    foreach (var name in cached)
+                        names.Add(name);
+                    continue;
+                }
+
+                foreach (var name in GeneratorNames(assembly, includeInternals))
                     names.Add(name);
             }
         }
 
-        IEnumerable<string> GeneratorNames(IAssemblySymbol assembly)
+        bool TryAddPeGeneratorNames(PortableExecutableReference pe, bool includeInternals, ISet<string> names)
+        {
+            Metadata metadata;
+            try
+            {
+                metadata = pe.GetMetadata();
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (metadata is AssemblyMetadata assemblyMetadata)
+            {
+                foreach (var module in assemblyMetadata.GetModules())
+                {
+                    foreach (var name in ReadModuleGeneratorNames(module, includeInternals))
+                        names.Add(name);
+                }
+
+                return true;
+            }
+
+            if (metadata is ModuleMetadata singleModule)
+            {
+                foreach (var name in ReadModuleGeneratorNames(singleModule, includeInternals))
+                    names.Add(name);
+                return true;
+            }
+
+            return false;
+        }
+
+        ImmutableArray<string> ReadModuleGeneratorNames(ModuleMetadata module, bool includeInternals)
+        {
+            var reader = module.GetMetadataReader();
+            var mvid = reader.GetGuid(reader.GetModuleDefinition().Mvid);
+            var key = (mvid, GeneratorName, includeInternals);
+            if (peGeneratorNames.TryGetValue(key, out var cached))
+                return cached;
+
+            var found = ScanPeModuleGeneratorNames(reader, attributeNamespace ?? "", attributeName, includeInternals);
+            if (peGeneratorNames.Count > 4096)
+                peGeneratorNames.Clear();
+            return peGeneratorNames.GetOrAdd(key, found);
+        }
+
+        static ImmutableArray<string> ScanPeModuleGeneratorNames(MetadataReader reader, string attrNamespace, string attrName, bool includeInternals)
+        {
+            HashSet<EntityHandle>? attributeTypes = null;
+
+            foreach (var handle in reader.TypeReferences)
+            {
+                var typeRef = reader.GetTypeReference(handle);
+                if (typeRef.ResolutionScope.Kind != HandleKind.TypeReference &&
+                    reader.StringComparer.Equals(typeRef.Name, attrName) &&
+                    reader.StringComparer.Equals(typeRef.Namespace, attrNamespace))
+                {
+                    (attributeTypes ??= new HashSet<EntityHandle>()).Add(handle);
+                }
+            }
+
+            HashSet<EntityHandle>? ctorHandles = null;
+            foreach (var handle in reader.TypeDefinitions)
+            {
+                var typeDef = reader.GetTypeDefinition(handle);
+                if (!typeDef.IsNested &&
+                    reader.StringComparer.Equals(typeDef.Name, attrName) &&
+                    reader.StringComparer.Equals(typeDef.Namespace, attrNamespace))
+                {
+                    (attributeTypes ??= new HashSet<EntityHandle>()).Add(handle);
+                    foreach (var methodHandle in typeDef.GetMethods())
+                    {
+                        var method = reader.GetMethodDefinition(methodHandle);
+                        if (reader.StringComparer.Equals(method.Name, ".ctor"))
+                            (ctorHandles ??= new HashSet<EntityHandle>()).Add(methodHandle);
+                    }
+                }
+            }
+
+            if (attributeTypes == null)
+                return ImmutableArray<string>.Empty;
+
+            foreach (var handle in reader.MemberReferences)
+            {
+                var memberRef = reader.GetMemberReference(handle);
+                if (attributeTypes.Contains(memberRef.Parent) &&
+                    reader.StringComparer.Equals(memberRef.Name, ".ctor"))
+                {
+                    (ctorHandles ??= new HashSet<EntityHandle>()).Add(handle);
+                }
+            }
+
+            if (ctorHandles == null)
+                return ImmutableArray<string>.Empty;
+
+            HashSet<string>? result = null;
+            foreach (var caHandle in reader.CustomAttributes)
+            {
+                var ca = reader.GetCustomAttribute(caHandle);
+                if (!ctorHandles.Contains(ca.Constructor) || ca.Parent.Kind != HandleKind.MethodDefinition)
+                    continue;
+
+                var method = reader.GetMethodDefinition((MethodDefinitionHandle)ca.Parent);
+                if (method.GetGenericParameters().Count == 0)
+                    continue;
+
+                if (!IsAccessibleMethod(reader, method, includeInternals))
+                    continue;
+
+                (result ??= new HashSet<string>(StringComparer.Ordinal)).Add(reader.GetString(method.Name));
+            }
+
+            return result == null ? ImmutableArray<string>.Empty : result.ToImmutableArray();
+        }
+
+        static bool IsAccessibleMethod(MetadataReader reader, MethodDefinition method, bool includeInternals)
+        {
+            var access = method.Attributes & MethodAttributes.MemberAccessMask;
+            if (access is not (MethodAttributes.Public or MethodAttributes.Family or MethodAttributes.FamORAssem))
+            {
+                if (!includeInternals || access is not (MethodAttributes.Assembly or MethodAttributes.FamANDAssem))
+                    return false;
+            }
+
+            var typeHandle = method.GetDeclaringType();
+            while (!typeHandle.IsNil)
+            {
+                var typeDef = reader.GetTypeDefinition(typeHandle);
+                var vis = typeDef.Attributes & TypeAttributes.VisibilityMask;
+                if (typeDef.IsNested)
+                {
+                    if (vis is not (TypeAttributes.NestedPublic or TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem))
+                    {
+                        if (!includeInternals || vis is not (TypeAttributes.NestedAssembly or TypeAttributes.NestedFamANDAssem))
+                            return false;
+                    }
+                    typeHandle = typeDef.GetDeclaringType();
+                }
+                else
+                {
+                    if (vis != TypeAttributes.Public && (!includeInternals || vis != TypeAttributes.NotPublic))
+                        return false;
+                    break;
+                }
+            }
+
+            return true;
+        }
+
+        IEnumerable<string> GeneratorNames(IAssemblySymbol assembly, bool includeInternals)
         {
             var stack = new Stack<INamespaceOrTypeSymbol>();
             stack.Push(assembly.GlobalNamespace);
@@ -325,10 +534,14 @@ namespace Stunts.CodeAnalysis
                             stack.Push(space);
                             break;
                         case INamedTypeSymbol type:
+                            if (!IsAccessibleSymbol(type, includeInternals))
+                                break;
                             stack.Push(type);
-                            foreach (var method in type.GetMembers().OfType<IMethodSymbol>())
+                            foreach (var typeMember in type.GetMembers())
                             {
-                                if (method.Arity > 0 && IsGenerator(method))
+                                if (typeMember is IMethodSymbol { Arity: > 0 } method &&
+                                    IsAccessibleSymbol(method, includeInternals) &&
+                                    IsGenerator(method))
                                     yield return method.Name;
                             }
                             break;
@@ -336,6 +549,14 @@ namespace Stunts.CodeAnalysis
                 }
             }
         }
+
+        static bool IsAccessibleSymbol(ISymbol symbol, bool includeInternals)
+            => symbol.DeclaredAccessibility switch
+            {
+                Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal => true,
+                Accessibility.Internal or Accessibility.ProtectedAndInternal => includeInternals,
+                _ => false,
+            };
 
         bool References(IAssemblySymbol assembly, string attributeAssembly)
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -58,12 +59,21 @@ namespace Stunts.CodeAnalysis
                 if (StuntClosure.Create(start.Compilation, generatorAttribute) is StuntClosure closure)
                 {
                     var compileTimeDisabled = BuildProperties.CompileTimeStuntsDisabled(start.Options.AnalyzerConfigOptionsProvider.GlobalOptions);
-                    start.RegisterOperationAction(operation => AnalyzeOperation(operation, closure, compileTimeDisabled), OperationKind.Invocation);
+                    var cache = new ConcurrentDictionary<INamedTypeSymbol, TypeIssues>(SymbolEqualityComparer.Default);
+                    start.RegisterOperationAction(operation => AnalyzeOperation(operation, closure, compileTimeDisabled, cache), OperationKind.Invocation);
                 }
             });
         }
 
-        void AnalyzeOperation(OperationAnalysisContext context, StuntClosure closure, bool compileTimeDisabled)
+        sealed class TypeIssues
+        {
+            public ISymbol? Inaccessible;
+            public ISymbol? StaticAbstract;
+            public INamedTypeSymbol? FileLocal;
+            public (string Member, string Reason)? UnsupportedSignature;
+        }
+
+        void AnalyzeOperation(OperationAnalysisContext context, StuntClosure closure, bool compileTimeDisabled, ConcurrentDictionary<INamedTypeSymbol, TypeIssues> cache)
         {
             var invocation = (IInvocationOperation)context.Operation;
             if (!closure.IsGenerator(invocation.TargetMethod))
@@ -71,36 +81,51 @@ namespace Stunts.CodeAnalysis
 
             // Generic wrappers are validated with the stunt types they create, not their type arguments.
             foreach (var (types, _) in closure.Close(invocation.TargetMethod, context.CancellationToken))
-                Validate(context, invocation, types, compileTimeDisabled);
+                Validate(context, invocation, types, compileTimeDisabled, cache);
         }
 
-        static void Validate(OperationAnalysisContext context, IInvocationOperation invocation, ImmutableArray<ITypeSymbol> types, bool compileTimeDisabled)
+        static void Validate(OperationAnalysisContext context, IInvocationOperation invocation, ImmutableArray<ITypeSymbol> types, bool compileTimeDisabled, ConcurrentDictionary<INamedTypeSymbol, TypeIssues> cache)
         {
             foreach (var type in types.OfType<INamedTypeSymbol>())
             {
-                if (!compileTimeDisabled)
+                var issues = cache.GetOrAdd(type, symbol =>
                 {
-                    if (InterfaceImplementation.InaccessibleMember(type, context.Compilation) is ISymbol member)
-                        context.ReportDiagnostic(Diagnostic.Create(
-                            StuntDiagnostics.InaccessibleInterfaceMember,
-                            invocation.Syntax.GetLocation(),
-                            type.Name,
-                            member.ToDisplayString()));
-                    if (InterfaceImplementation.StaticAbstractMember(type) is ISymbol staticAbstract)
-                        context.ReportDiagnostic(Diagnostic.Create(
-                            StuntDiagnostics.StaticAbstractInterfaceMember,
-                            invocation.Syntax.GetLocation(),
-                            type.Name,
-                            staticAbstract.ToDisplayString()));
-                    if (InterfaceImplementation.FileLocalType(type) is INamedTypeSymbol fileLocal)
-                        context.ReportDiagnostic(Diagnostic.Create(
-                            StuntDiagnostics.FileLocalType,
-                            invocation.Syntax.GetLocation(),
-                            fileLocal.Name));
-                }
+                    var result = new TypeIssues();
+                    if (!compileTimeDisabled)
+                    {
+                        result.Inaccessible = InterfaceImplementation.InaccessibleMember(symbol, context.Compilation);
+                        result.StaticAbstract = InterfaceImplementation.StaticAbstractMember(symbol);
+                        result.FileLocal = InterfaceImplementation.FileLocalType(symbol);
+                    }
 
-                if (RuntimeSignature.Unsupported(type, context.Compilation, invocation.Syntax.GetLocation(), constructors: !compileTimeDisabled) is Diagnostic unsupported)
-                    context.ReportDiagnostic(unsupported);
+                    result.UnsupportedSignature = RuntimeSignature.UnsupportedInfo(symbol, context.Compilation, constructors: !compileTimeDisabled);
+                    return result;
+                });
+
+                if (issues.Inaccessible != null)
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.InaccessibleInterfaceMember,
+                        invocation.Syntax.GetLocation(),
+                        type.Name,
+                        issues.Inaccessible.ToDisplayString()));
+                if (issues.StaticAbstract != null)
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.StaticAbstractInterfaceMember,
+                        invocation.Syntax.GetLocation(),
+                        type.Name,
+                        issues.StaticAbstract.ToDisplayString()));
+                if (issues.FileLocal != null)
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.FileLocalType,
+                        invocation.Syntax.GetLocation(),
+                        issues.FileLocal.Name));
+                if (issues.UnsupportedSignature is (string member, string reason))
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.UnsupportedRuntimeSignature,
+                        invocation.Syntax.GetLocation(),
+                        type.Name,
+                        member,
+                        reason));
             }
 
             foreach (var enumType in types.Where(x => x.TypeKind == TypeKind.Enum))

@@ -559,8 +559,9 @@ namespace Stunts.Processors
 
         static SyntaxTokenList Modifiers(ISymbol symbol, bool isOverride, bool explicitInterface, IAssemblySymbol assembly)
         {
+            var isUnsafe = UsesPointer(symbol);
             if (explicitInterface)
-                return TokenList();
+                return isUnsafe ? TokenList(Token(SyntaxKind.UnsafeKeyword)) : TokenList();
 
             // An override cannot change accessibility (CS0507).
             var tokens = new List<SyntaxToken>();
@@ -588,8 +589,25 @@ namespace Stunts.Processors
 
             if (isOverride)
                 tokens.Add(Token(SyntaxKind.OverrideKeyword));
+            if (isUnsafe)
+                tokens.Add(Token(SyntaxKind.UnsafeKeyword));
             return TokenList(tokens);
         }
+
+        static bool UsesPointer(ISymbol symbol) => symbol switch
+        {
+            IMethodSymbol method => UsesPointerType(method.ReturnType) || method.Parameters.Any(p => UsesPointerType(p.Type)),
+            IPropertySymbol property => UsesPointerType(property.Type) || property.Parameters.Any(p => UsesPointerType(p.Type)),
+            IEventSymbol ev => UsesPointerType(ev.Type),
+            _ => false,
+        };
+
+        static bool UsesPointerType(ITypeSymbol type) => type switch
+        {
+            IPointerTypeSymbol or IFunctionPointerTypeSymbol => true,
+            IArrayTypeSymbol array => UsesPointerType(array.ElementType),
+            _ => false,
+        };
 
         static ThrowExpressionSyntax ThrowNotImplemented()
             => ThrowExpression(ObjectCreationExpression(ParseTypeName("global::System.NotImplementedException")).WithArgumentList(ArgumentList()));
@@ -613,7 +631,7 @@ namespace Stunts.Processors
             IPointerTypeSymbol pointer => TypeSignature(pointer.PointedAtType) + "*",
             INamedTypeSymbol named when named.IsGenericType =>
                 named.OriginalDefinition.ToDisplayString() + "<" + string.Join(",", named.TypeArguments.Select(TypeSignature)) + ">",
-            _ => type.ToDisplayString(),
+            _ => type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(),
         };
     }
 }

@@ -310,7 +310,7 @@ namespace Stunts.UnitTests
 
                 Assert.Empty(diagnostics);
                 Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-                var cachedFiles = Directory.GetFiles(cacheDir, "*.stunt", SearchOption.AllDirectories);
+                var cachedFiles = Directory.GetFiles(cacheDir, "*.spack", SearchOption.AllDirectories);
                 Assert.NotEmpty(cachedFiles);
             }
             finally

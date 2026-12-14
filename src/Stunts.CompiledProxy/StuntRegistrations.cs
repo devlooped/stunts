@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -25,10 +27,10 @@ namespace Stunts
 
         public SyntaxNode Source { get; }
 
-        /// <summary>The generated syntax. Null for a cached stunt until registration has to bind it.</summary>
+        /// <summary>The generated syntax. Null for a cached or direct-emitted stunt until registration has to bind it.</summary>
         public SyntaxNode? Syntax { get; set; }
 
-        /// <summary>The cached text, when the stunt comes from the <see cref="StuntCache"/>.</summary>
+        /// <summary>The pre-emitted text, from <see cref="StuntCache"/> or <see cref="DirectStuntEmitter"/>.</summary>
         public string? Code { get; init; }
 
         /// <summary>Registration nested forwarders in <see cref="Syntax"/>.</summary>
@@ -41,8 +43,8 @@ namespace Stunts
     }
 
     /// <summary>
-    /// Emits the module initializer that registers the typed factories of generated stunts 
-    /// with the <c>CompiledStuntFactory</c>, and the stunt definitions of the externally visible 
+    /// Emits the module initializer that registers the typed factories of generated stunts
+    /// with the <c>CompiledStuntFactory</c>, and the stunt definitions of the externally visible
     /// generic wrappers so referencing projects can close them. A generator with its own
     /// generator attribute adds the <see cref="StuntClosure.GeneratedSuffix"/> to the names
     /// it emits and registers under its <see cref="StuntClosure.GeneratorName"/>, so it can
@@ -51,7 +53,7 @@ namespace Stunts
     static class StuntRegistrations
     {
         /// <summary>
-        /// Declares the attribute where the framework lacks it. Partial and without attributes, 
+        /// Declares the attribute where the framework lacks it. Partial and without attributes,
         /// so the declarations of several generators merge.
         /// </summary>
         internal const string ModuleInitializerPolyfill =
@@ -63,7 +65,7 @@ namespace Stunts
         const int BatchSize = 256;
 
         /// <summary>
-        /// Adds the registration of each stunt, nesting forwarders in the containing types 
+        /// Adds the registration of each stunt, nesting forwarders in the containing types
         /// of stunts that cannot be accessed from the top-level registration class.
         /// </summary>
         public static string? Register(ProcessorContext context, StuntClosure closure, IReadOnlyList<GeneratedStunt> stunts)
@@ -74,6 +76,7 @@ namespace Stunts
             var options = (CSharpParseOptions)context.ParseOptions;
             var assemblyName = context.Compilation.Assembly.Name;
             var statements = new List<string>(stunts.Count);
+            var fast = new List<GeneratedStunt>(stunts.Count);
             var slow = new List<GeneratedStunt>();
             // The default generator keeps the overloads without a generator name.
             var generator = closure.GeneratedSuffix.Length == 0 ? "" : SymbolDisplay.FormatLiteral(closure.GeneratorName, true) + ", ";
@@ -84,13 +87,34 @@ namespace Stunts
             {
                 var stunt = stunts[index];
                 if (NeedsGeneratedSymbols(stunt))
-                {
                     slow.Add(stunt);
-                    continue;
-                }
+                else
+                    fast.Add(stunt);
+            }
 
-                foreach (var statement in Statements(context.Compilation, null, stunt, assemblyName, generator))
-                    statements.Add(statement);
+            var typeNames = new ConcurrentDictionary<ITypeSymbol, string>(SymbolEqualityComparer.Default);
+            var requiredMembers = new ConcurrentDictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
+
+            if (fast.Count >= 32)
+            {
+                var slots = new List<string>?[fast.Count];
+                var parallel = new ParallelOptions { CancellationToken = context.CancellationToken };
+                Parallel.For(0, fast.Count, parallel, index =>
+                    slots[index] = Statements(context.Compilation, null, fast[index], assemblyName, generator, typeNames, requiredMembers));
+
+                for (var index = 0; index < slots.Length; index++)
+                {
+                    if (slots[index] is List<string> list)
+                        statements.AddRange(list);
+                }
+            }
+            else
+            {
+                for (var index = 0; index < fast.Count; index++)
+                {
+                    if (Statements(context.Compilation, null, fast[index], assemblyName, generator, typeNames, requiredMembers) is List<string> list)
+                        statements.AddRange(list);
+                }
             }
 
             if (slow.Count > 0)
@@ -101,7 +125,8 @@ namespace Stunts
                 var compilation = context.Compilation.AddSyntaxTrees(trees.Values);
                 for (var index = 0; index < slow.Count; index++)
                     AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, statements,
-                        closure.GeneratedSuffix.Length == 0 ? "__RegisterStunt" + index : $"__RegisterStunt{closure.GeneratedSuffix}_{index}");
+                        closure.GeneratedSuffix.Length == 0 ? "__RegisterStunt" + index : $"__RegisterStunt{closure.GeneratedSuffix}_{index}",
+                        typeNames, requiredMembers);
             }
 
             if (statements.Count == 0)
@@ -114,10 +139,28 @@ namespace Stunts
         public static string ClassName(StuntClosure closure) => "StuntRegistrations" + closure.GeneratedSuffix;
 
         static bool NeedsGeneratedSymbols(GeneratedStunt stunt)
-            => stunt.Types.Any(type => type.TypeKind == TypeKind.Delegate ||
-                (type.TypeKind != TypeKind.Interface && NestedTypeStunt.MustNest(type)));
+        {
+            for (var i = 0; i < stunt.Types.Length; i++)
+            {
+                var type = stunt.Types[i];
+                if (type.TypeKind == TypeKind.Delegate || (type.TypeKind != TypeKind.Interface && NestedTypeStunt.MustNest(type)))
+                    return true;
+            }
 
-        static void AppendBound(ProcessorContext context, GeneratedStunt stunt, SyntaxTree tree, Compilation compilation, string assemblyName, string generator, List<string> target, string method)
+            return false;
+        }
+
+        static void AppendBound(
+            ProcessorContext context,
+            GeneratedStunt stunt,
+            SyntaxTree tree,
+            Compilation compilation,
+            string assemblyName,
+            string generator,
+            List<string> target,
+            string method,
+            ConcurrentDictionary<ITypeSymbol, string> typeNames,
+            ConcurrentDictionary<INamedTypeSymbol, bool> requiredMembers)
         {
             var root = tree.GetRoot(context.CancellationToken);
             var declaration = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
@@ -126,15 +169,14 @@ namespace Stunts
                 compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol symbol)
                 return;
 
-            var statements = Statements(compilation, symbol, stunt, assemblyName, generator).ToArray();
-            if (statements.Length == 0)
+            var statements = Statements(compilation, symbol, stunt, assemblyName, generator, typeNames, requiredMembers);
+            if (statements == null || statements.Count == 0)
                 return;
 
             var containers = declaration.Ancestors().OfType<TypeDeclarationSyntax>().ToArray();
             if (containers.Length == 0)
             {
-                foreach (var statement in statements)
-                    target.Add(statement);
+                target.AddRange(statements);
                 return;
             }
 
@@ -155,12 +197,12 @@ namespace Stunts
             while (outermost.ContainingType != null)
                 outermost = outermost.ContainingType;
 
-            target.Add(outermost.ToDisplayString(TypeFormat) + "." + method + "();");
+            target.Add(FormatType(outermost, typeNames) + "." + method + "();");
         }
 
         static string RegistrationText(ProcessorContext context, string className, List<string> statements)
         {
-            var code = new StringBuilder()
+            var code = new StringBuilder(statements.Count * 220 + 512)
                 .Append("// <auto-generated />\n")
                 .Append("#nullable disable\n")
                 .Append("#pragma warning disable CA2255\n")
@@ -174,8 +216,8 @@ namespace Stunts
 
             if (statements.Count <= BatchSize)
             {
-                foreach (var statement in statements)
-                    code.Append("            ").Append(statement).Append('\n');
+                for (var i = 0; i < statements.Count; i++)
+                    code.Append("            ").Append(statements[i]).Append('\n');
                 code.Append("        }\n");
             }
             else
@@ -222,11 +264,20 @@ namespace Stunts
             return CSharpSyntaxTree.Create((CSharpSyntaxNode)syntax, options);
         }
 
-        static IEnumerable<IMethodSymbol> BaseConstructors(Compilation compilation, GeneratedStunt stunt)
+        static ImmutableArray<IMethodSymbol> BaseConstructors(Compilation compilation, GeneratedStunt stunt)
         {
-            var classBase = stunt.Types.FirstOrDefault(type => type.TypeKind is TypeKind.Class or TypeKind.Struct);
+            INamedTypeSymbol? classBase = null;
+            for (var i = 0; i < stunt.Types.Length; i++)
+            {
+                if (stunt.Types[i].TypeKind is TypeKind.Class or TypeKind.Struct)
+                {
+                    classBase = stunt.Types[i];
+                    break;
+                }
+            }
+
             var type = classBase ?? compilation.GetSpecialType(SpecialType.System_Object);
-            return type.InstanceConstructors.Where(constructor => constructor.MethodKind == MethodKind.Constructor && !constructor.IsStatic);
+            return type.InstanceConstructors;
         }
 
         // MemberScaffold copies only the base constructors the generated type can call.
@@ -235,9 +286,19 @@ namespace Stunts
             IArrayTypeSymbol array => PublicParameter(array.ElementType),
             INamedTypeSymbol named => named.DeclaredAccessibility is not (Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal or Accessibility.Private) &&
                 (named.ContainingType == null || PublicParameter(named.ContainingType)) &&
-                named.TypeArguments.All(PublicParameter),
+                AllPublicParameters(named.TypeArguments),
             _ => true,
         };
+
+        static bool AllPublicParameters(ImmutableArray<ITypeSymbol> args)
+        {
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (!PublicParameter(args[i]))
+                    return false;
+            }
+            return true;
+        }
 
         static bool ScaffoldEmits(IMethodSymbol constructor, Compilation compilation)
             => constructor.DeclaredAccessibility switch
@@ -250,23 +311,48 @@ namespace Stunts
 
         // Binding a delegate to an Invoke method with a pointer in its signature needs an unsafe context.
         static bool HasUnsafeInvoke(ITypeSymbol type)
-            => type is INamedTypeSymbol { DelegateInvokeMethod: IMethodSymbol invoke } &&
-                invoke.Parameters.Select(parameter => parameter.Type).Append(invoke.ReturnType)
-                    .Any(used => MemberScaffold.Holder(used) == Annotations.PointerRef);
-
-        static IEnumerable<string> Statements(Compilation compilation, INamedTypeSymbol? symbol, GeneratedStunt stunt, string assemblyName, string generator)
         {
-            var stuntName = symbol?.ToDisplayString(TypeFormat) ?? "global::" + stunt.Name;
-            var types = "new global::System.Type[] { " + string.Join(", ", stunt.Types.Select(type => $"typeof({type.ToDisplayString(TypeFormat)})")) + " }";
-            var delegateType = stunt.Types[0].TypeKind == TypeKind.Delegate ? stunt.Types[0].ToDisplayString(TypeFormat) : null;
+            if (type is not INamedTypeSymbol { DelegateInvokeMethod: IMethodSymbol invoke })
+                return false;
+            if (MemberScaffold.Holder(invoke.ReturnType) == Annotations.PointerRef)
+                return true;
+            var parameters = invoke.Parameters;
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                if (MemberScaffold.Holder(parameters[i].Type) == Annotations.PointerRef)
+                    return true;
+            }
+            return false;
+        }
+
+        static string FormatType(ITypeSymbol type, ConcurrentDictionary<ITypeSymbol, string> typeNames)
+            => typeNames.GetOrAdd(type, static t => t.ToDisplayString(TypeFormat));
+
+        static List<string>? Statements(
+            Compilation compilation,
+            INamedTypeSymbol? symbol,
+            GeneratedStunt stunt,
+            string assemblyName,
+            string generator,
+            ConcurrentDictionary<ITypeSymbol, string> typeNames,
+            ConcurrentDictionary<INamedTypeSymbol, bool> requiredMembers)
+        {
+            var stuntName = symbol != null ? FormatType(symbol, typeNames) : "global::" + stunt.Name;
+            var delegateType = stunt.Types[0].TypeKind == TypeKind.Delegate ? FormatType(stunt.Types[0], typeNames) : null;
             var unsafeInvoke = HasUnsafeInvoke(stunt.Types[0]);
             var within = (ISymbol?)symbol?.ContainingType ?? compilation.Assembly;
 
-            var constructors = new List<string>();
-            var signatures = new HashSet<string>(StringComparer.Ordinal);
-            var expanded = new List<(string Signature, string Constructor)>();
-            foreach (var constructor in symbol?.InstanceConstructors ?? BaseConstructors(compilation, stunt))
+            var constructors = new List<string>(2);
+            HashSet<string>? signatures = null;
+            List<(string Signature, string Constructor)>? expanded = null;
+
+            var ctors = symbol?.InstanceConstructors ?? BaseConstructors(compilation, stunt);
+            for (var c = 0; c < ctors.Length; c++)
             {
+                var constructor = ctors[c];
+                if (constructor.MethodKind != MethodKind.Constructor || constructor.IsStatic)
+                    continue;
+
                 var accessibility = constructor.DeclaredAccessibility;
                 if (symbol == null)
                 {
@@ -275,66 +361,138 @@ namespace Stunts
 
                     // The scaffold republishes a callable base constructor as public when every
                     // parameter type is public, including a protected default constructor.
-                    accessibility = constructor.Parameters.All(parameter => PublicParameter(parameter.Type))
-                        ? Accessibility.Public
-                        : Accessibility.Protected;
+                    var allPublic = true;
+                    var cp = constructor.Parameters;
+                    for (var p = 0; p < cp.Length; p++)
+                    {
+                        if (!PublicParameter(cp[p].Type))
+                        {
+                            allPublic = false;
+                            break;
+                        }
+                    }
+
+                    accessibility = allPublic ? Accessibility.Public : Accessibility.Protected;
                 }
 
-                if (accessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal) ||
-                    constructor.Parameters.Any(parameter =>
-                        parameter.RefKind is not (RefKind.None or RefKind.In) ||
-                        parameter.Type.IsRefLikeType ||
-                        parameter.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Error ||
-                        !compilation.IsSymbolAccessibleWithin(parameter.Type, within)) ||
-                    IsObsoleteError(constructor) ||
-                    RequiresMemberInitializer(constructor))
+                if (accessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
                     continue;
 
-                var parameterTypes = constructor.Parameters.Select(parameter => parameter.Type.ToDisplayString(TypeFormat)).ToArray();
-                var signature = string.Join(", ", parameterTypes);
-                signatures.Add(signature);
-                constructors.Add(Constructor(parameterTypes, parameterTypes.Select((type, index) => $"({type})args[{index}]")));
+                var parameters = constructor.Parameters;
+                var usable = true;
+                for (var p = 0; p < parameters.Length; p++)
+                {
+                    var parameter = parameters[p];
+                    if (parameter.RefKind is not (RefKind.None or RefKind.In) ||
+                        parameter.Type.IsRefLikeType ||
+                        parameter.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer or TypeKind.Error ||
+                        !compilation.IsSymbolAccessibleWithin(parameter.Type, within))
+                    {
+                        usable = false;
+                        break;
+                    }
+                }
+
+                if (!usable || IsObsoleteError(constructor) || RequiresMemberInitializer(constructor, requiredMembers))
+                    continue;
+
+                var parameterTypes = parameters.Length == 0 ? Array.Empty<string>() : new string[parameters.Length];
+                for (var p = 0; p < parameters.Length; p++)
+                    parameterTypes[p] = FormatType(parameters[p].Type, typeNames);
+
+                var signature = parameterTypes.Length == 0 ? "" : string.Join(", ", parameterTypes);
+                (signatures ??= new HashSet<string>(StringComparer.Ordinal)).Add(signature);
+                constructors.Add(BuildConstructor(stuntName, delegateType, unsafeInvoke, parameterTypes, extraArg: null));
 
                 // Like C#, a params array can be omitted entirely, unless another constructor has that signature.
-                if (constructor.Parameters.LastOrDefault() is { IsParams: true, Type: IArrayTypeSymbol array })
+                if (parameters.Length > 0 && parameters[parameters.Length - 1] is { IsParams: true, Type: IArrayTypeSymbol array })
                 {
-                    var head = parameterTypes.Take(parameterTypes.Length - 1).ToArray();
-                    expanded.Add((string.Join(", ", head), Constructor(head, head
-                        .Select((type, index) => $"({type})args[{index}]")
-                        .Concat(new[] { $"global::System.Array.Empty<{array.ElementType.ToDisplayString(TypeFormat)}>()" }))));
+                    var headLen = parameterTypes.Length - 1;
+                    var head = headLen == 0 ? Array.Empty<string>() : new string[headLen];
+                    if (headLen > 0)
+                        Array.Copy(parameterTypes, head, headLen);
+                    var headSig = headLen == 0 ? "" : string.Join(", ", head);
+                    var emptyArray = "global::System.Array.Empty<" + FormatType(array.ElementType, typeNames) + ">()";
+                    (expanded ??= new List<(string, string)>(1)).Add((headSig, BuildConstructor(stuntName, delegateType, unsafeInvoke, head, emptyArray)));
                 }
             }
 
-            constructors.AddRange(expanded.Where(x => signatures.Add(x.Signature)).Select(x => x.Constructor));
-
-            string Constructor(string[] parameterTypes, IEnumerable<string> arguments)
+            if (expanded != null)
             {
-                var creation = $"new {stuntName}({string.Join(", ", arguments)})";
-                if (delegateType != null)
-                    creation = $"new {delegateType}({creation}.Invoke)";
-                if (unsafeInvoke)
-                    creation = $"{{ unsafe {{ return {creation}; }} }}";
-
-                return "new global::Stunts.StuntConstructor(new global::System.Type[] { " +
-                    string.Join(", ", parameterTypes.Select(type => $"typeof({type})")) +
-                    $" }}, args => {creation})";
+                for (var i = 0; i < expanded.Count; i++)
+                {
+                    if (signatures!.Add(expanded[i].Signature))
+                        constructors.Add(expanded[i].Constructor);
+                }
             }
 
             if (constructors.Count == 0)
-                yield break;
+                return null;
 
+            var typesBuilder = new StringBuilder(64);
+            typesBuilder.Append("new global::System.Type[] { ");
+            for (var i = 0; i < stunt.Types.Length; i++)
+            {
+                if (i > 0)
+                    typesBuilder.Append(", ");
+                typesBuilder.Append("typeof(").Append(FormatType(stunt.Types[i], typeNames)).Append(')');
+            }
+            typesBuilder.Append(" }");
+            var types = typesBuilder.ToString();
+
+            var joinedConstructors = constructors.Count == 1 ? constructors[0] : string.Join(", ", constructors);
+            var result = new List<string>(stunt.Assemblies.Count);
             foreach (var assembly in stunt.Assemblies)
             {
                 var requester = assembly == assemblyName
                     ? $"typeof({stuntName}).Assembly"
                     : SymbolDisplay.FormatLiteral(assembly, true);
 
-                yield return $"global::Stunts.CompiledStuntFactory.Register({generator}{requester}, typeof({stuntName}), {types}, {string.Join(", ", constructors)});";
+                result.Add($"global::Stunts.CompiledStuntFactory.Register({generator}{requester}, typeof({stuntName}), {types}, {joinedConstructors});");
             }
+
+            return result;
+        }
+
+        static string BuildConstructor(string stuntName, string? delegateType, bool unsafeInvoke, string[] parameterTypes, string? extraArg)
+        {
+            var sb = new StringBuilder(128);
+            sb.Append("new global::Stunts.StuntConstructor(new global::System.Type[] { ");
+            for (var i = 0; i < parameterTypes.Length; i++)
+            {
+                if (i > 0)
+                    sb.Append(", ");
+                sb.Append("typeof(").Append(parameterTypes[i]).Append(')');
+            }
+            sb.Append(" }, args => ");
+            if (unsafeInvoke)
+                sb.Append("{ unsafe { return ");
+            if (delegateType != null)
+                sb.Append("new ").Append(delegateType).Append('(');
+            sb.Append("new ").Append(stuntName).Append('(');
+            for (var i = 0; i < parameterTypes.Length; i++)
+            {
+                if (i > 0)
+                    sb.Append(", ");
+                sb.Append('(').Append(parameterTypes[i]).Append(")args[").Append(i).Append(']');
+            }
+            if (extraArg != null)
+            {
+                if (parameterTypes.Length > 0)
+                    sb.Append(", ");
+                sb.Append(extraArg);
+            }
+            sb.Append(')');
+            if (delegateType != null)
+                sb.Append(".Invoke)");
+            if (unsafeInvoke)
+                sb.Append("; } }");
+            sb.Append(')');
+            return sb.ToString();
         }
 
         /// <summary>
-        /// Emits the stunt definitions of the externally visible generic wrappers in the compilation, 
+        /// Emits the stunt definitions of the externally visible generic wrappers in the compilation,
         /// which <see cref="StuntClosure"/> reads to close them in referencing projects.
         /// </summary>
         public static string? Definitions(ProcessorContext context, StuntClosure closure, IEnumerable<IMethodSymbol> methods)
@@ -438,67 +596,87 @@ namespace Stunts
         // illegal unless the constructor is marked SetsRequiredMembers (CS9035).
         static bool IsObsoleteError(ISymbol symbol)
         {
-            foreach (var attribute in symbol.GetAttributes())
+            var attrs = symbol.GetAttributes();
+            for (var i = 0; i < attrs.Length; i++)
             {
-                if (attribute.AttributeClass is not INamedTypeSymbol type ||
-                    type.Name != "ObsoleteAttribute" ||
-                    type.ContainingNamespace?.ToDisplayString() != "System" ||
-                    attribute.ConstructorArguments.Length < 2 ||
-                    attribute.ConstructorArguments[1].Value is not true)
-                    continue;
-
-                return true;
-            }
-
-            return false;
-        }
-
-        static bool RequiresMemberInitializer(IMethodSymbol constructor)
-        {
-            if (HasAttribute(constructor, "System.Runtime.CompilerServices.SetsRequiredMembersAttribute") ||
-                HasAttribute(constructor, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"))
-                return false;
-
-            for (var type = constructor.ContainingType; type != null; type = type.BaseType)
-            {
-                foreach (var member in type.GetMembers())
-                {
-                    if (!member.IsStatic && IsRequiredMember(member))
-                        return true;
-                }
-            }
-
-            return false;
-        }
-
-        // `required` is a modifier. Source symbols expose it as IsRequired, while
-        // metadata symbols also carry RequiredMemberAttribute.
-        static bool IsRequiredMember(ISymbol member) => member switch
-        {
-            IFieldSymbol field => field.IsRequired || HasAttribute(field, "System.Runtime.CompilerServices.RequiredMemberAttribute"),
-            IPropertySymbol property => property.IsRequired || HasAttribute(property, "System.Runtime.CompilerServices.RequiredMemberAttribute"),
-            _ => false,
-        };
-
-        static bool HasAttribute(ISymbol symbol, string metadataName)
-        {
-            foreach (var attribute in symbol.GetAttributes())
-            {
-                if (attribute.AttributeClass is INamedTypeSymbol type && MetadataName(type) == metadataName)
+                var attribute = attrs[i];
+                if (attribute.AttributeClass is { Name: "ObsoleteAttribute", ContainingType: null } type &&
+                    type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+                    attribute.ConstructorArguments.Length >= 2 &&
+                    attribute.ConstructorArguments[1].Value is true)
                     return true;
             }
 
             return false;
         }
 
-        static string MetadataName(INamedTypeSymbol type)
+        static bool RequiresMemberInitializer(IMethodSymbol constructor, ConcurrentDictionary<INamedTypeSymbol, bool> cache)
         {
-            var name = type.ContainingType != null ? MetadataName(type.ContainingType) + "+" + type.Name : type.Name;
-            var ns = type.ContainingNamespace;
-            if (type.ContainingType != null || ns == null || ns.IsGlobalNamespace)
-                return name;
-            return ns.ToDisplayString() + "." + name;
+            if (HasSetsRequiredMembers(constructor))
+                return false;
+
+            return TypeHasRequiredMember(constructor.ContainingType, cache);
         }
+
+        static bool TypeHasRequiredMember(INamedTypeSymbol? type, ConcurrentDictionary<INamedTypeSymbol, bool> cache)
+        {
+            if (type == null || type.SpecialType == SpecialType.System_Object)
+                return false;
+
+            return cache.GetOrAdd(type, t =>
+            {
+                var members = t.GetMembers();
+                for (var i = 0; i < members.Length; i++)
+                {
+                    var member = members[i];
+                    if (!member.IsStatic && IsRequiredMember(member))
+                        return true;
+                }
+
+                return TypeHasRequiredMember(t.BaseType, cache);
+            });
+        }
+
+        // `required` is a modifier. Source symbols expose it as IsRequired, while
+        // metadata symbols also carry RequiredMemberAttribute.
+        static bool IsRequiredMember(ISymbol member) => member switch
+        {
+            IFieldSymbol field => field.IsRequired || HasRequiredMemberAttribute(field),
+            IPropertySymbol property => property.IsRequired || HasRequiredMemberAttribute(property),
+            _ => false,
+        };
+
+        static bool HasSetsRequiredMembers(ISymbol symbol)
+        {
+            var attrs = symbol.GetAttributes();
+            for (var i = 0; i < attrs.Length; i++)
+            {
+                if (attrs[i].AttributeClass is { Name: "SetsRequiredMembersAttribute", ContainingType: null } type &&
+                    (IsNamespace(type.ContainingNamespace, "System", "Runtime", "CompilerServices") ||
+                     IsNamespace(type.ContainingNamespace, "System", "Diagnostics", "CodeAnalysis")))
+                    return true;
+            }
+
+            return false;
+        }
+
+        static bool HasRequiredMemberAttribute(ISymbol symbol)
+        {
+            var attrs = symbol.GetAttributes();
+            for (var i = 0; i < attrs.Length; i++)
+            {
+                if (attrs[i].AttributeClass is { Name: "RequiredMemberAttribute", ContainingType: null } type &&
+                    IsNamespace(type.ContainingNamespace, "System", "Runtime", "CompilerServices"))
+                    return true;
+            }
+
+            return false;
+        }
+
+        static bool IsNamespace(INamespaceSymbol? ns, string a, string b, string c)
+            => ns != null && ns.Name == c &&
+               ns.ContainingNamespace is { Name: var mid } midNs && mid == b &&
+               midNs.ContainingNamespace is { Name: var top, ContainingNamespace.IsGlobalNamespace: true } && top == a;
 
         static bool IsPublic(ITypeSymbol type) => type switch
         {

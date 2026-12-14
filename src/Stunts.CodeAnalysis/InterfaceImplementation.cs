@@ -20,18 +20,30 @@ static class InterfaceImplementation
                 if (implementation != null && !implementation.IsAbstract)
                     continue;
 
-                var inaccessible = member switch
+                ISymbol? inaccessible = null;
+                if (member is IPropertySymbol property)
                 {
-                    IPropertySymbol property => new[] { property.GetMethod, property.SetMethod }
-                        .FirstOrDefault(accessor => accessor != null && accessor.IsAbstract &&
-                            !compilation.IsSymbolAccessibleWithin(accessor, compilation.Assembly)),
-                    IEventSymbol ev => new[] { ev.AddMethod, ev.RemoveMethod }
-                        .FirstOrDefault(accessor => accessor != null && accessor.IsAbstract &&
-                            !compilation.IsSymbolAccessibleWithin(accessor, compilation.Assembly)),
-                    IMethodSymbol method when method.MethodKind == MethodKind.Ordinary &&
-                        !compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) => method,
-                    _ => null,
-                };
+                    if (property.GetMethod is { IsAbstract: true } getter &&
+                        !compilation.IsSymbolAccessibleWithin(getter, compilation.Assembly))
+                        inaccessible = getter;
+                    else if (property.SetMethod is { IsAbstract: true } setter &&
+                        !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly))
+                        inaccessible = setter;
+                }
+                else if (member is IEventSymbol ev)
+                {
+                    if (ev.AddMethod is { IsAbstract: true } add &&
+                        !compilation.IsSymbolAccessibleWithin(add, compilation.Assembly))
+                        inaccessible = add;
+                    else if (ev.RemoveMethod is { IsAbstract: true } remove &&
+                        !compilation.IsSymbolAccessibleWithin(remove, compilation.Assembly))
+                        inaccessible = remove;
+                }
+                else if (member is IMethodSymbol method && method.MethodKind == MethodKind.Ordinary &&
+                    !compilation.IsSymbolAccessibleWithin(method, compilation.Assembly))
+                {
+                    inaccessible = method;
+                }
                 if (inaccessible != null)
                     return inaccessible;
             }

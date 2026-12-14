@@ -239,7 +239,8 @@ namespace Stunts.Processors
             else
                 statements.Add(TryStatement(Block(attempt), default, FinallyClause(Block(finallyStatements))));
 
-            if (returnIsPointer || parameters.Any(parameter => parameter.HasAnnotation(Annotations.PointerRef)))
+            if ((returnIsPointer || parameters.Any(parameter => parameter.HasAnnotation(Annotations.PointerRef))) &&
+                !method.Modifiers.Any(SyntaxKind.UnsafeKeyword))
                 method = method.AddModifiers(Token(SyntaxKind.UnsafeKeyword));
 
             return method

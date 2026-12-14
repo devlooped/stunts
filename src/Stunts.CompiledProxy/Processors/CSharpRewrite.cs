@@ -184,7 +184,7 @@ namespace Stunts.Processors
                 {
                     var held = Hold(method, null, LocalPrefix(node.ParameterList.Parameters), target, initializeOutputs: false);
                     node = node.WithBody(held.Body).WithExpressionBody(null).WithSemicolonToken(default);
-                    if (held.Modifiers.Any(SyntaxKind.UnsafeKeyword))
+                    if (held.Modifiers.Any(SyntaxKind.UnsafeKeyword) && !node.Modifiers.Any(SyntaxKind.UnsafeKeyword))
                         node = node.AddModifiers(Token(SyntaxKind.UnsafeKeyword));
                     return base.VisitConstructorDeclaration(node);
                 }
@@ -198,7 +198,8 @@ namespace Stunts.Processors
 
                 node = node.WithExpressionBody(ArrowExpressionClause(body))
                         .WithSemicolon();
-                if (node.ParameterList.Parameters.Any(parameter => parameter.HasAnnotation(Annotations.PointerRef)))
+                if (node.ParameterList.Parameters.Any(parameter => parameter.HasAnnotation(Annotations.PointerRef)) &&
+                    !node.Modifiers.Any(SyntaxKind.UnsafeKeyword))
                     node = node.AddModifiers(Token(SyntaxKind.UnsafeKeyword));
 
                 return base.VisitConstructorDeclaration(node);
@@ -361,7 +362,9 @@ namespace Stunts.Processors
                             inaccessible: ForwardingEmitter.Inaccessible(ForwardingEmitter.EffectiveModifiers(node.Modifiers, accessor.Modifiers)));
                         accessors.Add(accessor.WithExpressionBody(null).WithSemicolonToken(default).WithBody(rewritten.Body));
                     }
-                    return node.AddModifiers(Token(SyntaxKind.UnsafeKeyword)).WithAccessorList(AccessorList(List(accessors)));
+                    if (!node.Modifiers.Any(SyntaxKind.UnsafeKeyword))
+                        node = node.AddModifiers(Token(SyntaxKind.UnsafeKeyword));
+                    return node.WithAccessorList(AccessorList(List(accessors)));
                 }
 
                 var prop = node;

@@ -32,6 +32,13 @@ namespace Stunts.CodeAnalysis
         /// </summary>
         public string GetName(IEnumerable<INamedTypeSymbol> symbols)
         {
+            if (symbols is IReadOnlyList<INamedTypeSymbol> { Count: 1 } single)
+            {
+                var singleBuilder = new StringBuilder(single[0].Name.Length + NameSuffix.Length + 16);
+                AddName(singleBuilder, single[0]);
+                return singleBuilder.Append(NameSuffix).ToString();
+            }
+
             var builder = new StringBuilder();
             AddNames(builder, Sorted(symbols));
             return builder.Append(NameSuffix).ToString();
@@ -103,6 +110,9 @@ namespace Stunts.CodeAnalysis
         /// </summary>
         internal static string GetIdentity(IEnumerable<INamedTypeSymbol> symbols)
         {
+            if (symbols is IReadOnlyList<INamedTypeSymbol> { Count: 1 } single)
+                return GetIdentity(single[0]);
+
             var bases = symbols.Where(x => x.TypeKind == TypeKind.Class || x.TypeKind == TypeKind.Delegate).Select(GetIdentity);
             var interfaces = symbols.Where(x => x.TypeKind == TypeKind.Interface).Select(GetIdentity).OrderBy(x => x, StringComparer.Ordinal);
             return string.Join(", ", bases.Concat(interfaces));
@@ -178,7 +188,12 @@ namespace Stunts.CodeAnalysis
         /// The namespace for the given (optional) base type and implemented interfaces.
         /// </summary>
         public string GetNamespace(IEnumerable<INamedTypeSymbol> symbols)
-            => GetNamespace(RootNamespace, Sorted(symbols).FirstOrDefault()?.ContainingNamespace);
+        {
+            if (symbols is IReadOnlyList<INamedTypeSymbol> { Count: 1 } single)
+                return GetNamespace(RootNamespace, single[0].ContainingNamespace);
+
+            return GetNamespace(RootNamespace, Sorted(symbols).FirstOrDefault()?.ContainingNamespace);
+        }
 
         string GetNamespace(string rootNamespace, INamespaceSymbol? containingNamespace)
             => containingNamespace == null || containingNamespace.IsGlobalNamespace ? rootNamespace : rootNamespace + "." + containingNamespace.ToString();

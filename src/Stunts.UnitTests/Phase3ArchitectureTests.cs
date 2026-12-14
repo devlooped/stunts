@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Stunts.CodeAnalysis;
 using Xunit;
 
 namespace Stunts.UnitTests
@@ -79,6 +80,209 @@ namespace Stunts.UnitTests
             var allOutputs = discoverySteps.SelectMany(step => step.Outputs).ToList();
             Assert.NotEmpty(allOutputs);
             Assert.Contains(allOutputs, output => output.Reason == IncrementalStepRunReason.Cached);
+
+            // Unchanged generated stunt sources must also be cached so Roslyn does not re-parse them.
+            Assert.True(runResult.TrackedSteps.TryGetValue("StuntSources", out var sourceSteps));
+            var sourceOutputs = sourceSteps.SelectMany(step => step.Outputs).ToList();
+            Assert.NotEmpty(sourceOutputs);
+            Assert.All(sourceOutputs, output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason));
+        }
+
+        [Fact]
+        public void DirectEmitter_MatchesSyntaxPipelineAcrossComplexShapes()
+        {
+            const string source = """
+                using System;
+                using Stunts;
+
+                [AttributeUsage(AttributeTargets.All)]
+                public sealed class TagAttribute : Attribute
+                {
+                    public TagAttribute(string name) => Name = name;
+                    public string Name { get; }
+                }
+
+                public interface IComplex
+                {
+                    [Tag("m")]
+                    int Add(int x, int y = 2);
+                    void OutRef(in int a, ref int b, out int c);
+                    ref int GetRef();
+                    T Echo<T>(T value) where T : notnull;
+                    int SpanLen(ReadOnlySpan<int> values);
+                    unsafe int ReadPtr(int* ptr);
+                    dynamic EchoDynamic(dynamic value);
+                    event EventHandler? Changed;
+                    int Many(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8,
+                             int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16, int a17);
+                    string DefaultGreet() => "hello";
+                    int DefaultSpan(ReadOnlySpan<int> values) => values.Length;
+                }
+
+                public interface IHideObjectMembers
+                {
+                    Type GetType();
+                    int GetHashCode();
+                    string ToString();
+                    bool Equals(object other);
+                }
+
+                public abstract class BaseWidget
+                {
+                    protected BaseWidget(int id) => Id = id;
+                    public int Id { get; }
+                    public virtual int Compute(int x) => x + Id;
+                    public abstract string Label { get; protected set; }
+                }
+
+                public record PersonRecord(string Name);
+
+                public delegate int CalcDelegate(int a, ref int b);
+
+                public partial class OuterHost
+                {
+                    class Secret { public virtual int Value() => 7; }
+                    public static object MakeSecret() => Stunt.Of<Secret>();
+                }
+
+                public static class Runner
+                {
+                    public static (int, int, string, int, int) Run()
+                    {
+                        var complexRef = Stunt.For<IComplex>();
+                        IComplex complex = complexRef.ToObject();
+                        var greeting = complex.DefaultGreet();
+                        complexRef.AddBehavior(new DefaultValueBehavior());
+                        var b = 5;
+                        complex.OutRef(1, ref b, out var c);
+                        var spanResult = complex.SpanLen(stackalloc int[] { 1, 2, 3 });
+
+                        var widgetRef = Stunt.For<BaseWidget>(10).AddBehavior(new DefaultValueBehavior());
+                        BaseWidget widget = widgetRef.ToObject();
+
+                        var person = Stunt.Of<PersonRecord>("Ada");
+                        var del = Stunt.Of<CalcDelegate>((int x, ref int y) => { y += x; return y; });
+                        var d = 3;
+                        var delResult = del(4, ref d);
+
+                        var hidden = Stunt.Of<IHideObjectMembers>();
+                        var secret = OuterHost.MakeSecret();
+                        return (c, spanResult, greeting, widget.Id, delResult + d + (person is IStunt ? 1 : 0) + (secret is IStunt ? 1 : 0) + (hidden is IStunt ? 1 : 0));
+                    }
+                }
+                """;
+
+            var parseOptions = ParseOptions();
+            var tree = CSharpSyntaxTree.ParseText(source, parseOptions, path: "Complex.cs", encoding: Encoding.UTF8);
+            var compilation = CreateCompilation("DirectParity", parseOptions, tree);
+
+            static (int, int, string, int, int) RunWith(CSharpCompilation comp, CSharpParseOptions opts, StuntGenerator generator)
+            {
+                CSharpGeneratorDriver.Create(
+                    generators: new[] { generator.AsSourceGenerator() },
+                    parseOptions: opts,
+                    optionsProvider: DefaultOptionsProvider())
+                    .RunGeneratorsAndUpdateCompilation(comp, out var updated, out var diagnostics);
+
+                Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+                Assert.Empty(updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+                var asm = updated.Emit(false);
+                return ((int, int, string, int, int))asm.GetType("Runner")!.GetMethod("Run")!.Invoke(null, null)!;
+            }
+
+            var directResult = RunWith(compilation, parseOptions, new StuntGenerator());
+            var astResult = RunWith(compilation, parseOptions, new StuntGenerator().WithProcessor(new NoopProcessor()));
+
+            Assert.Equal(astResult, directResult);
+            Assert.Equal((0, 0, "hello", 10, 17), directResult);
+        }
+
+        [Fact]
+        public void MetadataReader_DiscoversReferencedGenericWrapperNames()
+        {
+            const string libSource = """
+                using System.Runtime.CompilerServices;
+                using Stunts;
+
+                [assembly: InternalsVisibleTo("FriendConsumer")]
+
+                public interface IItem { int Id { get; } }
+
+                public static class LibFactory
+                {
+                    [StuntGenerator]
+                    public static T MakePublic<T>() where T : class => Stunt.Of<T>();
+
+                    [StuntGenerator]
+                    internal static T MakeInternal<T>() where T : class => Stunt.Of<T>();
+                }
+                """;
+
+            var parseOptions = ParseOptions();
+            var libComp = CreateCompilation(
+                "WrapperLib",
+                parseOptions,
+                CSharpSyntaxTree.ParseText(libSource, parseOptions, path: "Lib.cs", encoding: Encoding.UTF8));
+
+            CSharpGeneratorDriver.Create(
+                generators: new[] { new StuntGenerator().AsSourceGenerator() },
+                parseOptions: parseOptions,
+                optionsProvider: DefaultOptionsProvider())
+                .RunGeneratorsAndUpdateCompilation(libComp, out var updatedLib, out var libDiagnostics);
+            Assert.Empty(libDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            using var peStream = new MemoryStream();
+            var emitResult = updatedLib.Emit(peStream);
+            Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+            var libRef = MetadataReference.CreateFromImage(peStream.ToArray());
+
+            const string friendSource = """
+                using Stunts;
+                public interface IExtra { string Name { get; } }
+                public static class Caller
+                {
+                    public static IItem CallPublic() => LibFactory.MakePublic<IItem>();
+                    public static IExtra CallInternal() => LibFactory.MakeInternal<IExtra>();
+                }
+                """;
+
+            var friendComp = CreateCompilation(
+                "FriendConsumer",
+                parseOptions,
+                CSharpSyntaxTree.ParseText(friendSource, parseOptions, path: "Caller.cs", encoding: Encoding.UTF8))
+                .AddReferences(libRef);
+
+            CSharpGeneratorDriver.Create(
+                generators: new[] { new StuntGenerator().AsSourceGenerator() },
+                parseOptions: parseOptions,
+                optionsProvider: DefaultOptionsProvider())
+                .RunGeneratorsAndUpdateCompilation(friendComp, out var updatedFriend, out var friendDiagnostics);
+
+            Assert.Empty(friendDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Empty(updatedFriend.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Contains(updatedFriend.SyntaxTrees, t => t.ToString().Contains("class IItemStunt"));
+            Assert.Contains(updatedFriend.SyntaxTrees, t => t.ToString().Contains("class IExtraStunt"));
+
+            const string strangerSource = """
+                using Stunts;
+                public static class StrangerCaller
+                {
+                    public static IItem CallPublic() => LibFactory.MakePublic<IItem>();
+                }
+                """;
+
+            var strangerComp = CreateCompilation(
+                "StrangerConsumer",
+                parseOptions,
+                CSharpSyntaxTree.ParseText(strangerSource, parseOptions, path: "Stranger.cs", encoding: Encoding.UTF8))
+                .AddReferences(libRef);
+
+            var closure = StuntClosure.Create(strangerComp, typeof(StuntGeneratorAttribute))!;
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            closure.AddReferencedGeneratorNames(names);
+            Assert.Contains("MakePublic", names);
+            Assert.DoesNotContain("MakeInternal", names);
         }
 
         [Fact]
@@ -255,6 +459,12 @@ namespace Stunts.UnitTests
                 sources,
                 metadata,
                 args.CompilationOptions.WithCryptoKeyFile(null).WithOutputKind(OutputKind.DynamicallyLinkedLibrary));
+        }
+
+        sealed class NoopProcessor : ISyntaxProcessor
+        {
+            public ProcessorPhase Phase => ProcessorPhase.Fixup;
+            public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context) => syntax;
         }
 
         sealed class NominateInvocationProvider : IStuntCandidatesProvider
