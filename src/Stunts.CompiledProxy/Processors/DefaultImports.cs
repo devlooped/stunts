@@ -38,6 +38,9 @@ namespace Stunts.Processors
         public DefaultImports(params string[] namespaces) => this.namespaces = namespaces;
 
         /// <summary>The namespaces this processor adds.</summary>
+        internal string[] Namespaces => namespaces;
+
+        /// <summary>The namespaces this processor adds.</summary>
         string IConfiguredSyntaxProcessor.Configuration => string.Join(" ", namespaces);
 
         /// <summary>

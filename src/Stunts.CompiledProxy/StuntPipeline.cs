@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -19,13 +21,14 @@ namespace Stunts
     {
         string? identity;
 
-        public PendingStunt(SyntaxNode source, INamedTypeSymbol[] candidate, string @namespace, string shortName, string requester)
+        public PendingStunt(SyntaxNode source, INamedTypeSymbol[] candidate, string @namespace, string shortName, string requester, bool isMetadata)
         {
             Source = source;
             Candidate = candidate;
             Namespace = @namespace;
             ShortName = shortName;
             Requesters = new List<string> { requester };
+            IsMetadata = isMetadata;
         }
 
         public SyntaxNode Source { get; }
@@ -42,9 +45,14 @@ namespace Stunts
 
         public List<string> Requesters { get; }
 
-        public SyntaxNode Syntax { get; set; } = null!;
+        public bool IsMetadata { get; }
 
-        public SyntaxNode Updated { get; set; } = null!;
+        public SyntaxNode? Syntax { get; set; }
+
+        public SyntaxNode? Updated { get; set; }
+
+        /// <summary>Complete emitted source from <see cref="DirectStuntEmitter"/>, when used.</summary>
+        public string? DirectCode { get; set; }
 
         public HashSet<INamedTypeSymbol> Defaults { get; set; } = null!;
 
@@ -61,8 +69,34 @@ namespace Stunts
         public Exception? Error { get; set; }
     }
 
+    readonly struct TypeValidation
+    {
+        public TypeValidation(
+            ISymbol? staticAbstract,
+            INamedTypeSymbol? fileLocal,
+            ISymbol? inaccessible,
+            (string Member, string Reason)? unsupported,
+            bool isSealedClass,
+            bool isMetadata)
+        {
+            StaticAbstract = staticAbstract;
+            FileLocal = fileLocal;
+            Inaccessible = inaccessible;
+            Unsupported = unsupported;
+            IsSealedClass = isSealedClass;
+            IsMetadata = isMetadata;
+        }
+
+        public ISymbol? StaticAbstract { get; }
+        public INamedTypeSymbol? FileLocal { get; }
+        public ISymbol? Inaccessible { get; }
+        public (string Member, string Reason)? Unsupported { get; }
+        public bool IsSealedClass { get; }
+        public bool IsMetadata { get; }
+    }
+
     /// <summary>
-    /// Orchestrates stunt validation, deduplication, caching, parallel syntax processing,
+    /// Orchestrates stunt validation, deduplication, caching, parallel direct/syntax processing,
     /// default interface implementation emission, and module initializer registration.
     /// </summary>
     static class StuntPipeline
@@ -84,69 +118,160 @@ namespace Stunts
 
             var options = context.AnalyzerConfigOptions.GlobalOptions;
             var pretty = BuildProperties.EmitCompilerGeneratedFiles(options);
+            var canDirectEmit = DirectStuntEmitter.CanEmit(processors, out var defaultImports);
             var cache = StuntFingerprint.Cacheable(processors) ? StuntCache.Create(options, StuntFingerprint.Version(generator, processors)) : null;
-            var fingerprint = cache == null ? null : new StuntFingerprint(context, generator, processors, naming, pretty);
+            // DirectStuntEmitter always emits cleanly indented code regardless of EmitCompilerGeneratedFiles,
+            // so projects with different values share cache entries when using the default pipeline.
+            var fingerprint = cache == null ? null : new StuntFingerprint(context, generator, processors, naming, canDirectEmit ? false : pretty);
+            var emitCache = canDirectEmit ? new DirectEmitCache() : null;
             var parallel = new ParallelOptions { CancellationToken = context.CancellationToken };
 
-            var driver = new SyntaxProcessorDriver(processors);
-            var factory = StuntSyntaxFactory.CreateFactory(context.Language);
             var closure = StuntClosure.Create(context.Compilation, generator.GeneratorAttribute)!;
+            var models = new Dictionary<SyntaxTree, SemanticModel>();
             var generated = new List<GeneratedStunt>();
-            var defaults = new HashSet<string>();
+            var defaults = new HashSet<string>(StringComparer.Ordinal);
             var hintNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             profile.Mark();
-            var candidates = StuntDiscovery.GetStunts(context, closure, generator.RegistrationAttribute, discovered, providerNodes, providers).ToArray();
+            var candidates = StuntDiscovery.GetStunts(context, closure, generator.RegistrationAttribute, discovered, providerNodes, providers, models);
             profile.Add(ref profile.Discover);
 
-            var pending = new List<PendingStunt>();
-            var pendingByName = new Dictionary<string, List<PendingStunt>>();
-            var metadataBases = 0;
-            foreach (var (source, candidate, requester) in candidates)
+            // Validate each distinct candidate type once (in parallel when large), then apply
+            // deterministic diagnostic reporting and deduplication per call site.
+            var uniqueTypes = new List<INamedTypeSymbol>();
+            var typeIndices = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
+            for (var i = 0; i < candidates.Count; i++)
             {
-                var staticAbstract = candidate.Select(type => (Type: type, Member: InterfaceImplementation.StaticAbstractMember(type)))
-                    .FirstOrDefault(pair => pair.Member != null);
-                if (staticAbstract.Member != null)
+                var types = candidates[i].Types;
+                for (var t = 0; t < types.Length; t++)
+                {
+                    var type = types[t];
+                    if (!typeIndices.ContainsKey(type))
+                    {
+                        typeIndices.Add(type, uniqueTypes.Count);
+                        uniqueTypes.Add(type);
+                    }
+                }
+            }
+
+            var validations = new TypeValidation[uniqueTypes.Count];
+            if (uniqueTypes.Count >= 32)
+            {
+                Parallel.For(0, uniqueTypes.Count, parallel, i =>
+                    validations[i] = ValidateType(uniqueTypes[i], context.Compilation));
+            }
+            else
+            {
+                for (var i = 0; i < uniqueTypes.Count; i++)
+                    validations[i] = ValidateType(uniqueTypes[i], context.Compilation);
+            }
+
+            var pending = new List<PendingStunt>(candidates.Count);
+            var pendingByName = new Dictionary<string, List<PendingStunt>>(StringComparer.Ordinal);
+            var metadataBases = 0;
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var (source, candidate, requester) = candidates[i];
+
+                INamedTypeSymbol? staticAbstractType = null;
+                ISymbol? staticAbstractMember = null;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (validations[typeIndices[candidate[t]]].StaticAbstract is ISymbol member)
+                    {
+                        staticAbstractType = candidate[t];
+                        staticAbstractMember = member;
+                        break;
+                    }
+                }
+                if (staticAbstractMember != null)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         StuntDiagnostics.StaticAbstractInterfaceMember, source.GetLocation(),
-                        staticAbstract.Type.Name, staticAbstract.Member.ToDisplayString()));
+                        staticAbstractType!.Name, staticAbstractMember.ToDisplayString()));
                     continue;
                 }
 
-                if (candidate.Select(InterfaceImplementation.FileLocalType).FirstOrDefault(fileLocal => fileLocal != null) is INamedTypeSymbol fileLocalType)
+                INamedTypeSymbol? fileLocalType = null;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (validations[typeIndices[candidate[t]]].FileLocal is INamedTypeSymbol fl)
+                    {
+                        fileLocalType = fl;
+                        break;
+                    }
+                }
+                if (fileLocalType != null)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         StuntDiagnostics.FileLocalType, source.GetLocation(), fileLocalType.Name));
                     continue;
                 }
 
-                var inaccessible = candidate.Select(type => (Type: type, Member: InterfaceImplementation.InaccessibleMember(type, context.Compilation)))
-                    .FirstOrDefault(pair => pair.Member != null);
-                if (inaccessible.Member != null)
+                INamedTypeSymbol? inaccessibleType = null;
+                ISymbol? inaccessibleMember = null;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (validations[typeIndices[candidate[t]]].Inaccessible is ISymbol member)
+                    {
+                        inaccessibleType = candidate[t];
+                        inaccessibleMember = member;
+                        break;
+                    }
+                }
+                if (inaccessibleMember != null)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         StuntDiagnostics.InaccessibleInterfaceMember, source.GetLocation(),
-                        inaccessible.Type.Name, inaccessible.Member.ToDisplayString()));
+                        inaccessibleType!.Name, inaccessibleMember.ToDisplayString()));
                     continue;
                 }
 
-                if (candidate.Select(type => RuntimeSignature.Unsupported(type, context.Compilation, source.GetLocation()))
-                    .FirstOrDefault(diagnostic => diagnostic != null) is Diagnostic unsupported)
+                INamedTypeSymbol? unsupportedType = null;
+                (string Member, string Reason)? unsupportedInfo = null;
+                for (var t = 0; t < candidate.Length; t++)
                 {
-                    context.ReportDiagnostic(unsupported);
+                    if (validations[typeIndices[candidate[t]]].Unsupported is (string, string) info)
+                    {
+                        unsupportedType = candidate[t];
+                        unsupportedInfo = info;
+                        break;
+                    }
+                }
+                if (unsupportedInfo != null)
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        StuntDiagnostics.UnsupportedRuntimeSignature, source.GetLocation(),
+                        unsupportedType!.Name, unsupportedInfo.Value.Member, unsupportedInfo.Value.Reason));
                     continue;
                 }
 
-                if (candidate.FirstOrDefault(type => type.TypeKind == TypeKind.Class && type.IsSealed) is INamedTypeSymbol sealedType)
+                INamedTypeSymbol? sealedType = null;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (validations[typeIndices[candidate[t]]].IsSealedClass)
+                    {
+                        sealedType = candidate[t];
+                        break;
+                    }
+                }
+                if (sealedType != null)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         StuntDiagnostics.SealedBaseType, source.GetLocation(), sealedType.Name));
                     continue;
                 }
 
-                if (candidate.Any(type => type.TypeKind == TypeKind.Delegate) &&
-                    !candidate.TryValidateGeneratorTypes(out _))
+                var hasDelegate = false;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (candidate[t].TypeKind == TypeKind.Delegate)
+                    {
+                        hasDelegate = true;
+                        break;
+                    }
+                }
+                if (hasDelegate && !candidate.TryValidateGeneratorTypes(out _))
                     continue;
 
                 var ns = naming.GetNamespace(candidate);
@@ -155,98 +280,225 @@ namespace Stunts
                 if (pendingByName.TryGetValue(name, out var sameName))
                 {
                     var identity = NamingConvention.GetIdentity(candidate);
-                    if (sameName.FirstOrDefault(other => other.Identity == identity) is PendingStunt existing)
+                    PendingStunt? existing = null;
+                    for (var s = 0; s < sameName.Count; s++)
+                    {
+                        if (sameName[s].Identity == identity)
+                        {
+                            existing = sameName[s];
+                            break;
+                        }
+                    }
+
+                    if (existing != null)
                     {
                         existing.Requesters.Add(requester);
                         continue;
                     }
                 }
 
-                if (candidate.FirstOrDefault(type => type.TypeKind != TypeKind.Interface) is INamedTypeSymbol nested &&
-                    NestedTypeStunt.NonPartialContainer(nested) != null)
+                var skipNonPartial = false;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (candidate[t].TypeKind != TypeKind.Interface)
+                    {
+                        if (NestedTypeStunt.NonPartialContainer(candidate[t]) != null)
+                            skipNonPartial = true;
+                        break;
+                    }
+                }
+                if (skipNonPartial)
                     continue;
 
-                if (candidate.FirstOrDefault(NestedTypeStunt.MustNest) is INamedTypeSymbol mustNest &&
-                    GenericContainer(mustNest) is INamedTypeSymbol genericContainer)
+                INamedTypeSymbol? mustNest = null;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (NestedTypeStunt.MustNest(candidate[t]))
+                    {
+                        mustNest = candidate[t];
+                        break;
+                    }
+                }
+                if (mustNest != null && GenericContainer(mustNest) is INamedTypeSymbol genericContainer)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         StuntDiagnostics.GenericContainingType, source.GetLocation(), mustNest.Name, genericContainer.Name));
                     continue;
                 }
 
-                if (MetadataTypes(candidate))
+                var isMetadata = true;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (!validations[typeIndices[candidate[t]]].IsMetadata)
+                    {
+                        isMetadata = false;
+                        break;
+                    }
+                }
+                if (isMetadata)
                     metadataBases++;
 
-                var item = new PendingStunt(source, candidate, ns, shortName, requester);
+                var item = new PendingStunt(source, candidate, ns, shortName, requester, isMetadata);
                 if (sameName == null)
-                    pendingByName.Add(name, sameName = new List<PendingStunt>());
+                    pendingByName.Add(name, sameName = new List<PendingStunt>(1));
                 sameName.Add(item);
                 pending.Add(item);
             }
 
             // Names drop namespaces and separators of type arguments, so different types can share one.
             // All of them get the hash, which keeps each name independent of the order of the call sites.
-            foreach (var colliding in pendingByName.Values.Where(items => items.Count > 1))
+            foreach (var colliding in pendingByName.Values)
             {
-                foreach (var item in colliding)
-                    item.ShortName = naming.GetUniqueName(item.Candidate);
+                if (colliding.Count <= 1)
+                    continue;
+
+                for (var i = 0; i < colliding.Count; i++)
+                    colliding[i].ShortName = naming.GetUniqueName(colliding[i].Candidate);
             }
 
             context = context with { AmbiguousDefaultImplementations = AmbiguousDefaultImplementations(naming, pending) };
 
             profile.Metadata = metadataBases;
             profile.Mark();
-            if (cache != null)
+            var hasMisses = pending.Count > 0;
+            if (cache != null && pending.Count > 0)
+            {
+                var keys = new string[pending.Count];
+                Parallel.For(0, pending.Count, parallel, index =>
+                {
+                    var item = pending[index];
+                    var key = fingerprint!.Stunt(item.Candidate, item.IsMetadata, CachedNames(context, item));
+                    item.Key = key;
+                    keys[index] = key;
+                });
+
+                var cachedEntries = cache.GetBatch(keys, context.CancellationToken);
+                var missCount = 0;
+                Parallel.For(0, pending.Count, parallel, index =>
+                {
+                    if (cachedEntries[index] is StuntCacheEntry entry &&
+                        ResolveDefaults(entry.Defaults, pending[index].Candidate) is HashSet<INamedTypeSymbol> cachedDefaults)
+                    {
+                        pending[index].Cached = entry;
+                        pending[index].Defaults = cachedDefaults;
+                    }
+                    else
+                    {
+                        Interlocked.Increment(ref missCount);
+                    }
+                });
+
+                hasMisses = missCount > 0;
+            }
+            profile.Add(ref profile.Cache);
+
+            var languageVersion = ((CSharpParseOptions)context.ParseOptions).LanguageVersion;
+            var objectType = context.Compilation.GetSpecialType(SpecialType.System_Object);
+            var suppressAttr = context.Compilation.GetTypeByMetadataName(WellKnownTypes.UnconditionalSuppressMessageAttribute);
+            var canAnnotateAot = suppressAttr != null &&
+                context.Compilation.IsSymbolAccessibleWithin(suppressAttr, context.Compilation.Assembly);
+            var canAnnotateMetadataAot = canAnnotateAot &&
+                (suppressAttr!.DeclaringSyntaxReferences.Length == 0 ||
+                 !SymbolEqualityComparer.Default.Equals(suppressAttr.ContainingAssembly, context.Compilation.Assembly));
+
+            SyntaxProcessorDriver? driver = null;
+            StuntSyntaxFactory? factory = null;
+            Compilation? scaffold = null;
+            object fallbackLock = new object();
+            void EnsureFallback(bool needScaffold, out SyntaxProcessorDriver d, out StuntSyntaxFactory f, out Compilation? s)
+            {
+                if (driver == null || factory == null || (needScaffold && scaffold == null))
+                {
+                    lock (fallbackLock)
+                    {
+                        driver ??= new SyntaxProcessorDriver(processors);
+                        factory ??= StuntSyntaxFactory.CreateFactory(context.Language);
+                        if (needScaffold && scaffold == null)
+                            scaffold = context.Compilation.RemoveAllSyntaxTrees();
+                    }
+                }
+
+                d = driver;
+                f = factory;
+                s = scaffold;
+            }
+
+            profile.Mark();
+            if (hasMisses)
             {
                 Parallel.For(0, pending.Count, parallel, index =>
                 {
                     var item = pending[index];
-                    item.Key = fingerprint!.Stunt(item.Candidate, MetadataTypes(item.Candidate), CachedNames(context, item));
-                    if (cache.Get(item.Key) is StuntCacheEntry entry &&
-                        ResolveDefaults(entry.Defaults, item.Candidate) is HashSet<INamedTypeSymbol> cachedDefaults)
-                        (item.Cached, item.Defaults) = (entry, cachedDefaults);
+                    if (item.Cached != null)
+                        return;
+
+                    // In multi-project compiler-server builds, a sibling project may have just
+                    // finished and cached this exact stunt in RAM seconds after our batch lookup.
+                    if (cache != null && item.Key != null &&
+                        cache.TryGetMemory(item.Key) is StuntCacheEntry live &&
+                        ResolveDefaults(live.Defaults, item.Candidate) is HashSet<INamedTypeSymbol> liveDefaults)
+                    {
+                        item.Cached = live;
+                        item.Defaults = liveDefaults;
+                        cache.RecordLiveHit();
+                        return;
+                    }
+
+                    try
+                    {
+                        if (canDirectEmit)
+                        {
+                            var started = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+                            var direct = DirectStuntEmitter.TryEmit(
+                                context, naming, item.Candidate, item.ShortName, defaultImports,
+                                item.IsMetadata ? canAnnotateMetadataAot : canAnnotateAot,
+                                languageVersion, objectType, emitCache);
+                            if (profile.IsEnabled)
+                                profile.Step("DirectEmit", Stopwatch.GetTimestamp() - started);
+
+                            if (direct is DirectEmitResult result)
+                            {
+                                item.DirectCode = result.Code;
+                                item.Flags = result.Flags;
+                                item.Defaults = result.Defaults;
+                                if (cache != null && item.Key != null)
+                                    cache.Remember(item.Key, new StuntCacheEntry(result.Flags, DefaultNames(result.Defaults), result.Code));
+                                return;
+                            }
+                        }
+
+                        EnsureFallback(item.IsMetadata, out var fallbackDriver, out var fallbackFactory, out var fallbackScaffold);
+
+                        var createStarted = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+                        var syntax = fallbackFactory.CreateSyntax(naming, item.Candidate, item.ShortName);
+                        if (profile.IsEnabled)
+                            profile.Step("CreateSyntax", Stopwatch.GetTimestamp() - createStarted);
+
+                        var stuntContext = context with { DefaultImplementations = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default) };
+                        if (fallbackScaffold != null && item.IsMetadata)
+                            stuntContext = stuntContext with { MetadataScaffold = fallbackScaffold };
+
+                        item.Syntax = syntax;
+                        item.Updated = fallbackDriver.Process(syntax, stuntContext);
+                        item.Flags = Flags(syntax, item.Updated);
+                        // Processors bind in derived compilations. The default implementation classes are
+                        // generated, and keyed, from the symbols of the user compilation.
+                        item.Defaults = ResolveDefaults(stuntContext.DefaultImplementations.Select(StuntFingerprint.Name), item.Candidate)
+                            ?? stuntContext.DefaultImplementations;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        item.Error = ex;
+                    }
                 });
             }
-            profile.Add(ref profile.Cache);
-
-            // One shared, treeless compilation. Each stunt adds only its own generated tree.
-            var scaffold = metadataBases > 0 && pending.Any(item => item.Cached == null) ? context.Compilation.RemoveAllSyntaxTrees() : null;
-            profile.Mark();
-            Parallel.For(0, pending.Count, parallel, index =>
-            {
-                var item = pending[index];
-                if (item.Cached != null)
-                    return;
-
-                try
-                {
-                    var started = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
-                    var syntax = factory.CreateSyntax(naming, item.Candidate, item.ShortName);
-                    if (profile.IsEnabled)
-                        profile.Step("CreateSyntax", Stopwatch.GetTimestamp() - started);
-
-                    var stuntContext = context with { DefaultImplementations = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default) };
-                    if (scaffold != null && MetadataTypes(item.Candidate))
-                        stuntContext = stuntContext with { MetadataScaffold = scaffold };
-
-                    item.Syntax = syntax;
-                    item.Updated = driver.Process(syntax, stuntContext);
-                    // Processors bind in derived compilations. The default implementation classes are
-                    // generated, and keyed, from the symbols of the user compilation.
-                    item.Defaults = ResolveDefaults(stuntContext.DefaultImplementations.Select(StuntFingerprint.Name), item.Candidate)
-                        ?? stuntContext.DefaultImplementations;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    item.Error = ex;
-                }
-            });
             profile.Add(ref profile.Process);
 
             var pendingDefaults = new List<(INamedTypeSymbol Interface, string Name)>();
             var nativeAot = BuildProperties.NativeAot(options);
-            foreach (var item in pending)
+            for (var i = 0; i < pending.Count; i++)
             {
+                var item = pending[i];
                 var source = item.Source;
                 var candidate = item.Candidate;
                 if (item.Error != null)
@@ -259,7 +511,7 @@ namespace Stunts
                     continue;
                 }
 
-                var flags = item.Flags = item.Cached?.Flags ?? Flags(item.Syntax, item.Updated);
+                var flags = item.Cached != null ? (item.Flags = item.Cached.Flags) : item.Flags;
                 if ((flags & StuntCacheFlags.Unchanged) != 0)
                     continue;
 
@@ -282,48 +534,77 @@ namespace Stunts
                     continue;
                 }
 
-                var stunt = item.Stunt = item.Cached is StuntCacheEntry cached
-                    ? new GeneratedStunt(item.Name, item.ShortName, candidate, source, null) { Code = cached.Code }
+                var precomputedCode = item.Cached?.Code ?? item.DirectCode;
+                var stunt = item.Stunt = precomputedCode != null
+                    ? new GeneratedStunt(item.Name, item.ShortName, candidate, source, null) { Code = precomputedCode }
                     : new GeneratedStunt(item.Name, item.ShortName, candidate, source, item.Updated);
-                foreach (var requester in item.Requesters)
-                    stunt.Assemblies.Add(requester);
+                for (var r = 0; r < item.Requesters.Count; r++)
+                    stunt.Assemblies.Add(item.Requesters[r]);
                 generated.Add(stunt);
 
-                foreach (var iface in item.Defaults)
+                if (item.Defaults.Count > 0)
                 {
-                    var defaultName = DefaultImplementation.FullName(context, iface);
-                    if (defaults.Add(defaultName))
-                        pendingDefaults.Add((iface, defaultName));
+                    foreach (var iface in item.Defaults)
+                    {
+                        var defaultName = DefaultImplementation.FullName(context, iface);
+                        if (defaults.Add(defaultName))
+                            pendingDefaults.Add((iface, defaultName));
+                    }
                 }
             }
 
+            List<KeyValuePair<string, StuntCacheEntry>>? toPersist = cache == null ? null : new List<KeyValuePair<string, StuntCacheEntry>>();
+
             if (pendingDefaults.Count > 0)
             {
+                var defaultKeys = cache == null ? null : new string[pendingDefaults.Count];
+                var defaultCached = cache == null ? null : new StuntCacheEntry?[pendingDefaults.Count];
+                if (cache != null)
+                {
+                    for (var i = 0; i < pendingDefaults.Count; i++)
+                        defaultKeys![i] = fingerprint!.Default(pendingDefaults[i].Interface, pendingDefaults[i].Name);
+                    defaultCached = cache.GetBatch(defaultKeys!, context.CancellationToken);
+                }
+
                 var defaultCodes = new string[pendingDefaults.Count];
+                var newDefaults = cache == null ? null : new StuntCacheEntry?[pendingDefaults.Count];
                 Parallel.For(0, pendingDefaults.Count, parallel, index =>
                 {
-                    var (iface, defaultName) = pendingDefaults[index];
-                    var defaultKey = fingerprint?.Default(iface, defaultName);
-                    if (defaultKey == null || cache!.Get(defaultKey)?.Code is not string code)
+                    if (defaultCached?[index]?.Code is string cachedCode)
                     {
-                        code = Format(context, SyntaxText.Emit(
-                            DefaultImplementation.Driver.Process(DefaultImplementation.CreateSyntax(context, iface), context)), pretty, profile);
-                        if (defaultKey != null)
-                            cache!.Add(defaultKey, new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), code));
+                        defaultCodes[index] = cachedCode;
+                        return;
                     }
 
+                    var (iface, _) = pendingDefaults[index];
+                    var code = canDirectEmit
+                        ? DirectStuntEmitter.TryEmitDefaultImplementation(context, iface, languageVersion, emitCache)
+                        : null;
+                    code ??= Format(context, SyntaxText.Emit(
+                        DefaultImplementation.Driver.Process(DefaultImplementation.CreateSyntax(context, iface), context)), pretty, profile);
+
                     defaultCodes[index] = code;
+                    if (cache != null)
+                    {
+                        var entry = new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), code);
+                        cache.Remember(defaultKeys![index], entry);
+                        newDefaults![index] = entry;
+                    }
                 });
 
                 for (var index = 0; index < pendingDefaults.Count; index++)
+                {
                     AddSource(context, pendingDefaults[index].Name, defaultCodes[index], hintNames);
+                    if (newDefaults?[index] is StuntCacheEntry entry)
+                        toPersist!.Add(new KeyValuePair<string, StuntCacheEntry>(defaultKeys![index], entry));
+                }
             }
 
             profile.Mark();
             string? registrations = null;
             if (generated.Count > 0)
             {
-                if (((CSharpParseOptions)context.ParseOptions).LanguageVersion < LanguageVersion.CSharp9)
+                if (languageVersion < LanguageVersion.CSharp9)
                     context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.LanguageVersionNotSupported, generated[0].Source.GetLocation()));
                 else
                     registrations = StuntRegistrations.Register(context, closure, generated);
@@ -332,13 +613,30 @@ namespace Stunts
 
             profile.Mark();
             var emitted = new string[generated.Count];
-            Parallel.For(0, generated.Count, parallel, index =>
+            var needsEmit = false;
+            for (var index = 0; index < generated.Count; index++)
             {
                 var stunt = generated[index];
-                emitted[index] = stunt.Text = stunt.Code == null ? Format(context, SyntaxText.Emit(stunt.Syntax!), pretty, profile) :
-                    // A cached tree is parsed text, so it already has its whitespace.
-                    stunt.Rewritten ? stunt.Syntax!.ToFullString() : stunt.Code;
-            });
+                if (stunt.Code != null && !stunt.Rewritten)
+                    emitted[index] = stunt.Text = stunt.Code;
+                else
+                    needsEmit = true;
+            }
+
+            if (needsEmit)
+            {
+                Parallel.For(0, generated.Count, parallel, index =>
+                {
+                    var stunt = generated[index];
+                    if (emitted[index] != null)
+                        return;
+
+                    emitted[index] = stunt.Text = stunt.Code == null
+                        ? Format(context, SyntaxText.Emit(stunt.Syntax!), pretty, profile)
+                        // A cached or directly emitted tree that had forwarders nested in it already has its whitespace.
+                        : stunt.Syntax!.ToFullString();
+                });
+            }
             profile.Add(ref profile.Normalize);
 
             for (var index = 0; index < generated.Count; index++)
@@ -347,14 +645,43 @@ namespace Stunts
             if (cache != null)
             {
                 profile.Mark();
-                Parallel.ForEach(pending.Where(item => item.Cached == null && item.Error == null), parallel, item =>
+                var persistItems = new List<PendingStunt>();
+                for (var i = 0; i < pending.Count; i++)
                 {
-                    // Registration nests forwarders in some stunts. The entry keeps the text before that.
-                    var code = item.Stunt == null ? null :
-                        item.Stunt.Rewritten ? Format(context, SyntaxText.Emit(item.Updated), pretty, profile) :
-                        item.Stunt.Text;
-                    cache.Add(item.Key!, new StuntCacheEntry(item.Flags, item.Defaults.Select(StuntFingerprint.Name).ToArray(), code));
-                });
+                    var item = pending[i];
+                    if (item.Cached == null && item.Error == null)
+                        persistItems.Add(item);
+                }
+
+                if (persistItems.Count > 0)
+                {
+                    var entries = new KeyValuePair<string, StuntCacheEntry>[persistItems.Count];
+                    Parallel.For(0, persistItems.Count, parallel, i =>
+                    {
+                        var item = persistItems[i];
+                        // Registration nests forwarders in some stunts. The entry keeps the text before that.
+                        string? code;
+                        if (item.Stunt == null)
+                            code = null;
+                        else if (item.DirectCode != null)
+                            code = item.DirectCode;
+                        else if (item.Stunt.Rewritten)
+                            code = Format(context, SyntaxText.Emit(item.Updated!), pretty, profile);
+                        else
+                            code = item.Stunt.Text;
+
+                        entries[i] = new KeyValuePair<string, StuntCacheEntry>(
+                            item.Key!,
+                            new StuntCacheEntry(item.Flags, DefaultNames(item.Defaults), code));
+                    });
+
+                    for (var i = 0; i < entries.Length; i++)
+                        toPersist!.Add(entries[i]);
+                }
+
+                if (toPersist!.Count > 0)
+                    cache.AddBatch(toPersist, context.CancellationToken);
+
                 profile.Add(ref profile.Cache);
                 profile.Hits = cache.Hits;
                 profile.Misses = cache.Misses;
@@ -363,39 +690,54 @@ namespace Stunts
             if (registrations != null)
                 context.AddSource(UniqueHintName("Stunts.Generated." + StuntRegistrations.ClassName(closure), hintNames), SourceText.From(registrations, Encoding.UTF8));
 
-            if (StuntRegistrations.Definitions(context, closure, StuntDiscovery.GetGeneratorMethods(context, closure, discovered)) is string definitions)
+            if (StuntRegistrations.Definitions(context, closure, StuntDiscovery.GetGeneratorMethods(context, closure, discovered, models)) is string definitions)
                 context.AddSource(UniqueHintName(closure.DefinitionsTypeName, hintNames), SourceText.From(definitions, Encoding.UTF8));
 
             profile.Write(generated.Count);
         }
 
-        // Source types have to be bound with the user compilation. Metadata types
-        // bind from references alone, so the generated tree can stay on a treeless compilation.
-        static bool MetadataTypes(INamedTypeSymbol[] types)
+        static TypeValidation ValidateType(INamedTypeSymbol type, Compilation compilation)
         {
-            foreach (var type in types)
-            {
-                if (!MetadataType(type))
-                    return false;
-            }
-
-            return true;
+            var staticAbstract = InterfaceImplementation.StaticAbstractMember(type);
+            var fileLocal = InterfaceImplementation.FileLocalType(type);
+            var inaccessible = InterfaceImplementation.InaccessibleMember(type, compilation);
+            var unsupported = RuntimeSignature.UnsupportedInfo(type, compilation);
+            var isSealedClass = type.TypeKind == TypeKind.Class && type.IsSealed;
+            var isMetadata = MetadataType(type, compilation);
+            return new TypeValidation(staticAbstract, fileLocal, inaccessible, unsupported, isSealedClass, isMetadata);
         }
 
-        static bool MetadataType(ITypeSymbol type)
+        static string[] DefaultNames(HashSet<INamedTypeSymbol> defaults)
+        {
+            if (defaults.Count == 0)
+                return Array.Empty<string>();
+
+            var names = new string[defaults.Count];
+            var i = 0;
+            foreach (var iface in defaults)
+                names[i++] = StuntFingerprint.Name(iface);
+            return names;
+        }
+
+        // Source types in the current compilation have to be bound with the user compilation.
+        // Metadata and referenced-project types bind from references alone, so the generated tree
+        // can stay on a treeless compilation.
+        static bool MetadataType(ITypeSymbol type, Compilation compilation)
         {
             if (type.TypeKind is TypeKind.Error or TypeKind.TypeParameter or TypeKind.Dynamic)
                 return false;
             if (type is IArrayTypeSymbol array)
-                return MetadataType(array.ElementType);
+                return MetadataType(array.ElementType, compilation);
             if (type is not INamedTypeSymbol named)
                 return true;
-            if (named.DeclaringSyntaxReferences.Length > 0)
+            if (named.DeclaringSyntaxReferences.Length > 0 &&
+                SymbolEqualityComparer.Default.Equals(named.ContainingAssembly, compilation.Assembly))
                 return false;
 
-            foreach (var argument in named.TypeArguments)
+            var args = named.TypeArguments;
+            for (var i = 0; i < args.Length; i++)
             {
-                if (!MetadataType(argument))
+                if (!MetadataType(args[i], compilation))
                     return false;
             }
 
@@ -409,14 +751,19 @@ namespace Stunts
             var ambiguous = new HashSet<string>(StringComparer.Ordinal);
             var identities = new Dictionary<string, string>(StringComparer.Ordinal);
             var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-            foreach (var item in pending)
+            for (var p = 0; p < pending.Count; p++)
             {
-                foreach (var type in item.Candidate)
+                var candidate = pending[p].Candidate;
+                for (var c = 0; c < candidate.Length; c++)
                 {
-                    foreach (var iface in type.TypeKind == TypeKind.Interface ? type.AllInterfaces.Add(type) : type.AllInterfaces)
+                    var type = candidate[c];
+                    var allIfaces = type.AllInterfaces;
+                    var checkSelf = type.TypeKind == TypeKind.Interface;
+                    var total = allIfaces.Length + (checkSelf ? 1 : 0);
+                    for (var i = 0; i < total; i++)
                     {
-                        if (!iface.IsGenericType || !visited.Add(iface) ||
-                            !iface.GetMembers().Any(member => !member.IsStatic && !member.IsAbstract && member.Kind is SymbolKind.Method or SymbolKind.Property or SymbolKind.Event))
+                        var iface = i < allIfaces.Length ? allIfaces[i] : type;
+                        if (!iface.IsGenericType || !visited.Add(iface) || !HasDefaultMember(iface))
                             continue;
 
                         var name = naming.GetDefaultImplementationFullName(iface);
@@ -430,6 +777,19 @@ namespace Stunts
             }
 
             return ambiguous;
+        }
+
+        static bool HasDefaultMember(INamedTypeSymbol iface)
+        {
+            var members = iface.GetMembers();
+            for (var i = 0; i < members.Length; i++)
+            {
+                var member = members[i];
+                if (!member.IsStatic && !member.IsAbstract && member.Kind is SymbolKind.Method or SymbolKind.Property or SymbolKind.Event)
+                    return true;
+            }
+
+            return false;
         }
 
         static INamedTypeSymbol? GenericContainer(INamedTypeSymbol type)
@@ -470,55 +830,140 @@ namespace Stunts
 
         static StuntCacheFlags Flags(SyntaxNode syntax, SyntaxNode updated)
         {
-            if (syntax.IsEquivalentTo(updated))
+            if (ReferenceEquals(syntax, updated))
+                return StuntCacheFlags.Unchanged;
+
+            // Avoid walking every token of huge rewritten trees when member count already changed.
+            if (TopMemberCount(syntax) == TopMemberCount(updated) && syntax.IsEquivalentTo(updated))
                 return StuntCacheFlags.Unchanged;
 
             var flags = StuntCacheFlags.NoConstructor;
-            foreach (var node in updated.DescendantNodes())
-            {
-                if (node is MethodDeclarationSyntax { TypeParameterList: not null })
-                    flags |= StuntCacheFlags.GenericMethods;
-                else if (node is ConstructorDeclarationSyntax constructor && !constructor.Modifiers.Any(SyntaxKind.StaticKeyword))
-                    flags &= ~StuntCacheFlags.NoConstructor;
-            }
+            ScanMemberFlags(updated, ref flags);
 
-            if (updated.GetAnnotatedNodes("Stunts.AotQueryable").Any())
+            if (updated.ContainsAnnotations && updated.GetAnnotatedNodes("Stunts.AotQueryable").Any())
                 flags |= StuntCacheFlags.AotQueryable;
 
             return flags;
+        }
+
+        static int TopMemberCount(SyntaxNode node)
+        {
+            var count = 0;
+            if (node is CompilationUnitSyntax unit)
+                CountMembers(unit.Members, ref count);
+            return count;
+
+            static void CountMembers(SyntaxList<MemberDeclarationSyntax> members, ref int total)
+            {
+                for (var i = 0; i < members.Count; i++)
+                {
+                    total++;
+                    switch (members[i])
+                    {
+                        case BaseNamespaceDeclarationSyntax ns:
+                            CountMembers(ns.Members, ref total);
+                            break;
+                        case TypeDeclarationSyntax type:
+                            CountMembers(type.Members, ref total);
+                            break;
+                    }
+                }
+            }
+        }
+
+        static void ScanMemberFlags(SyntaxNode node, ref StuntCacheFlags flags)
+        {
+            if (node is CompilationUnitSyntax unit)
+                ScanMembers(unit.Members, ref flags);
+
+            static void ScanMembers(SyntaxList<MemberDeclarationSyntax> members, ref StuntCacheFlags flags)
+            {
+                for (var i = 0; i < members.Count; i++)
+                {
+                    switch (members[i])
+                    {
+                        case BaseNamespaceDeclarationSyntax ns:
+                            ScanMembers(ns.Members, ref flags);
+                            break;
+                        case TypeDeclarationSyntax type:
+                            ScanMembers(type.Members, ref flags);
+                            break;
+                        case MethodDeclarationSyntax { TypeParameterList: not null }:
+                            flags |= StuntCacheFlags.GenericMethods;
+                            break;
+                        case ConstructorDeclarationSyntax ctor when !ctor.Modifiers.Any(SyntaxKind.StaticKeyword):
+                            flags &= ~StuntCacheFlags.NoConstructor;
+                            break;
+                    }
+                }
+            }
         }
 
         // The names in the text of a stunt that depend on the other stunts of the generation: its own,
         // and those of the default implementation classes of its interfaces that collide.
         static string CachedNames(ProcessorContext context, PendingStunt item)
         {
+            if (context.AmbiguousDefaultImplementations.Count == 0)
+                return item.Name;
+
             var names = new StringBuilder(item.Name);
-            if (context.AmbiguousDefaultImplementations.Count > 0)
+            var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            for (var c = 0; c < item.Candidate.Length; c++)
             {
-                foreach (var iface in item.Candidate.Concat(item.Candidate.SelectMany(type => type.AllInterfaces))
-                    .Where(type => type.TypeKind == TypeKind.Interface).Distinct(SymbolEqualityComparer.Default).Cast<INamedTypeSymbol>())
+                var type = item.Candidate[c];
+                if (type.TypeKind == TypeKind.Interface && seen.Add(type))
+                    AppendIfAmbiguous(context, type, names);
+                var allIfaces = type.AllInterfaces;
+                for (var i = 0; i < allIfaces.Length; i++)
                 {
-                    var name = DefaultImplementation.FullName(context, iface);
-                    if (name != context.NamingConvention.GetDefaultImplementationFullName(iface))
-                        names.Append('|').Append(name);
+                    if (seen.Add(allIfaces[i]))
+                        AppendIfAmbiguous(context, allIfaces[i], names);
                 }
             }
 
             return names.ToString();
+
+            static void AppendIfAmbiguous(ProcessorContext ctx, INamedTypeSymbol iface, StringBuilder sb)
+            {
+                var name = DefaultImplementation.FullName(ctx, iface);
+                if (name != ctx.NamingConvention.GetDefaultImplementationFullName(iface))
+                    sb.Append('|').Append(name);
+            }
         }
 
         // Finds the interfaces whose default implementation class a stunt calls, by name, among its types.
         static HashSet<INamedTypeSymbol>? ResolveDefaults(IEnumerable<string> names, INamedTypeSymbol[] candidate)
         {
             var defaults = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-            INamedTypeSymbol[]? interfaces = null;
+            List<INamedTypeSymbol>? interfaces = null;
             foreach (var name in names)
             {
-                interfaces ??= candidate.Concat(candidate.SelectMany(type => type.AllInterfaces)).ToArray();
-                if (interfaces.FirstOrDefault(type => StuntFingerprint.Name(type) == name) is not INamedTypeSymbol iface)
+                if (interfaces == null)
+                {
+                    interfaces = new List<INamedTypeSymbol>(candidate.Length + 4);
+                    for (var c = 0; c < candidate.Length; c++)
+                    {
+                        interfaces.Add(candidate[c]);
+                        var all = candidate[c].AllInterfaces;
+                        for (var i = 0; i < all.Length; i++)
+                            interfaces.Add(all[i]);
+                    }
+                }
+
+                INamedTypeSymbol? match = null;
+                for (var i = 0; i < interfaces.Count; i++)
+                {
+                    if (StuntFingerprint.Name(interfaces[i]) == name)
+                    {
+                        match = interfaces[i];
+                        break;
+                    }
+                }
+
+                if (match == null)
                     return null;
 
-                defaults.Add(iface);
+                defaults.Add(match);
             }
 
             return defaults;

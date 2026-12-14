@@ -2,13 +2,104 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 using Stunts.CodeAnalysis;
 using Stunts.Processors;
 
 namespace Stunts
 {
+    sealed class GeneratedSource : IEquatable<GeneratedSource>
+    {
+        public GeneratedSource(string hintName, string text)
+            => (HintName, Text) = (hintName, text);
+
+        public string HintName { get; }
+
+        public string Text { get; }
+
+        public bool Equals(GeneratedSource? other)
+        {
+            if (ReferenceEquals(this, other))
+                return true;
+            if (other is null || HintName != other.HintName || Text.Length != other.Text.Length)
+                return false;
+            return ReferenceEquals(Text, other.Text) || string.Equals(Text, other.Text, StringComparison.Ordinal);
+        }
+
+        public override bool Equals(object? obj) => Equals(obj as GeneratedSource);
+
+        public override int GetHashCode()
+            => unchecked((StringComparer.Ordinal.GetHashCode(HintName) * 397) ^ Text.Length);
+    }
+
+    sealed class GeneratedOutput : IEquatable<GeneratedOutput>
+    {
+        public static readonly GeneratedOutput Empty = new(ImmutableArray<GeneratedSource>.Empty, ImmutableArray<Diagnostic>.Empty);
+
+        public GeneratedOutput(ImmutableArray<GeneratedSource> sources, ImmutableArray<Diagnostic> diagnostics)
+            => (Sources, Diagnostics) = (sources, diagnostics);
+
+        public ImmutableArray<GeneratedSource> Sources { get; }
+
+        public ImmutableArray<Diagnostic> Diagnostics { get; }
+
+        public bool Equals(GeneratedOutput? other)
+        {
+            if (ReferenceEquals(this, other))
+                return true;
+            if (other is null || Sources.Length != other.Sources.Length || Diagnostics.Length != other.Diagnostics.Length)
+                return false;
+
+            for (var i = 0; i < Sources.Length; i++)
+            {
+                if (!Sources[i].Equals(other.Sources[i]))
+                    return false;
+            }
+
+            for (var i = 0; i < Diagnostics.Length; i++)
+            {
+                if (!Diagnostics[i].Equals(other.Diagnostics[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        public override bool Equals(object? obj) => Equals(obj as GeneratedOutput);
+
+        public override int GetHashCode()
+            => unchecked((Sources.Length * 397) ^ Diagnostics.Length);
+    }
+
+    sealed class EquatableDiagnostics : IEquatable<EquatableDiagnostics>
+    {
+        public EquatableDiagnostics(ImmutableArray<Diagnostic> items) => Items = items;
+
+        public ImmutableArray<Diagnostic> Items { get; }
+
+        public bool Equals(EquatableDiagnostics? other)
+        {
+            if (ReferenceEquals(this, other))
+                return true;
+            if (other is null || Items.Length != other.Items.Length)
+                return false;
+            for (var i = 0; i < Items.Length; i++)
+            {
+                if (!Items[i].Equals(other.Items[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        public override bool Equals(object? obj) => Equals(obj as EquatableDiagnostics);
+
+        public override int GetHashCode() => Items.Length;
+    }
+
     /// <summary>
     /// Main incremental source generator for stunts. Can also be consumed from within other
     /// source generators that wish to customize the process for their own flavors of stunts.
@@ -147,7 +238,27 @@ namespace Stunts
                 .Combine(discovered)
                 .Combine(providerNodes);
 
-            context.RegisterSourceOutput(inputs, Execute);
+            var generated = inputs
+                .Select(Execute)
+                .WithTrackingName("StuntGeneration");
+
+            var sources = generated
+                .SelectMany(static (output, _) => output.Sources)
+                .WithTrackingName("StuntSources");
+
+            context.RegisterSourceOutput(sources, static (ctx, source) =>
+                ctx.AddSource(source.HintName, SourceText.From(source.Text, Encoding.UTF8)));
+
+            var diagnostics = generated
+                .Select(static (output, _) => new EquatableDiagnostics(output.Diagnostics))
+                .WithTrackingName("StuntDiagnostics");
+
+            context.RegisterSourceOutput(diagnostics, static (ctx, batch) =>
+            {
+                var items = batch.Items;
+                for (var i = 0; i < items.Length; i++)
+                    ctx.ReportDiagnostic(items[i]);
+            });
         }
 
         /// <summary>
@@ -193,9 +304,9 @@ namespace Stunts
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        void Execute(
-            SourceProductionContext context,
-            (((((Compilation Compilation, ParseOptions ParseOptions) Left, AnalyzerConfigOptionsProvider Options) Left, ImmutableArray<AdditionalText> AdditionalFiles) Left, ImmutableArray<DiscoveredNode> Discovered) Left, ImmutableArray<DiscoveredProviderNode> ProviderNodes) input)
+        GeneratedOutput Execute(
+            (((((Compilation Compilation, ParseOptions ParseOptions) Left, AnalyzerConfigOptionsProvider Options) Left, ImmutableArray<AdditionalText> AdditionalFiles) Left, ImmutableArray<DiscoveredNode> Discovered) Left, ImmutableArray<DiscoveredProviderNode> ProviderNodes) input,
+            CancellationToken cancellationToken)
         {
             var compilation = input.Left.Left.Left.Left.Compilation;
             var parseOptions = input.Left.Left.Left.Left.ParseOptions;
@@ -209,43 +320,48 @@ namespace Stunts
             if (BuildProperties.StuntsAnalyzerDir(options.GlobalOptions) is string analyzerDir)
                 DependencyResolver.AddSearchPath(analyzerDir);
 
-            ExecutePipeline(context, compilation, parseOptions, options, additionalFiles, discovered, providerNodes);
+            return ExecutePipeline(compilation, parseOptions, options, additionalFiles, discovered, providerNodes, cancellationToken);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        void ExecutePipeline(
-            SourceProductionContext context,
+        GeneratedOutput ExecutePipeline(
             Compilation compilation,
             ParseOptions parseOptions,
             AnalyzerConfigOptionsProvider options,
             ImmutableArray<AdditionalText> additionalFiles,
             ImmutableArray<DiscoveredNode> discovered,
-            ImmutableArray<DiscoveredProviderNode> providerNodes)
+            ImmutableArray<DiscoveredProviderNode> providerNodes,
+            CancellationToken cancellationToken)
         {
             var generatorAttr = compilation.GetTypeByMetadataName(GeneratorAttribute.FullName);
             if (generatorAttr == null)
             {
-                context.ReportDiagnostic(
-                    Diagnostic.Create(
+                return new GeneratedOutput(
+                    ImmutableArray<GeneratedSource>.Empty,
+                    ImmutableArray.Create(Diagnostic.Create(
                         StuntDiagnostics.GeneratorAttributeNotFound,
                         null,
-                        GeneratorAttribute.FullName));
-                return;
+                        GeneratorAttribute.FullName)));
             }
+
+            var sources = ImmutableArray.CreateBuilder<GeneratedSource>();
+            var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
             var processorContext = new ProcessorContext(
                 compilation,
                 parseOptions,
                 options,
                 additionalFiles,
-                context.AddSource,
-                context.ReportDiagnostic,
-                context.CancellationToken)
+                (hintName, sourceText) => sources.Add(new GeneratedSource(hintName, sourceText.ToString())),
+                diagnostics.Add,
+                cancellationToken)
             {
                 NamingConvention = NamingConvention,
             };
 
             StuntPipeline.Execute(this, processorContext, discovered, providerNodes, candidateProviders);
+
+            return new GeneratedOutput(sources.ToImmutable(), diagnostics.ToImmutable());
         }
     }
 }

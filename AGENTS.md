@@ -334,12 +334,26 @@ with `InternalsVisibleTo` from the library, get `CS0436` for `Stunt`, `StuntRefe
 ## Generator execution
 
 `StuntGenerator` (`src/Stunts.CompiledProxy`) implements `IIncrementalGenerator` (decomposed into
-`StuntDiscovery`, `StuntPipeline`, `StuntRegistrations`, `CSharpFormatter`, `SyntaxText`,
-instance-scoped `GenProfile`, and `CSharpRewrite` + `HolderEmitter`/`ForwardingEmitter`).
+`StuntDiscovery`, `StuntPipeline`, `DirectStuntEmitter`, `StuntRegistrations`, `CSharpFormatter`,
+`SyntaxText`, instance-scoped `GenProfile`, and `CSharpRewrite` + `HolderEmitter`/`ForwardingEmitter`).
 Custom candidate discovery plugs in via `IStuntCandidatesProvider` and
 `StuntGenerator.WithCandidateProvider`. `ProcessorContext` is decoupled from
 `GeneratorExecutionContext` so processors work uniformly across incremental generation and unit
 tests. Generated line endings are normalized to `\n`.
+
+For the standard built-in processor pipeline (`DirectStuntEmitter.CanEmit`), `DirectStuntEmitter`
+emits complete C# stunt sources and `DefaultIFoo` helpers directly from Roslyn symbols using pooled
+`StringBuilder`s and a per-run `DirectEmitCache` (type display names and attribute metadata),
+skipping intermediate syntax tree scaffolding, derived compilations, multi-pass AST rewriting, and
+formatting; rare edge cases (such as base-class + overlapping interface matching, diamond DIM
+conflicts, half-DIM properties/events, and complex ref/pointer indexers) transparently fall back to
+`SyntaxProcessorDriver`. `StuntDiscovery` scans referenced PE assemblies for `[StuntGenerator]`
+wrapper names directly via `System.Reflection.Metadata.MetadataReader` (cached per module MVID,
+filtering inaccessible/internal types in P2P references) and binds call sites in parallel.
+`StuntPipeline` validates each distinct candidate type once in parallel and `StuntRegistrations`
+generates top-level registrations in parallel. `StuntGenerator.Initialize` splits outputs into
+equatable `StuntGeneration` → `StuntSources` and `StuntDiagnostics` steps so Roslyn caches
+unchanged generated trees across incremental edits.
 
 ### Generator API
 
@@ -410,10 +424,14 @@ multiple matching constructors throw `MissingMethodException`/`AmbiguousMatchExc
 `IStuntFactory.CreateStunt` intentionally stays `Type`-based: downstream libraries (e.g.
 Moq-like recursive mocks) create stunts from runtime `Type`s.
 
-`CSharpAot` runs after pipeline rewriting. It roots closed invocation metadata, annotates the
-exact `GetCurrentMethod` callers, and emits typed default factories in a static constructor.
-Factory selection must preserve user registrations, `DefaultValueProvider.Unregister`, and virtual
-provider fallbacks. Static constructors do not count as available instance constructors during generation.
+`CSharpAot` (and `DirectStuntEmitter` on the fast path) runs after pipeline rewriting. It roots
+closed invocation metadata, annotates the exact `GetCurrentMethod` callers (skipping
+`IStunt.Behaviors`), and emits typed default factories in a static constructor only for types whose
+AOT default differs from `null` (value types, arrays, `Array`, `Task<T>`, `ValueTask<T>`,
+`IEnumerable<T>`, `ValueTuple<...>`, and `IQueryable`/`IQueryable<T>`, plus `AsyncRegistry`
+adapters). Factory selection must preserve user registrations, `DefaultValueProvider.Unregister`,
+and virtual provider fallbacks. Static constructors do not count as available instance constructors
+during generation.
 
 `PublishAot`, `IsAotCompatible`, and `EnableAotAnalyzer` are compiler-visible properties.
 `ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts; `ST015`
@@ -529,12 +547,17 @@ The root is the git `SourceRoot` without `NestedRoot` from `InitializeSourceCont
 (as in ThisAssembly.Git): the repository containing the project, so worktrees and submodules get
 their own.
 `EnableStuntsCache=false` clears it. Without the property (unit tests, other hosts) nothing is
-cached. Entries live in a folder per generator version (`StuntFingerprint.Version`: the MVIDs of
-the generator, Roslyn, and processor assemblies), one content-addressed `.stunt` file per key,
-written to a temporary file and renamed so concurrent builds never read partial entries. A
-bounded in-memory copy, keyed by path, serves later compilations in the same compiler server.
-Pruning runs at most daily: entries not read for 30 days, other versions' folders not written
-for 7.
+cached. Entries live in a folder per generator version (`StuntFingerprint.Version`: format version plus the
+MVIDs of the generator, Roslyn, and processor assemblies), stored in lock-free Deflate-compressed
+binary pack files (`.spack`, magic `SPK1`, with a trailing key/offset/length index). `AddBatch`
+writes all misses of a compilation into a single temporary `.spack.tmp` file and atomically renames
+it, avoiding thousands of small NTFS files; `GetBatch` resolves hits from a process-wide in-memory
+LRU cache (`DefaultMemoryBudget = 256M` chars) first, then opens each referenced pack file once in
+ascending offset order with coalesced sequential reads and parallel decompression. Inside
+`VBCSCompiler`, newly generated stunts are placed into the shared in-memory cache immediately so
+concurrent projects pick them up via `TryGetMemory`. Pruning runs at most daily: entries not read
+for 30 days, temporary files older than 1 day, other versions' folders not written for 7 days, and
+compaction when more than 64 `.spack` files accumulate in a version directory.
 
 `StuntFingerprint` keys hash the compilation-wide inputs processors read (generator
 configuration, each processor's `IConfiguredSyntaxProcessor.Configuration` (such as the
@@ -542,14 +565,18 @@ configuration, each processor's `IConfiguredSyntaxProcessor.Configuration` (such
 unsafe and metadata import options, pretty-printing, the corlib
 identity, and the accessibility of the optional attributes the generated code uses, looked up
 in the compilation the stunt binds against: the treeless one for metadata-only stunts), plus
-each candidate type's declaration: attributes, containers, base types, interfaces, and every
-member signature, including inherited ones and overridden members. Types used by those
+each candidate type's declaration: attributes, containers, base types, interfaces, and the member
+signatures that affect stunt generation (skipping private/static fields, private non-explicit
+members, static interface members, and attribute/type-reference hashing on plain non-virtual class
+members), using direct type-id formatting and thread-static `SHA256` buffers. Types used by those
 signatures contribute their identity, kind, flags, accessibility, bases, interfaces, and
-delegate signature, but not their members; attribute classes also contribute the
-`AttributeUsage` of their base chain and the accessibility of named arguments' members.
+delegate signature, but not their members; attribute classes (normalized without nullable
+annotations) also contribute the `AttributeUsage` of their base chain and the accessibility of
+named arguments' members.
 Stunt keys also include the stunt's full name and the colliding default implementation names its
 interfaces use, since collisions with the other stunts of a generation change them; default
-implementation keys include their class name.
+implementation keys include their class name. On the direct-emitter path, `EmitCompilerGeneratedFiles`
+does not change output formatting, so projects with different settings share cache entries.
 Processors from other assemblies disable the cache, since their inputs are unknown, unless they are
 marked `[SyntaxOnlyProcessor]` (they rewrite syntax and do not bind it). `SyntaxOnlyProcessorAnalyzer`
 (`ST022`, an error) enforces that: inside such a type (nested types included) it reports

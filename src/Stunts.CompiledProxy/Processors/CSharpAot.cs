@@ -61,8 +61,10 @@ namespace Stunts.Processors
                 var name = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 var expression = $"default({name})";
                 var fallback = expression;
+                var needsRegistration = false;
                 if (type is IArrayTypeSymbol array)
                 {
+                    needsRegistration = true;
                     Register(array.ElementType);
                     expression = EmptyArray(array);
                 }
@@ -73,30 +75,59 @@ namespace Stunts.Processors
                     var definition = named.OriginalDefinition.ToDisplayString();
                     var arguments = named.TypeArguments.Select(argument => argument.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).ToArray();
                     if (named.SpecialType == SpecialType.System_Array)
+                    {
+                        needsRegistration = true;
                         expression = "throw new global::System.ArgumentException(\"type\")";
+                    }
                     else if (definition == "System.Threading.Tasks.Task<TResult>")
+                    {
+                        needsRegistration = true;
                         expression = $"global::System.Threading.Tasks.Task.FromResult(provider.GetDefault<{arguments[0]}>())";
+                    }
                     else if (definition == "System.Threading.Tasks.ValueTask<TResult>")
+                    {
+                        needsRegistration = true;
                         expression = $"new {name}(provider.GetDefault<{arguments[0]}>())";
+                    }
                     else if (definition == "System.Collections.Generic.IEnumerable<T>")
+                    {
+                        needsRegistration = true;
                         expression = EmptyArray(context.Compilation.CreateArrayTypeSymbol(named.TypeArguments[0]));
+                    }
                     else if (named.Name == "ValueTuple" && named.ContainingNamespace.ToDisplayString() == "System" && arguments.Length > 0)
+                    {
+                        needsRegistration = true;
                         expression = $"new global::System.ValueTuple<{string.Join(", ", arguments)}>({string.Join(", ", arguments.Select(argument => $"provider.GetDefault<{argument}>()"))})";
+                    }
                     else if (named.ContainingNamespace.ToDisplayString() == "System.Linq" && named.Name == "IQueryable")
                     {
+                        needsRegistration = true;
                         usesQueryable = true;
                         expression = "throw new global::System.NotSupportedException(\"Queryable defaults require dynamic code. Register a typed DefaultValueProvider factory for Native AOT.\")";
                     }
-                    else if (named.IsValueType && named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
-                        expression = $"new {name}()";
+                    else if (named.IsValueType)
+                    {
+                        needsRegistration = true;
+                        if (named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                            expression = $"new {name}()";
+                    }
+
                     if (named.IsValueType && !named.IsTupleType && named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
                         fallback = $"new {name}()";
                 }
-                registrations.Add(ParseStatement($"global::Stunts.DefaultValueProvider.RegisterGenerated<{name}>(provider => {expression}, () => {fallback});"));
+
+                if (needsRegistration)
+                    registrations.Add(ParseStatement($"global::Stunts.DefaultValueProvider.RegisterGenerated<{name}>(provider => {expression}, () => {fallback});"));
             }
 
             foreach (var method in symbol.GetMembers().OfType<IMethodSymbol>().Where(method => !method.IsGenericMethod && !method.IsStatic))
             {
+                if (method.MethodKind == MethodKind.PropertyGet &&
+                    method.ExplicitInterfaceImplementations.Length == 1 &&
+                    method.ExplicitInterfaceImplementations[0].ContainingType.Name == nameof(IStunt) &&
+                    method.ExplicitInterfaceImplementations[0].ContainingType.ContainingNamespace?.ToDisplayString() == "Stunts")
+                    continue;
+
                 Register(method.ReturnType);
                 RegisterAwaitable(method.ReturnType);
                 foreach (var parameter in method.Parameters.Where(parameter => parameter.RefKind == RefKind.Out))
@@ -141,6 +172,10 @@ namespace Stunts.Processors
 
             public override SyntaxNode? VisitPropertyDeclaration(PropertyDeclarationSyntax node)
             {
+                if (node.Identifier.ValueText == nameof(IStunt.Behaviors) &&
+                    node.ExplicitInterfaceSpecifier?.Name.ToString() == nameof(IStunt))
+                    return node;
+
                 if (node.ExpressionBody != null)
                     return node.WithExpressionBody(null).WithSemicolonToken(default)
                         .WithAccessorList(AccessorList(SingletonList(

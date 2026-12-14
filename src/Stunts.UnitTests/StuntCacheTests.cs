@@ -314,12 +314,12 @@ namespace Stunts.UnitTests
             Directory.CreateDirectory(oldVersionDir);
             Directory.CreateDirectory(recentVersionDir);
 
-            var staleEntry = Path.Combine(currentDir, "stale.stunt");
-            var freshEntry = Path.Combine(currentDir, "fresh.stunt");
+            var staleEntry = Path.Combine(currentDir, "stale.spack");
+            var freshEntry = Path.Combine(currentDir, "fresh.spack");
             var staleTemp = Path.Combine(currentDir, "leftover.tmp");
             var freshTemp = Path.Combine(currentDir, "inflight.tmp");
-            var oldVersionFile = Path.Combine(oldVersionDir, "old.stunt");
-            var recentVersionFile = Path.Combine(recentVersionDir, "recent.stunt");
+            var oldVersionFile = Path.Combine(oldVersionDir, "old.spack");
+            var recentVersionFile = Path.Combine(recentVersionDir, "recent.spack");
 
             var validText = new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), "class Cached { }").Write();
             File.WriteAllText(staleEntry, validText);
@@ -383,7 +383,77 @@ namespace Stunts.UnitTests
             // All entries are persisted cleanly with no orphaned temporary files.
             var versionDir = Path.Combine(cacheDir, "v-concurrent");
             Assert.Empty(Directory.GetFiles(versionDir, "*.tmp"));
-            Assert.Equal(36, Directory.GetFiles(versionDir, "*.stunt").Length);
+            Assert.NotEmpty(Directory.GetFiles(versionDir, "*.spack"));
+
+            // Every written key can be read back from disk after dropping RAM cache.
+            StuntCache.ClearMemory();
+            var reloaded = StuntCache.Create(options, "v-concurrent")!;
+            for (var i = 0; i < 4; i++)
+                Assert.Equal("// shared " + i, reloaded.Get("shared-" + i)?.Code);
+            for (var i = 0; i < 32; i++)
+                Assert.Equal("// unique " + i, reloaded.Get("unique-" + i)?.Code);
+        }
+
+        [Fact]
+        public void RejectsCorruptBinaryEntriesAndPacks()
+        {
+            var small = new StuntCacheEntry(StuntCacheFlags.GenericMethods, new[] { "global::IFoo" }, "class Small { }");
+            var large = new StuntCacheEntry(StuntCacheFlags.AotQueryable, new[] { "global::IBar", "global::IBaz" }, new string('a', 1024) + " class Large { }");
+            var empty = new StuntCacheEntry(StuntCacheFlags.NoConstructor, Array.Empty<string>(), null);
+
+            foreach (var entry in new[] { small, large, empty })
+            {
+                var encoded = entry.EncodeBinary();
+                var decoded = StuntCacheEntry.DecodeBinary(encoded, 0, encoded.Length);
+                Assert.NotNull(decoded);
+                Assert.Equal(entry.Flags, decoded!.Flags);
+                Assert.Equal(entry.Defaults, decoded.Defaults);
+                Assert.Equal(entry.Code, decoded.Code);
+                Assert.Null(StuntCacheEntry.DecodeBinary(encoded, 0, encoded.Length - 1));
+            }
+
+            Assert.Null(StuntCacheEntry.DecodeBinary(new byte[] { 0, 1, 2 }, 0, 3));
+
+            var versionDir = Path.Combine(cacheDir, "v-corrupt");
+            Directory.CreateDirectory(versionDir);
+            var corruptPack = Path.Combine(versionDir, "corrupt.spack");
+            File.WriteAllBytes(corruptPack, Encoding.ASCII.GetBytes("NOT_A_VALID_SPACK_FILE_AT_ALL"));
+            Assert.False(StuntCache.TryReadPackIndex(corruptPack, out _));
+        }
+
+        [Fact]
+        public void ReadsBatchFromDiskAndCompactsManyPacks()
+        {
+            var options = new PropertiesProvider(
+                EditorConfigOptionsProvider.Create(Array.Empty<string>()),
+                new Dictionary<string, string> { [BuildProperties.Name.StuntsCacheDir] = cacheDir }).GlobalOptions;
+            var cache = StuntCache.Create(options, "v-compact")!;
+
+            var keys = new List<string>();
+            for (var i = 0; i < 12; i++)
+            {
+                var key = "batch-key-" + i;
+                keys.Add(key);
+                cache.Add(key, new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), "// payload " + i + " " + new string('x', 400)));
+            }
+
+            var versionDir = Path.Combine(cacheDir, "v-compact");
+            Assert.Equal(12, Directory.GetFiles(versionDir, "*.spack").Length);
+
+            cache.CompactIfNeeded(threshold: 4);
+            Assert.Single(Directory.GetFiles(versionDir, "*.spack"));
+
+            StuntCache.ClearMemory();
+            var reloaded = StuntCache.Create(options, "v-compact")!;
+            var batch = reloaded.GetBatch(keys, default);
+            Assert.Equal(keys.Count, batch.Length);
+            for (var i = 0; i < keys.Count; i++)
+            {
+                Assert.NotNull(batch[i]);
+                Assert.StartsWith("// payload " + i + " ", batch[i]!.Code);
+            }
+            Assert.Equal(keys.Count, reloaded.Hits);
+            Assert.Equal(0, reloaded.Misses);
         }
 
         static string Calculator(string type) => $$"""
@@ -411,13 +481,29 @@ namespace Stunts.UnitTests
         {
             StuntCache.ClearMemory();
             var count = 0;
-            foreach (var file in Directory.EnumerateFiles(cacheDir, "*.stunt", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(cacheDir, "*.spack", SearchOption.AllDirectories))
             {
-                if (StuntCacheEntry.Read(File.ReadAllText(file)) is not { Code: string code } entry)
+                var entries = StuntCache.ReadAllEntries(file);
+                if (entries.Count == 0)
                     continue;
 
-                File.WriteAllText(file, new StuntCacheEntry(entry.Flags, entry.Defaults, code + Marker + Environment.NewLine).Write());
-                count++;
+                var updated = new List<KeyValuePair<string, StuntCacheEntry>>(entries.Count);
+                foreach (var pair in entries)
+                {
+                    if (pair.Value.Code is string code)
+                    {
+                        updated.Add(new KeyValuePair<string, StuntCacheEntry>(
+                            pair.Key,
+                            new StuntCacheEntry(pair.Value.Flags, pair.Value.Defaults, code + Marker + Environment.NewLine)));
+                        count++;
+                    }
+                    else
+                    {
+                        updated.Add(pair);
+                    }
+                }
+
+                StuntCache.RewritePack(file, updated);
             }
 
             return count;

@@ -13,6 +13,11 @@ static class RuntimeSignature
     /// stunt of the type intercepts with such a signature, or null when it has none.
     /// </summary>
     public static Diagnostic? Unsupported(INamedTypeSymbol type, Compilation compilation, Location location, bool constructors = true)
+        => UnsupportedInfo(type, compilation, constructors) is (string member, string reason)
+            ? Diagnostic.Create(StuntDiagnostics.UnsupportedRuntimeSignature, location, type.Name, member, reason)
+            : null;
+
+    public static (string Member, string Reason)? UnsupportedInfo(INamedTypeSymbol type, Compilation compilation, bool constructors = true)
     {
         foreach (var member in InterceptedMembers.Of(type, compilation.Assembly, constructors))
         {
@@ -21,8 +26,7 @@ static class RuntimeSignature
                 ReturnsHeldByRef(member) ? "returns a ref struct or pointer by reference" :
                 null;
             if (reason != null)
-                return Diagnostic.Create(
-                    StuntDiagnostics.UnsupportedRuntimeSignature, location, type.Name, member.ToDisplayString(), reason);
+                return (member.ToDisplayString(), reason);
         }
 
         return null;

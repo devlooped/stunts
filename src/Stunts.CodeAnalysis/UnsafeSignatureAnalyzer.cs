@@ -61,6 +61,18 @@ namespace Stunts.CodeAnalysis
                 if (StuntClosure.Create(start.Compilation, generatorAttribute) is not StuntClosure closure)
                     return;
 
+                // When compile-time stunts + unsafe + ref-struct holders are all enabled,
+                // neither ST009 nor ST023 can ever trigger on this compilation.
+                var global = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
+                var unsafeOff = !BuildProperties.CompileTimeStuntsAndUnsafe(global);
+                var holdersReferenced = RefStructHolders.Referenced(start.Compilation);
+                var parseOptions = start.Compilation.SyntaxTrees.FirstOrDefault()?.Options;
+                var holdersSupported = parseOptions != null &&
+                    (start.Compilation.Language != LanguageNames.CSharp ||
+                     (holdersReferenced && RefStructHolders.SupportedByLanguage(parseOptions)));
+                if (!unsafeOff && holdersSupported)
+                    return;
+
                 start.RegisterOperationAction(operation => AnalyzeInvocation(operation, closure), OperationKind.Invocation);
 
                 if (registrationAttribute == null)
