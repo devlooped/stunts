@@ -2,14 +2,63 @@
 [![OSS](https://img.shields.io/github/license/devlooped/oss.svg?color=blue)](license.txt)
 [![GitHub](https://img.shields.io/badge/-source-181717.svg?logo=GitHub)](https://github.com/devlooped/stunts)
 
-The compile-time stunt generator of [Stunts](https://www.nuget.org/packages/Stunts), as a library
-for building source generators of your own: a mocking library, a test double framework, an
-interception or AOP library that generates its own flavor of proxies.
+The compile-time stunt generator of [Stunts](https://www.nuget.org/packages/Stunts), for
+*extenders*: authors of libraries, such as [Moq](https://github.com/devlooped/moq), that build a
+source generator of their own on the Stunts code generation, to give their proxies their own API,
+names, members and behaviors. You configure the generator and add what makes your proxies
+different; it keeps doing the hard parts of generating a proxy, so you don't rewrite them.
 
 > [!NOTE]
 > You don't need this package to use Stunts. The `Stunts` package already contains this generator
 > and runs it in every C# project that references it. Install this package only in the project
 > that builds *your* source generator.
+
+## What you can build on it
+
+Each scenario is a runtime that configures behaviors on the proxies, and a generator that adds to
+the Stunts one only what the scenario needs (see [A factory or a generator?](#a-factory-or-a-generator)).
+
+- **A mocking library.** Users write `Mock.Of<ICalculator>()` and `mock.Setup(x => x.Repository.Find(1))`.
+  Your generator attribute makes `Mock.Of<T>` trigger generation, a naming convention emits
+  `ICalculatorMock`, a processor adds `IMocked` to every mock, and a candidate provider generates the
+  mock of `IRepository` that the setup implies. Setups and verification are behaviors. The
+  [example below](#example-a-moq-flavored-generator) builds it.
+- **Fakes and spies.** Users write `var orders = Spy.On<IOrderService>()` and then assert on the calls
+  it received. A processor adds an `ISpy` interface that exposes them, a `RecordingBehavior` records
+  them, and a `DefaultValueBehavior` answers them.
+- **Decorators for dependency injection.** Users write `services.AddDecorated<IOrderService, OrderService>()`.
+  A candidate provider nominates `IOrderService` from each such call, and your runtime registers a
+  proxy that forwards to `OrderService` with a `TargetBehavior`, behind logging, retries, caching or
+  authorization behaviors (`GuardBehavior` and `ObservabilityBehavior` of
+  [Stunts.Extensions](https://www.nuget.org/packages/Stunts.Extensions) among them).
+- **Typed clients of remote services.** Users write `Rpc.Client<IInventory>(channel)` against an
+  interface that has no implementation. A behavior sends the method and the arguments of each
+  invocation over the channel and returns the reply, synchronously or as the `Task` the member
+  declares.
+
+## What the generator takes care of
+
+Whatever you add, the generator still writes every proxy, in each consuming project:
+
+- An override or implementation of every member it can intercept, routed through the
+  `BehaviorPipeline`: methods, properties, indexers and events, abstract, virtual and interface
+  members, inherited ones and default interface members, generic methods with their constraints,
+  optional parameter values, and the constructors of a base class.
+- `ref`, `out` and `in` parameters, `ref` returns, ref structs and pointers, which reach your behaviors
+  through holders and come back to the caller with the values a behavior set.
+- Proxies of delegates, of nested types and of types with colliding names, with stable unique names,
+  next to the stunts of the Stunts generator and of other generators on the same compilation.
+- Generic wrappers: generic methods marked with your attribute that pass their type parameters on,
+  closed for each call site, across assemblies.
+- Native AOT: a module initializer registers a typed factory for each proxy, so none is created by
+  reflection, and the metadata the pipeline needs survives trimming.
+- Incremental generation, a generation cache shared across builds and projects, and failures kept
+  to the proxy that caused them.
+- The diagnostics of the generator, and analyzers with code fixes that you derive with your generator
+  attribute (see [Diagnostics](#diagnostics)).
+
+Your proxies are still stunts: they implement `IStunt`, so your runtime configures them with
+behaviors.
 
 ## A factory or a generator?
 
@@ -26,11 +75,6 @@ A generator of your own is for when the *generated code* must be different:
 | Your own namespace and names (`Moq.Generated.ICalculatorMock`), apart from plain stunts | `NamingConvention` |
 | Extra interfaces or members on every proxy (`IMocked`) | an `ISyntaxProcessor` |
 | Proxies for types no factory call names, such as recursive mocks | an `IStuntCandidatesProvider` |
-
-What you keep: everything Stunts generates (members routed through the `BehaviorPipeline`,
-`ref`/`out` and ref struct arguments, default interface members, generic wrappers, Native AOT
-registrations), the diagnostics of the generator and of its analyzers (see [Diagnostics](#diagnostics)), and the generation cache. Your proxies are still stunts: they
-implement `IStunt`, so your runtime configures them with behaviors.
 
 ## Example: a Moq-flavored generator
 
