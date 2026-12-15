@@ -104,13 +104,30 @@ namespace Stunts
         public static void Execute(
             StuntGenerator generator,
             ProcessorContext context,
-            ImmutableArray<DiscoveredNode> discovered,
+            ImmutableArray<DiscoveredTree> discovered,
             ImmutableArray<DiscoveredProviderNode> providerNodes,
             ImmutableArray<IStuntCandidatesProvider> providers)
         {
             var naming = generator.NamingConvention;
             var profile = context.Profile ?? GenProfile.Start();
             context = context with { Profile = profile };
+
+            var closure = StuntClosure.Create(context.Compilation, generator.GeneratorAttribute)!;
+            var models = new Dictionary<SyntaxTree, SemanticModel>();
+
+            profile.Mark();
+            var candidates = StuntDiscovery.GetStunts(context, closure, generator.RegistrationAttribute, discovered, providerNodes, providers, models);
+            profile.Add(ref profile.Discover);
+
+            var hintNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (candidates.Count == 0)
+            {
+                if (StuntRegistrations.Definitions(context, closure, StuntDiscovery.GetGeneratorMethods(context, closure, discovered, models)) is string emptyDefinitions)
+                    context.AddSource(UniqueHintName(closure.DefinitionsTypeName, hintNames), SourceText.From(emptyDefinitions, Encoding.UTF8));
+
+                profile.Write(0);
+                return;
+            }
 
             var processors = generator.Processors;
             if (!processors.Any(x => x.Phase == ProcessorPhase.Scaffold))
@@ -126,15 +143,8 @@ namespace Stunts
             var emitCache = canDirectEmit ? new DirectEmitCache() : null;
             var parallel = new ParallelOptions { CancellationToken = context.CancellationToken };
 
-            var closure = StuntClosure.Create(context.Compilation, generator.GeneratorAttribute)!;
-            var models = new Dictionary<SyntaxTree, SemanticModel>();
             var generated = new List<GeneratedStunt>();
             var defaults = new HashSet<string>(StringComparer.Ordinal);
-            var hintNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            profile.Mark();
-            var candidates = StuntDiscovery.GetStunts(context, closure, generator.RegistrationAttribute, discovered, providerNodes, providers, models);
-            profile.Add(ref profile.Discover);
 
             // Validate each distinct candidate type once (in parallel when large), then apply
             // deterministic diagnostic reporting and deduplication per call site.

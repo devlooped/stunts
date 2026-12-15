@@ -353,13 +353,22 @@ in `GenProfile`), emits the rewritten text with `SyntaxText.EmitPreservingTrivia
 `NormalizeWhitespace`), and caches the post-fixup text. Rare edge cases (such as base-class +
 overlapping interface matching, diamond DIM conflicts, half-DIM properties/events, and complex
 ref/pointer indexers) transparently fall back to `SyntaxProcessorDriver` with all configured
-processors. `StuntDiscovery` scans referenced PE assemblies for `[StuntGenerator]`
-wrapper names directly via `System.Reflection.Metadata.MetadataReader` (cached per module MVID,
-filtering inaccessible/internal types in P2P references) and binds call sites in parallel.
-`StuntPipeline` validates each distinct candidate type once in parallel and `StuntRegistrations`
-generates top-level registrations in parallel. `StuntGenerator.Initialize` splits outputs into
-equatable `StuntGeneration` → `StuntSources` and `StuntDiagnostics` steps so Roslyn caches
-unchanged generated trees across incremental edits.
+processors. `StuntDiscovery` summarizes each `CompilationUnitSyntax` once into an equatable
+`DiscoveredTree` (avoiding per-invocation `CreateSyntaxProvider` and `Location` allocations),
+scans referenced PE assemblies for `[StuntGenerator]` wrapper names directly via
+`System.Reflection.Metadata.MetadataReader` (cached per module MVID, filtering
+inaccessible/internal types in P2P references), and resolves matched call sites in parallel.
+For static generic calls (`Receiver.Method<T1, ...>(...)`) inside braced type members,
+`StuntDiscovery` checks syntax-level local/parameter/primary-constructor shadowing and uses
+memoized type-scope speculative binding (`GetSpeculativeSymbolInfo` / `GetSpeculativeTypeInfo`
+at the enclosing type brace or generic method parameter list) to skip cross-generator calls and
+close uniform generator overloads without constructing method-body semantic models, falling back
+to `SemanticModel.GetSymbolInfo` for inferred, unqualified, instance, shadowed, generic local
+function, top-level, or mixed-overload calls. `StuntPipeline` short-circuits before cache or
+fingerprint setup when discovery finds no candidates, validates each distinct candidate type
+once in parallel, and `StuntRegistrations` generates top-level registrations in parallel.
+`StuntGenerator.Initialize` splits outputs into equatable `StuntGeneration` → `StuntSources`
+and `StuntDiagnostics` steps so Roslyn caches unchanged generated trees across incremental edits.
 
 ### Generator API
 
