@@ -16,7 +16,6 @@
     <PackageVersion Include="Stunts" Version="$(Version)" />
     <PackageVersion Include="Stunts.DynamicProxy" Version="$(Version)" />
     <PackageVersion Include="Stunts.Extensions" Version="$(Version)" />
-    <PackageVersion Include="ManualStunts" Version="$(Version)" />
   </ItemGroup>
 
   <!-- Imported early so $(Version) in our references Just Works -->

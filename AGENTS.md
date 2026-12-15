@@ -271,8 +271,8 @@ a private field. A new or changed descriptor goes into the unshipped file. The M
 
 ## Packages and assembly identity
 
-The packages are `Stunts` (`src/Stunts.Package`), `Stunts.CompiledProxy`, `Stunts.DynamicProxy`,
-`Stunts.Extensions` and `ManualStunts`. `Stunts.CodeAnalysis` and `Stunts.CodeFixes` are not
+The packages are `Stunts` (`src/Stunts.Package`), `Stunts.CompiledProxy`, `Stunts.DynamicProxy`
+and `Stunts.Extensions`. `Stunts.CodeAnalysis` and `Stunts.CodeFixes` are not
 packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.CompiledProxy` ships
 `Stunts.CodeAnalysis.dll` in `lib/netstandard2.0` (see "Standalone package").
 
@@ -735,7 +735,7 @@ verify that tests are actually discovered and executed.
 Build and package the root solution before running `src/Acceptance/Acceptance.slnx`. Its projects
 reference the packages (`Stunts.Extensions` included), never the projects of `src`: those reference
 `Stunts.Package.msbuildproj`, so the acceptance build would repack the packages it consumes.
-`src/Acceptance/nuget.config` maps `Stunts*` and `ManualStunts` to that `bin` feed so package
+`src/Acceptance/nuget.config` maps `Stunts*` to that `bin` feed so package
 source mapping still restores the local packages.
 The root solution lists `Static.csproj` as a solution item rather than a project:
 acceptance consumes the produced packages, whose NuGet cache entries are cleared by

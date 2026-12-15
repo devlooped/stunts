@@ -14,7 +14,12 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Stunts" />
-    <PackageReference Include="ManualStunts" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\ManualStunts\ICalculator.cs" Link="ICalculator.cs" />
+    <Compile Include="..\..\ManualStunts\ICalculatorMemory.cs" Link="ICalculatorMemory.cs" />
+    <Compile Include="..\..\ManualStunts\CalculatorMode.cs" Link="CalculatorMode.cs" />
   </ItemGroup>
 
   <!-- Runs the data-annotation generator over this large compilation. -->
