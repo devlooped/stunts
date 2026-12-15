@@ -341,13 +341,19 @@ Custom candidate discovery plugs in via `IStuntCandidatesProvider` and
 `GeneratorExecutionContext` so processors work uniformly across incremental generation and unit
 tests. Generated line endings are normalized to `\n`.
 
-For the standard built-in processor pipeline (`DirectStuntEmitter.CanEmit`), `DirectStuntEmitter`
+For the standard built-in processor pipeline (`DirectStuntEmitter.CanEmit`) — including pipelines
+with additional `DefaultImports` processors (whose namespaces merge into `defaultImports`) and
+trailing `[SyntaxOnlyProcessor]` processors in `ProcessorPhase.Fixup` — `DirectStuntEmitter`
 emits complete C# stunt sources and `DefaultIFoo` helpers directly from Roslyn symbols using pooled
 `StringBuilder`s and a per-run `DirectEmitCache` (type display names and attribute metadata),
 skipping intermediate syntax tree scaffolding, derived compilations, multi-pass AST rewriting, and
-formatting; rare edge cases (such as base-class + overlapping interface matching, diamond DIM
-conflicts, half-DIM properties/events, and complex ref/pointer indexers) transparently fall back to
-`SyntaxProcessorDriver`. `StuntDiscovery` scans referenced PE assemblies for `[StuntGenerator]`
+formatting. When trailing `[SyntaxOnlyProcessor]` `Fixup` processors are present, `StuntPipeline`
+parses the direct-emitted syntax tree, runs those fixups in order (recording per-processor timings
+in `GenProfile`), emits the rewritten text with `SyntaxText.EmitPreservingTrivia` (without
+`NormalizeWhitespace`), and caches the post-fixup text. Rare edge cases (such as base-class +
+overlapping interface matching, diamond DIM conflicts, half-DIM properties/events, and complex
+ref/pointer indexers) transparently fall back to `SyntaxProcessorDriver` with all configured
+processors. `StuntDiscovery` scans referenced PE assemblies for `[StuntGenerator]`
 wrapper names directly via `System.Reflection.Metadata.MetadataReader` (cached per module MVID,
 filtering inaccessible/internal types in P2P references) and binds call sites in parallel.
 `StuntPipeline` validates each distinct candidate type once in parallel and `StuntRegistrations`

@@ -109,7 +109,7 @@ namespace Stunts
             ImmutableArray<IStuntCandidatesProvider> providers)
         {
             var naming = generator.NamingConvention;
-            var profile = GenProfile.Start();
+            var profile = context.Profile ?? GenProfile.Start();
             context = context with { Profile = profile };
 
             var processors = generator.Processors;
@@ -118,7 +118,7 @@ namespace Stunts
 
             var options = context.AnalyzerConfigOptions.GlobalOptions;
             var pretty = BuildProperties.EmitCompilerGeneratedFiles(options);
-            var canDirectEmit = DirectStuntEmitter.CanEmit(processors, out var defaultImports);
+            var canDirectEmit = DirectStuntEmitter.CanEmit(processors, out var defaultImports, out var postFixups);
             var cache = StuntFingerprint.Cacheable(processors) ? StuntCache.Create(options, StuntFingerprint.Version(generator, processors)) : null;
             // DirectStuntEmitter always emits cleanly indented code regardless of EmitCompilerGeneratedFiles,
             // so projects with different values share cache entries when using the default pipeline.
@@ -458,11 +458,15 @@ namespace Stunts
 
                             if (direct is DirectEmitResult result)
                             {
-                                item.DirectCode = result.Code;
+                                var code = result.Code;
+                                if (code != null && !postFixups.IsEmpty)
+                                    code = ApplyPostFixups(code, postFixups, context, profile);
+
+                                item.DirectCode = code;
                                 item.Flags = result.Flags;
                                 item.Defaults = result.Defaults;
                                 if (cache != null && item.Key != null)
-                                    cache.Remember(item.Key, new StuntCacheEntry(result.Flags, DefaultNames(result.Defaults), result.Code));
+                                    cache.Remember(item.Key, new StuntCacheEntry(result.Flags, DefaultNames(result.Defaults), code));
                                 return;
                             }
                         }
@@ -694,6 +698,35 @@ namespace Stunts
                 context.AddSource(UniqueHintName(closure.DefinitionsTypeName, hintNames), SourceText.From(definitions, Encoding.UTF8));
 
             profile.Write(generated.Count);
+        }
+
+        static string ApplyPostFixups(string code, ImmutableArray<ISyntaxProcessor> postFixups, ProcessorContext context, GenProfile profile)
+        {
+            var parseStarted = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+            var root = CSharpSyntaxTree.ParseText(code, (CSharpParseOptions)context.ParseOptions, cancellationToken: context.CancellationToken)
+                .GetRoot(context.CancellationToken);
+            if (profile.IsEnabled)
+                profile.Step("PostFixupParse", Stopwatch.GetTimestamp() - parseStarted);
+
+            SyntaxNode current = root;
+            for (var i = 0; i < postFixups.Length; i++)
+            {
+                var processor = postFixups[i];
+                var started = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+                current = processor.Process(current, context);
+                if (profile.IsEnabled)
+                    profile.Step(processor.GetType().Name, Stopwatch.GetTimestamp() - started);
+            }
+
+            if (ReferenceEquals(current, root))
+                return code;
+
+            var emitStarted = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+            var emitted = SyntaxText.EmitPreservingTrivia(current, code.Length + 256);
+            if (profile.IsEnabled)
+                profile.Step("PostFixupEmit", Stopwatch.GetTimestamp() - emitStarted);
+
+            return emitted;
         }
 
         static TypeValidation ValidateType(INamedTypeSymbol type, Compilation compilation)

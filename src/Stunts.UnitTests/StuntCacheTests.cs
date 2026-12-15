@@ -255,6 +255,85 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public void CachesDirectEmittedPostFixupsAndDistinguishesDefaultImportsAndConfig()
+        {
+            const string source = """
+                using System;
+                using Stunts;
+                namespace CustomSdk
+                {
+                    public interface IMocked { string Tag { get; } }
+                }
+                namespace CustomSdk.One { }
+                namespace CustomSdk.Two { }
+                public interface IService { int Get(); }
+                public record Person(string Name);
+                public delegate int Op(int x);
+                public partial class Outer
+                {
+                    class Hidden { public virtual int Value() => 1; }
+                    public static object CreateHidden() => Stunt.Of<Hidden>();
+                }
+                public static class Test
+                {
+                    public static object[] Create() => new object[]
+                    {
+                        Stunt.Of<IService>(),
+                        Stunt.Of<Person>("Ada"),
+                        Stunt.Of<Op>(x => x),
+                        Outer.CreateHidden(),
+                    };
+                }
+                """;
+
+            var first = new StuntGenerator()
+                .WithProcessor(new Stunts.Processors.DefaultImports("CustomSdk.One"))
+                .WithProcessor(new ConfiguredMockedProcessor("TagOne"));
+
+            Generate(source, "PostFixupFirst", generator: first, emitCompilerGeneratedFiles: true);
+            Assert.NotEqual(0, MarkEntries());
+
+            // Same generator hits cache even when EmitCompilerGeneratedFiles differs (direct-emitter path).
+            var (diagnostics, hitCompilation) = Generate(source, "PostFixupHit", generator: first, emitCompilerGeneratedFiles: false);
+            Assert.Empty(diagnostics);
+            Assert.Empty(hitCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            var serviceStunt = Stunt(hitCompilation, "IServiceStunt");
+            Assert.Contains(Marker, serviceStunt);
+            Assert.Contains("global::CustomSdk.IMocked", serviceStunt);
+            Assert.Contains("using CustomSdk.One;", serviceStunt);
+            Assert.Contains("\"TagOne\"", serviceStunt);
+            Assert.Contains(Marker, Stunt(hitCompilation, "PersonStunt"));
+            Assert.Contains(Marker, Stunt(hitCompilation, "OpStunt"));
+            Assert.Contains(Marker, Stunt(hitCompilation, "HiddenStunt"));
+            Assert.Contains("__RegisterStunt", Stunt(hitCompilation, "HiddenStunt"));
+
+            var asm = hitCompilation.Emit(false);
+            var items = (object[])asm.GetType("Test")!.GetMethod("Create")!.Invoke(null, null)!;
+            Assert.Equal("TagOne", items[0].GetType().GetProperty("Tag")!.GetValue(items[0]));
+            Assert.Equal("TagOne", items[1].GetType().GetProperty("Tag")!.GetValue(items[1]));
+            var delTarget = ((Delegate)items[2]).Target!;
+            Assert.Equal("TagOne", delTarget.GetType().GetProperty("Tag")!.GetValue(delTarget));
+            Assert.Equal("TagOne", items[3].GetType().GetProperty("Tag")!.GetValue(items[3]));
+
+            // Different fixup configuration misses cache.
+            var differentConfig = new StuntGenerator()
+                .WithProcessor(new Stunts.Processors.DefaultImports("CustomSdk.One"))
+                .WithProcessor(new ConfiguredMockedProcessor("TagTwo"));
+            var diffConfigStunt = Stunt(Generate(source, "PostFixupDiffConfig", generator: differentConfig).Compilation, "IServiceStunt");
+            Assert.DoesNotContain(Marker, diffConfigStunt);
+            Assert.Contains("\"TagTwo\"", diffConfigStunt);
+
+            // Different DefaultImports misses cache.
+            var differentImports = new StuntGenerator()
+                .WithProcessor(new Stunts.Processors.DefaultImports("CustomSdk.Two"))
+                .WithProcessor(new ConfiguredMockedProcessor("TagOne"));
+            var diffImportsStunt = Stunt(Generate(source, "PostFixupDiffImports", generator: differentImports).Compilation, "IServiceStunt");
+            Assert.DoesNotContain(Marker, diffImportsStunt);
+            Assert.Contains("using CustomSdk.Two;", diffImportsStunt);
+            Assert.DoesNotContain("using CustomSdk.One;", diffImportsStunt);
+        }
+
+        [Fact]
         public void DoesNotCacheWithoutDirectory()
         {
             Generate(Calculator("int"), cache: false);
@@ -532,6 +611,7 @@ namespace Stunts.UnitTests
         (ImmutableArray<Diagnostic> Diagnostics, Compilation Compilation) Generate(string source, string? assemblyName = null,
             MetadataReference? reference = null, bool aot = false, bool cache = true, StuntGenerator? generator = null,
             LanguageVersion? languageVersion = null, NullableContextOptions? nullable = null, bool? allowUnsafe = null,
+            bool? emitCompilerGeneratedFiles = null,
             [CallerMemberName] string? test = null)
         {
             var parseOptions = ParseOptions();
@@ -562,6 +642,8 @@ namespace Stunts.UnitTests
                 properties[BuildProperties.Name.StuntsCacheDir] = cacheDir;
             if (aot)
                 properties[BuildProperties.Name.PublishAot] = "true";
+            if (emitCompilerGeneratedFiles.HasValue)
+                properties[BuildProperties.Name.EmitCompilerGeneratedFiles] = emitCompilerGeneratedFiles.Value ? "true" : "false";
 
             var optionsProvider = new PropertiesProvider(EditorConfigOptionsProvider.Create(Directory.EnumerateFiles(
                 Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, ThisAssembly.Project.IntermediateOutputPath),
@@ -624,6 +706,44 @@ namespace Stunts.UnitTests
             public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
                 => ((CompilationUnitSyntax)syntax).AddMembers(
                     SyntaxFactory.ParseMemberDeclaration($"static class {name} {{ }}")!);
+        }
+
+        [SyntaxOnlyProcessor]
+        sealed class ConfiguredMockedProcessor(string tag) : IConfiguredSyntaxProcessor
+        {
+            public string Configuration => tag;
+            public ProcessorPhase Phase => ProcessorPhase.Fixup;
+
+            public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
+                => new Visitor(tag).Visit(syntax)!;
+
+            sealed class Visitor(string tag) : CSharpSyntaxRewriter
+            {
+                public override SyntaxNode? VisitClassDeclaration(ClassDeclarationSyntax node)
+                {
+                    node = (ClassDeclarationSyntax)base.VisitClassDeclaration(node)!;
+                    return node.BaseList == null ? node : Apply(node);
+                }
+
+                public override SyntaxNode? VisitRecordDeclaration(RecordDeclarationSyntax node)
+                {
+                    node = (RecordDeclarationSyntax)base.VisitRecordDeclaration(node)!;
+                    return node.BaseList == null ? node : Apply(node);
+                }
+
+                TDeclaration Apply<TDeclaration>(TDeclaration node)
+                    where TDeclaration : TypeDeclarationSyntax
+                {
+                    node = (TDeclaration)node.AddBaseListTypes(SyntaxFactory.SimpleBaseType(SyntaxFactory.ParseTypeName("global::CustomSdk.IMocked")));
+                    return (TDeclaration)node.AddMembers(SyntaxFactory.PropertyDeclaration(
+                            SyntaxFactory.PredefinedType(SyntaxFactory.Token(SyntaxKind.StringKeyword)),
+                            SyntaxFactory.Identifier("Tag"))
+                        .WithModifiers(SyntaxFactory.TokenList(SyntaxFactory.Token(SyntaxKind.PublicKeyword)))
+                        .WithExpressionBody(SyntaxFactory.ArrowExpressionClause(
+                            SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(tag))))
+                        .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken)));
+                }
+            }
         }
 
         sealed class PropertiesProvider : AnalyzerConfigOptionsProvider

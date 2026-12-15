@@ -231,27 +231,55 @@ namespace Stunts
             return text;
         }
 
+        const int BuiltInFixupMask = (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8);
+        const int AllBuiltInsMask = (1 << 9) - 1;
+
         /// <summary>
-        /// Checks whether <paramref name="processors"/> is the standard built-in pipeline that
-        /// <see cref="DirectStuntEmitter"/> reproduces identically without AST processing.
+        /// Checks whether <paramref name="processors"/> is the standard built-in pipeline,
+        /// optionally with additional <see cref="DefaultImports"/> processors and trailing
+        /// <see cref="SyntaxOnlyProcessorAttribute"/> processors in <see cref="ProcessorPhase.Fixup"/>,
+        /// that <see cref="DirectStuntEmitter"/> can emit without running the full AST pipeline.
         /// </summary>
-        public static bool CanEmit(ImmutableArray<ISyntaxProcessor> processors, out string[] defaultImports)
+        public static bool CanEmit(
+            ImmutableArray<ISyntaxProcessor> processors,
+            out string[] defaultImports,
+            out ImmutableArray<ISyntaxProcessor> postFixups)
         {
             defaultImports = Array.Empty<string>();
-            if (processors.Length != 9)
+            postFixups = ImmutableArray<ISyntaxProcessor>.Empty;
+            if (processors.Length < 9)
                 return false;
 
             var mask = 0;
+            List<string>? mergedImports = null;
+            ImmutableArray<ISyntaxProcessor>.Builder? extraFixups = null;
+
             foreach (var processor in processors)
             {
                 var type = processor.GetType();
-                int bit;
                 if (type == typeof(DefaultImports))
                 {
-                    bit = 1 << 0;
-                    defaultImports = ((DefaultImports)processor).Namespaces;
+                    var namespaces = ((DefaultImports)processor).Namespaces;
+                    if ((mask & (1 << 0)) == 0)
+                    {
+                        mask |= 1 << 0;
+                        defaultImports = namespaces;
+                    }
+                    else if (namespaces is { Length: > 0 })
+                    {
+                        if (mergedImports == null)
+                        {
+                            mergedImports = new List<string>(defaultImports.Length + namespaces.Length);
+                            mergedImports.AddRange(defaultImports);
+                        }
+                        mergedImports.AddRange(namespaces);
+                    }
+
+                    continue;
                 }
-                else if (type == typeof(MemberScaffold))
+
+                int bit;
+                if (type == typeof(MemberScaffold))
                     bit = 1 << 1;
                 else if (type == typeof(CSharpRewrite))
                     bit = 1 << 2;
@@ -268,15 +296,43 @@ namespace Stunts
                 else if (type == typeof(CSharpPragmas))
                     bit = 1 << 8;
                 else
-                    return false;
+                {
+                    if (processor.Phase != ProcessorPhase.Fixup ||
+                        (mask & BuiltInFixupMask) != BuiltInFixupMask ||
+                        !type.IsDefined(typeof(SyntaxOnlyProcessorAttribute), inherit: false))
+                    {
+                        defaultImports = Array.Empty<string>();
+                        postFixups = ImmutableArray<ISyntaxProcessor>.Empty;
+                        return false;
+                    }
+
+                    (extraFixups ??= ImmutableArray.CreateBuilder<ISyntaxProcessor>()).Add(processor);
+                    continue;
+                }
 
                 if ((mask & bit) != 0)
+                {
+                    defaultImports = Array.Empty<string>();
+                    postFixups = ImmutableArray<ISyntaxProcessor>.Empty;
                     return false;
+                }
 
                 mask |= bit;
             }
 
-            return mask == (1 << 9) - 1;
+            if (mask != AllBuiltInsMask)
+            {
+                defaultImports = Array.Empty<string>();
+                postFixups = ImmutableArray<ISyntaxProcessor>.Empty;
+                return false;
+            }
+
+            if (mergedImports != null)
+                defaultImports = mergedImports.ToArray();
+            if (extraFixups != null)
+                postFixups = extraFixups.ToImmutable();
+
+            return true;
         }
 
         /// <summary>
