@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using Stunts.CodeAnalysis;
@@ -216,9 +217,10 @@ namespace Stunts
             var hasRegistrationAttribute = RegistrationAttribute != null;
 
             var discovered = context.SyntaxProvider.CreateSyntaxProvider(
-                predicate: (node, _) => StuntDiscovery.IsInterestingNode(node, hasRegistrationAttribute),
-                transform: (syntaxContext, _) => StuntDiscovery.Discover(syntaxContext.Node, hasRegistrationAttribute))
-                .Where(static item => item.Kind != DiscoveredNodeKind.None)
+                predicate: static (node, _) => node is CompilationUnitSyntax,
+                transform: (syntaxContext, cancellationToken) => StuntDiscovery.DiscoverTree(
+                    (CompilationUnitSyntax)syntaxContext.Node, hasRegistrationAttribute, cancellationToken))
+                .Where(static item => !item.IsEmpty)
                 .WithTrackingName("StuntDiscovery")
                 .Collect();
 
@@ -305,7 +307,7 @@ namespace Stunts
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         GeneratedOutput Execute(
-            (((((Compilation Compilation, ParseOptions ParseOptions) Left, AnalyzerConfigOptionsProvider Options) Left, ImmutableArray<AdditionalText> AdditionalFiles) Left, ImmutableArray<DiscoveredNode> Discovered) Left, ImmutableArray<DiscoveredProviderNode> ProviderNodes) input,
+            (((((Compilation Compilation, ParseOptions ParseOptions) Left, AnalyzerConfigOptionsProvider Options) Left, ImmutableArray<AdditionalText> AdditionalFiles) Left, ImmutableArray<DiscoveredTree> Discovered) Left, ImmutableArray<DiscoveredProviderNode> ProviderNodes) input,
             CancellationToken cancellationToken)
         {
             var compilation = input.Left.Left.Left.Left.Compilation;
@@ -329,7 +331,7 @@ namespace Stunts
             ParseOptions parseOptions,
             AnalyzerConfigOptionsProvider options,
             ImmutableArray<AdditionalText> additionalFiles,
-            ImmutableArray<DiscoveredNode> discovered,
+            ImmutableArray<DiscoveredTree> discovered,
             ImmutableArray<DiscoveredProviderNode> providerNodes,
             CancellationToken cancellationToken)
         {

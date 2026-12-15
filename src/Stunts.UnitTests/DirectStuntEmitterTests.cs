@@ -668,18 +668,15 @@ namespace Stunts.UnitTests
             Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())) + "\n\n" + emitted);
         }
 
-        static ImmutableArray<DiscoveredNode> DiscoverNodes(Compilation compilation)
+        static ImmutableArray<DiscoveredTree> DiscoverNodes(Compilation compilation)
         {
-            var builder = ImmutableArray.CreateBuilder<DiscoveredNode>();
+            var builder = ImmutableArray.CreateBuilder<DiscoveredTree>();
             foreach (var tree in compilation.SyntaxTrees)
             {
-                foreach (var node in tree.GetRoot().DescendantNodes())
+                if (tree.GetRoot() is CompilationUnitSyntax unit)
                 {
-                    if (!StuntDiscovery.IsInterestingNode(node, hasRegistrationAttribute: true))
-                        continue;
-
-                    var discovered = StuntDiscovery.Discover(node, hasRegistrationAttribute: true);
-                    if (discovered.Kind != DiscoveredNodeKind.None)
+                    var discovered = StuntDiscovery.DiscoverTree(unit, hasRegistrationAttribute: true, default);
+                    if (!discovered.IsEmpty)
                         builder.Add(discovered);
                 }
             }
