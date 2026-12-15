@@ -1,1 +1,7 @@
 #nullable enable
+Stunts.MemoizeBehavior
+Stunts.MemoizeBehavior.AppliesTo(Stunts.IMethodInvocation! invocation) -> bool
+Stunts.MemoizeBehavior.Clone() -> Stunts.MemoizeBehavior!
+Stunts.MemoizeBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.MemoizeBehavior.MemoizeBehavior() -> void
+Stunts.MemoizeBehavior.MemoizeBehavior(System.Func<Stunts.IMethodInvocation!, object?[]!>? keySelector) -> void
