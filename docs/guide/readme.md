@@ -117,7 +117,6 @@ calc.Add(2, 3); // 0
 | [Stunts](https://www.nuget.org/packages/Stunts) | The runtime, the `Stunt` factory API, the source generator and the analyzers. |
 | [Stunts.Extensions](https://www.nuget.org/packages/Stunts.Extensions) | Observability, synchronization, data annotation and guard behaviors. See [Stunts.Extensions](extensions.md). |
 | [Stunts.DynamicProxy](https://www.nuget.org/packages/Stunts.DynamicProxy) | Run-time proxies on Castle.Core, for Visual Basic and projects that can't use compile-time stunts. |
-| [ManualStunts](https://www.nuget.org/packages/ManualStunts) | The behavior pipeline alone, for proxies you write by hand. |
 
 ## Next
 

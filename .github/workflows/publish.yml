@@ -180,7 +180,7 @@ jobs:
   #   Workflow file: publish.yml
   #   Environment: nuget
   #   Scope: Push new packages and package versions
-  #   Glob patterns and packages: Stunts, Stunts.*, ManualStunts
+  #   Glob patterns and packages: Stunts, Stunts.*
   # The nuget GitHub environment must allow the release tag ref (refs/tags/<tag_name>).
   # https://learn.microsoft.com/nuget/nuget-org/trusted-publishing
   # https://github.com/NuGet/login

@@ -157,8 +157,7 @@ services.GetService(typeof(string));    // null
 
 <h2 class="stunts-section-title">Packages</h2>
 <p class="stunts-section-lead">
-  <code>Stunts</code> is all most projects need. The others add behaviors, switch to run-time proxies, or
-  give you the pipeline without any proxy generation.
+  <code>Stunts</code> is all most projects need. The others add behaviors or switch to run-time proxies.
 </p>
 <div class="stunts-cards">
   <a class="stunts-card" href="https://www.nuget.org/packages/Stunts">
@@ -175,11 +174,6 @@ services.GetService(typeof(string));    // null
     <span class="stunts-card-title"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Stunts.DynamicProxy</span>
     <span class="stunts-card-package">dotnet add package Stunts.DynamicProxy</span>
     <span class="stunts-card-note">Run-time proxies on Castle.Core, for Visual Basic and projects without compile-time stunts.</span>
-  </a>
-  <a class="stunts-card" href="https://www.nuget.org/packages/ManualStunts">
-    <span class="stunts-card-title"><i class="bi bi-hand-index" aria-hidden="true"></i>ManualStunts</span>
-    <span class="stunts-card-package">dotnet add package ManualStunts</span>
-    <span class="stunts-card-note">The behavior pipeline alone, for proxies you write by hand.</span>
   </a>
 </div>
 

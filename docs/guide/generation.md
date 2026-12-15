@@ -86,5 +86,6 @@ and `StuntFactory.UseAmbient` available as process-wide and async-local override
 
 ## Proxies by hand
 
-The pipeline doesn't need generated proxies: the [ManualStunts](https://www.nuget.org/packages/ManualStunts)
-package has the behavior pipeline alone, for proxies you write yourself.
+The behavior pipeline doesn't require generated proxies: a class can implement `IStunt`
+directly with its own `BehaviorPipeline` field (see [ManualStunts](https://github.com/devlooped/stunts/tree/main/src/ManualStunts)
+in the repository for examples).
