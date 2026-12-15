@@ -514,9 +514,9 @@ namespace Stunts.UnitTests
         public async Task WhenAsyncRegistryBadCastOccurs_ThenTaskFaultsInsteadOfHanging()
         {
             AsyncRegistry.Register<int>();
-            var tcs = new TaskCompletionSource<(object? Value, Exception? Error)>();
+            var tcs = new TaskCompletionSource<ProceedOutcome>();
             var result = AsyncRegistry.Start(typeof(Task<int>), tcs.Task);
-            tcs.SetResult(("not-an-int", null));
+            tcs.SetResult(ProceedOutcome.FromValue("not-an-int"));
 
             var task = Assert.IsType<Task<int>>(result);
             await Assert.ThrowsAsync<InvalidCastException>(() => task);

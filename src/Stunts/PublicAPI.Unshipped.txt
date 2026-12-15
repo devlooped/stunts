@@ -1,2 +1,4 @@
 #nullable enable
+static Stunts.AsyncRegistry.FromOutcome(System.Type! awaitable, Stunts.ProceedOutcome outcome) -> object!
+static Stunts.AsyncRegistry.Start(System.Type! awaitable, System.Threading.Tasks.Task<Stunts.ProceedOutcome>! pending) -> object!
 Stunts.MethodInvocation.MethodInvocation(object! target, System.Reflection.MethodBase! method, Stunts.InvokeHandler! implementation, Stunts.IArgumentCollection! arguments, bool hasImplementation) -> void

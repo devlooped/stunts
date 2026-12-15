@@ -1,1 +1,9 @@
 #nullable enable
+Stunts.CacheBehavior
+Stunts.CacheBehavior.AppliesTo(Stunts.IMethodInvocation! invocation) -> bool
+Stunts.CacheBehavior.CacheBehavior() -> void
+Stunts.CacheBehavior.CacheBehavior(Microsoft.Extensions.Caching.Memory.IMemoryCache! cache, System.Func<Stunts.IMethodInvocation!, object?>? keySelector = null, System.Action<Stunts.IMethodInvocation!, Microsoft.Extensions.Caching.Memory.ICacheEntry!>? configureEntry = null, System.Func<System.Exception!, bool>? cacheException = null) -> void
+Stunts.CacheBehavior.CacheBehavior(System.Func<Stunts.IMethodInvocation!, object?>! keySelector) -> void
+Stunts.CacheBehavior.CacheBehavior(System.Func<Stunts.IMethodInvocation!, object?>? keySelector, System.Func<System.Exception!, bool>? cacheException) -> void
+Stunts.CacheBehavior.Clone() -> Stunts.CacheBehavior!
+Stunts.CacheBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!

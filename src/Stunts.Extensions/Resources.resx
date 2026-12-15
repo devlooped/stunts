@@ -120,4 +120,7 @@
   <data name="ReentrantCall" xml:space="preserve">
     <value>Re-entrant call on the thread that holds this synchronized lock. Constructor logic and the target must not call back into a member guarded by this behavior.</value>
   </data>
+  <data name="ReentrantCacheCall" xml:space="preserve">
+    <value>Re-entrant call for the same cache key on the thread that is computing it. The target must not call back into the same cached key synchronously.</value>
+  </data>
 </root>
