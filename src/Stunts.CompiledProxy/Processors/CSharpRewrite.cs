@@ -220,9 +220,13 @@ namespace Stunts.Processors
 
                 if (HolderEmitter.NeedsHold(method))
                 {
+                    var original = method;
                     method = Hold(method, baseCall, prefix,
                         forwardType: ForwardingEmitter.ForwardType(method),
-                        inaccessible: ForwardingEmitter.Inaccessible(method.Modifiers));
+                        inaccessible: ForwardingEmitter.Inaccessible(method.Modifiers),
+                        synthesize: type => HolderEmitter.RewriteCall(
+                            (InvocationExpressionSyntax)ForwardingEmitter.SynthesizeMethod(original, type, targetName, invocationName, prefix),
+                            original.ParameterList.Parameters, prefix, invocationName));
                     return base.VisitMethodDeclaration(method);
                 }
 
@@ -353,13 +357,15 @@ namespace Stunts.Processors
                         if (isGet)
                             method = method.WithAdditionalAnnotations(node.HasAnnotation(Annotations.PointerRef) ? Annotations.PointerRef : Annotations.StructRef);
                         var baseCall = GetBaseCall(node, accessor.Kind());
+                        var rhs = node.HasAnnotation(Annotations.PointerRef)
+                            ? CastExpression(node.Type, MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value"))
+                            : (ExpressionSyntax)MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value");
                         if (!isGet && baseCall is AssignmentExpressionSyntax assignment)
-                            baseCall = assignment.WithRight(node.HasAnnotation(Annotations.PointerRef)
-                                ? CastExpression(node.Type, MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value"))
-                                : MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value"));
+                            baseCall = assignment.WithRight(rhs);
                         var rewritten = Hold(method, baseCall, "_",
                             forwardType: ForwardingEmitter.ForwardType(node),
-                            inaccessible: ForwardingEmitter.Inaccessible(ForwardingEmitter.EffectiveModifiers(node.Modifiers, accessor.Modifiers)));
+                            inaccessible: ForwardingEmitter.Inaccessible(ForwardingEmitter.EffectiveModifiers(node.Modifiers, accessor.Modifiers)),
+                            synthesize: type => ForwardingEmitter.SynthesizeProperty(node, type, targetName, isGet ? null : rhs));
                         accessors.Add(accessor.WithExpressionBody(null).WithSemicolonToken(default).WithBody(rewritten.Body));
                     }
                     if (!node.Modifiers.Any(SyntaxKind.UnsafeKeyword))
@@ -552,7 +558,8 @@ namespace Stunts.Processors
             }
 
             MethodDeclarationSyntax Hold(MethodDeclarationSyntax method, ExpressionSyntax? baseCall, string prefix,
-                LambdaExpressionSyntax? target = null, bool initializeOutputs = true, TypeSyntax? forwardType = null, bool inaccessible = false)
+                LambdaExpressionSyntax? target = null, bool initializeOutputs = true, TypeSyntax? forwardType = null, bool inaccessible = false,
+                Func<TypeSyntax, ExpressionSyntax>? synthesize = null)
                 => HolderEmitter.Hold(
                     method,
                     baseCall,
@@ -560,12 +567,13 @@ namespace Stunts.Processors
                     targetName,
                     invocationName,
                     Pipeline,
-                    (parameters, values, targetLambda, typeParameters) => CreateInvocation(parameters, values, targetLambda, typeParameters),
+                    (parameters, values, targetLambda, typeParameters, hasImplementation) => CreateInvocation(parameters, values, targetLambda, typeParameters, hasImplementation: hasImplementation),
                     ArgumentValues,
                     target,
                     initializeOutputs,
                     forwardType,
-                    inaccessible);
+                    inaccessible,
+                    synthesize);
 
             static AccessorDeclarationSyntax? Accessor(BasePropertyDeclarationSyntax node, params SyntaxKind[] kinds)
                 => node.AccessorList?.Accessors.FirstOrDefault(accessor => kinds.Contains(accessor.Kind()));

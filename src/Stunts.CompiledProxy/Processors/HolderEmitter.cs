@@ -94,12 +94,13 @@ namespace Stunts.Processors
             string targetName,
             string invocationName,
             ExpressionSyntax pipeline,
-            Func<IReadOnlyList<ParameterSyntax>, IReadOnlyList<ExpressionSyntax>, LambdaExpressionSyntax?, TypeParameterListSyntax?, ExpressionSyntax> createInvocation,
+            Func<IReadOnlyList<ParameterSyntax>, IReadOnlyList<ExpressionSyntax>, LambdaExpressionSyntax?, TypeParameterListSyntax?, bool, ExpressionSyntax> createInvocation,
             Func<IReadOnlyList<ParameterSyntax>, IReadOnlyList<ExpressionSyntax>, ExpressionSyntax, ExpressionSyntax> argumentValues,
             LambdaExpressionSyntax? target = null,
             bool initializeOutputs = true,
             TypeSyntax? forwardType = null,
-            bool inaccessible = false)
+            bool inaccessible = false,
+            Func<TypeSyntax, ExpressionSyntax>? synthesize = null)
         {
             var parameters = method.ParameterList.Parameters;
             var statements = new List<StatementSyntax>();
@@ -148,17 +149,26 @@ namespace Stunts.Processors
                 baseCall = RewriteCall(invocation, parameters, prefix, invocationName);
 
             ExpressionSyntax? forwarded = null;
-            if (forwardType != null && baseCall != null)
-                forwarded = inaccessible ? ForwardingEmitter.UnsupportedForward() : ForwardingEmitter.Retarget(baseCall, ForwardingEmitter.CastTarget(forwardType, targetName));
+            if (forwardType != null)
+            {
+                if (inaccessible)
+                    forwarded = ForwardingEmitter.UnsupportedForward();
+                else if (baseCall != null)
+                    forwarded = ForwardingEmitter.Retarget(baseCall, ForwardingEmitter.CastTarget(forwardType, targetName));
+                else if (synthesize != null)
+                    forwarded = synthesize(forwardType);
+            }
 
+            var targetLambda = target ?? Target(baseCall, returnType, returnIsStruct, returnIsPointer, returnedRef, parameters.ToArray(), prefix, targetName, invocationName, argumentValues, forwarded);
             var create = createInvocation(
                 parameters.ToArray(),
                 parameters.Select(parameter => (ExpressionSyntax)IdentifierName(
                     parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef)
                         ? HolderName(parameter.Identifier.ValueText, prefix)
                         : parameter.Identifier.Text)).ToArray(),
-                target ?? Target(baseCall, returnType, returnIsStruct, returnIsPointer, returnedRef, parameters.ToArray(), prefix, targetName, invocationName, argumentValues, forwarded),
-                method.TypeParameterList);
+                targetLambda,
+                method.TypeParameterList,
+                baseCall != null || target != null);
 
             ExpressionSyntax pipelineCall = returnIsStruct || returnIsPointer || returnType.IsVoid()
                 ? InvocationExpression(pipeline, IdentifierName("Execute"), Argument(create))
@@ -262,7 +272,7 @@ namespace Stunts.Processors
             Func<IReadOnlyList<ParameterSyntax>, IReadOnlyList<ExpressionSyntax>, ExpressionSyntax, ExpressionSyntax> argumentValues,
             ExpressionSyntax? forwarded = null)
         {
-            if (baseCall == null)
+            if (baseCall == null && forwarded == null)
                 return null;
 
             var body = new List<StatementSyntax>();
@@ -282,25 +292,27 @@ namespace Stunts.Processors
             {
                 if (returnIsStruct)
                 {
-                    body.Add(ExpressionStatement(AssignmentExpression(MemberAccessExpression(IdentifierName(returnedRef), "Value"), baseCall)));
+                    body.Add(ExpressionStatement(AssignmentExpression(MemberAccessExpression(IdentifierName(returnedRef), "Value"), baseCall!)));
                     value = IdentifierName(returnedRef);
                 }
                 else if (returnType.IsVoid())
-                    body.Add(ExpressionStatement(baseCall));
+                    body.Add(ExpressionStatement(baseCall!));
                 else
                 {
                     value = returnIsPointer
                         ? ObjectCreationExpression(IdentifierName("PointerRef"), Argument(CastExpression(
-                            PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))), baseCall)))
-                        : baseCall;
+                            PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))), baseCall!)))
+                        : baseCall!;
                     body.Add(LocalDeclarationStatement(VariableDeclaration(prefix + prefix + "value", value)));
                     value = IdentifierName(prefix + prefix + "value");
                 }
             }
             else
             {
-                StatementSyntax InvokeOn(ExpressionSyntax call)
+                StatementSyntax InvokeOn(ExpressionSyntax? call)
                 {
+                    if (call == null)
+                        return ForwardingEmitter.ThrowNotImplemented();
                     if (ForwardingEmitter.IsUnsupported(call))
                         return ForwardingEmitter.ThrowUnsupported();
                     if (returnIsStruct)
@@ -320,7 +332,8 @@ namespace Stunts.Processors
                 else if (!returnType.IsVoid())
                 {
                     TypeSyntax valueType = returnIsPointer ? IdentifierName("PointerRef") :
-                        returnType is RefTypeSyntax refType ? refType.Type : returnType;
+                        returnType is RefTypeSyntax refType ? refType.Type :
+                        ForwardingEmitter.IsDynamic(returnType) ? PredefinedType(Token(SyntaxKind.ObjectKeyword)) : returnType;
                     body.Add(LocalDeclarationStatement(VariableDeclaration(prefix + prefix + "value", valueType, null)));
                     value = IdentifierName(prefix + prefix + "value");
                 }
@@ -342,7 +355,7 @@ namespace Stunts.Processors
             return LambdaExpression(new[] { Parameter(targetName), Parameter(invocationName) }, body);
         }
 
-        static InvocationExpressionSyntax RewriteCall(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string prefix, string invocationName)
+        internal static InvocationExpressionSyntax RewriteCall(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string prefix, string invocationName)
         {
             var args = call.ArgumentList.Arguments;
             var rewritten = new List<ArgumentSyntax>(args.Count);
