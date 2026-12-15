@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.0.0-rc](https://github.com/devlooped/stunts/tree/v1.0.0-rc) (2026-12-15)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.9...v1.0.0-rc)
+
+:sparkles: Implemented enhancements:
+
+- Avoid method-body binding in StuntDiscovery for static generator calls [\#402](https://github.com/devlooped/stunts/pull/402) (@kzu)
+- Allow DirectStuntEmitter with post-emit SyntaxOnlyProcessor fixups [\#401](https://github.com/devlooped/stunts/pull/401) (@kzu)
+- Speed up source generator 10x+ across large and P2P solutions [\#399](https://github.com/devlooped/stunts/pull/399) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- Explain who the generator package is for and what it does for them [\#397](https://github.com/devlooped/stunts/pull/397) (@kzu)
+
 ## [v1.0.0-beta.9](https://github.com/devlooped/stunts/tree/v1.0.0-beta.9) (2026-12-03)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.8...v1.0.0-beta.9)
@@ -94,7 +108,6 @@
 - Add property change notification behaviors [\#270](https://github.com/devlooped/stunts/issues/270)
 - Add an exception-mapping behavior [\#269](https://github.com/devlooped/stunts/issues/269)
 - Add a guard behavior for validation and authorization [\#268](https://github.com/devlooped/stunts/issues/268)
-- Add a Polly resilience behavior [\#266](https://github.com/devlooped/stunts/issues/266)
 - Add an observation behavior for logging, duration, and tracing [\#265](https://github.com/devlooped/stunts/issues/265)
 - Add a target-forwarding behavior, including a lazy target [\#264](https://github.com/devlooped/stunts/issues/264)
 - Add an async-aware Proceed extension for behaviors [\#263](https://github.com/devlooped/stunts/issues/263)
@@ -204,10 +217,6 @@
 - Nullable warnings when out/ref argument is nullable [\#99](https://github.com/devlooped/stunts/issues/99)
 - Exclude Microsoft.CSharp from the static proxy tools [\#226](https://github.com/devlooped/stunts/pull/226) (@kzu)
 - 👀 Fail if no visible constructors available [\#130](https://github.com/devlooped/stunts/pull/130) (@kzu)
-
-:hammer: Other:
-
-- Turn on build-time failures for .editorconfig violations [\#60](https://github.com/devlooped/stunts/issues/60)
 
 :twisted_rightwards_arrows: Merged:
 
