@@ -305,6 +305,174 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public void DirectAndAstEmitters_ForwardHeldInterfaceAndAbstractSignaturesIdentically()
+        {
+            const string source = """
+                using System;
+                using Stunts;
+
+                public ref struct Token
+                {
+                    public int Value;
+                    public Token(int value) => Value = value;
+                }
+
+                public unsafe interface IHeldApi
+                {
+                    int Scale(in int factor);
+                    void Read(in int factor, out int doubled);
+                    int Sum(Span<int> data);
+                    Span<int> Slice(Span<int> data, int start);
+                    bool TryConsume(ref Token token, out int value);
+                    Span<int> Values { get; set; }
+                    int* Advance(int* value, ref int* cursor);
+                    int* Cursor { get; set; }
+                    dynamic DynamicScale(in int factor);
+                }
+
+                public unsafe class HeldImpl : IHeldApi
+                {
+                    int[] values = new[] { 1, 2 };
+                    int* cursor;
+
+                    public int Scale(in int factor) => factor * 3;
+                    public void Read(in int factor, out int doubled) => doubled = factor * 2;
+                    public int Sum(Span<int> data)
+                    {
+                        var total = 0;
+                        foreach (var item in data)
+                            total += item;
+                        return total;
+                    }
+                    public Span<int> Slice(Span<int> data, int start) => data[start..];
+                    public bool TryConsume(ref Token token, out int value)
+                    {
+                        value = token.Value * 10;
+                        token = new Token(token.Value + 1);
+                        return true;
+                    }
+                    public Span<int> Values
+                    {
+                        get => values;
+                        set => values = value.ToArray();
+                    }
+                    public int* Advance(int* value, ref int* cursor)
+                    {
+                        cursor = value + 1;
+                        return value + 2;
+                    }
+                    public int* Cursor
+                    {
+                        get => cursor;
+                        set => cursor = value;
+                    }
+                    public dynamic DynamicScale(in int factor) => factor * 5;
+                }
+
+                public abstract class AbstractHeld
+                {
+                    public abstract int Compute(in int value);
+                    protected abstract int Secret(in int value);
+                    public int CallSecret(in int value) => Secret(in value);
+                }
+
+                public class ConcreteHeld : AbstractHeld
+                {
+                    public override int Compute(in int value) => value + 7;
+                    protected override int Secret(in int value) => value + 99;
+                }
+
+                public static class Runner
+                {
+                    public static unsafe (int Scaled, int Doubled, int Sum, int SliceLen, int Consumed, int TokenAfter, int PropLen, int PtrVal, int CursorVal, int Dyn, int Computed, bool ProtectedUnsupported, bool UnhandledThrows, bool HasImplFalse) Run()
+                    {
+                        var impl = new HeldImpl();
+                        bool? hasImpl = null;
+                        IHeldApi stunt = Stunt.For<IHeldApi>()
+                            .AddBehavior((invocation, next) =>
+                            {
+                                hasImpl = invocation.HasImplementation;
+                                return next(invocation, next);
+                            }, invocation => invocation.MethodBase.Name == nameof(IHeldApi.Scale))
+                            .AddBehavior(new TargetBehavior(impl))
+                            .ToObject();
+
+                        var factor = 4;
+                        var scaled = stunt.Scale(in factor);
+                        stunt.Read(in factor, out var doubled);
+                        var sum = stunt.Sum(new[] { 2, 3, 4 });
+                        var slice = stunt.Slice(new[] { 4, 5, 6 }, 1);
+                        var token = new Token(3);
+                        stunt.TryConsume(ref token, out var consumed);
+                        stunt.Values = new[] { 7, 8, 9 };
+                        var propLen = stunt.Values.Length;
+
+                        int* numbers = stackalloc int[] { 10, 20, 30 };
+                        int* cursor = null;
+                        var ptr = stunt.Advance(numbers, ref cursor);
+                        stunt.Cursor = numbers + 1;
+                        var cursorVal = *stunt.Cursor;
+                        var dyn = (int)stunt.DynamicScale(in factor);
+
+                        AbstractHeld abs = Stunt.For<AbstractHeld>()
+                            .AddBehavior(new TargetBehavior(new ConcreteHeld()))
+                            .ToObject();
+                        var computed = abs.Compute(in factor);
+
+                        var protectedUnsupported = false;
+                        try
+                        {
+                            abs.CallSecret(in factor);
+                        }
+                        catch (NotSupportedException)
+                        {
+                            protectedUnsupported = true;
+                        }
+
+                        var unhandledThrows = false;
+                        IHeldApi unhandled = Stunt.Of<IHeldApi>();
+                        try
+                        {
+                            unhandled.Scale(in factor);
+                        }
+                        catch (NotImplementedException)
+                        {
+                            unhandledThrows = true;
+                        }
+
+                        return (scaled, doubled, sum, slice.Length, consumed, token.Value, propLen, *ptr, cursorVal, dyn, computed, protectedUnsupported, unhandledThrows, hasImpl == false);
+                    }
+                }
+                """;
+
+            var parseOptions = ParseOptions();
+            var tree = CSharpSyntaxTree.ParseText(source, parseOptions, path: "HeldForward.cs", encoding: Encoding.UTF8);
+            var compilation = CreateCompilation("HeldForwardParity", parseOptions, tree);
+
+            static object RunWith(CSharpCompilation comp, CSharpParseOptions opts, StuntGenerator generator)
+            {
+                GeneratorDriver driver = CSharpGeneratorDriver.Create(
+                    generators: new[] { generator.AsSourceGenerator() },
+                    parseOptions: opts,
+                    optionsProvider: DefaultOptionsProvider());
+                driver = driver.RunGeneratorsAndUpdateCompilation(comp, out var updated, out var diagnostics);
+
+                Assert.Empty(diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+                var errors = updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+                Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())));
+
+                var asm = updated.Emit(false);
+                return asm.GetType("Runner")!.GetMethod("Run")!.Invoke(null, null)!;
+            }
+
+            var directResult = RunWith(compilation, parseOptions, new StuntGenerator());
+            var astResult = RunWith(compilation, parseOptions, new StuntGenerator().WithProcessor(new NonSyntaxOnlyFixup()));
+
+            Assert.Equal((12, 8, 9, 2, 30, 4, 3, 30, 20, 20, 11, true, true, true), directResult);
+            Assert.Equal(directResult, astResult);
+        }
+
+        [Fact]
         public void StuntPipeline_UsesDirectEmitWithPostFixupsInOrderAndRecordsProfileTimings()
         {
             const string source = """
