@@ -149,7 +149,7 @@ namespace Stunts
                 return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), invocation.Arguments);
             }
 
-            async Task<(object? Value, Exception? Error)> FinishAsync(IMethodReturn result, long started, Type awaitable)
+            async Task<ProceedOutcome> FinishAsync(IMethodReturn result, long started, Type awaitable)
             {
                 var (value, error) = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
                 var outcome = error != null
@@ -160,11 +160,11 @@ namespace Stunts
                     var decided = await callback(outcome, Again).ConfigureAwait(false);
                     if (decided.Arguments != null)
                         arguments = decided.Arguments;
-                    return (decided.Value, decided.Exception);
+                    return decided;
                 }
                 catch (Exception exception)
                 {
-                    return (null, exception);
+                    return ProceedOutcome.FromException(exception);
                 }
             }
 
@@ -217,11 +217,8 @@ namespace Stunts
             }
         }
 
-        static async Task<(object? Value, Exception? Error)> Decision(ValueTask<ProceedOutcome> pending)
-        {
-            var decided = await pending.ConfigureAwait(false);
-            return (decided.Value, decided.Exception);
-        }
+        static Task<ProceedOutcome> Decision(ValueTask<ProceedOutcome> pending)
+            => pending.AsTask();
 
         static void Abandon(ValueTask<ProceedOutcome> pending)
             => _ = pending.AsTask().ContinueWith(

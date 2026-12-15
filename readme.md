@@ -81,7 +81,7 @@ Some commonly used behaviors that are generally useful are provided in the `Stun
 
 * `TargetBehavior`: forwards every call to the matching member of another object (or of an object created lazily by a factory).
 
-The companion `Stunts.Extensions` package (targeting .NET 10, Native AOT compatible) adds production behaviors: `ObservabilityBehavior` (structured `ILogger` logging, `Meter` duration histograms, and `ActivitySource` tracing with argument redaction), `SynchronizedBehavior` (serialization of overlapping sync and async calls with re-entrancy detection and optional shared sync root), `DataAnnotationsBehavior`, and `GuardBehavior`. See the [Stunts.Extensions guide](https://www.devlooped.com/stunts/guide/extensions/) for details.
+The companion `Stunts.Extensions` package (targeting .NET 10, Native AOT compatible) adds production behaviors: `ObservabilityBehavior` (structured `ILogger` logging, `Meter` duration histograms, and `ActivitySource` tracing with argument redaction), `SynchronizedBehavior` (serialization of overlapping sync and async calls with re-entrancy detection and optional shared sync root), `CacheBehavior` (per-stunt memoization or `IMemoryCache`-backed caching with stampede protection and `Task<T>`/`ValueTask<T>` unwrapping), `DataAnnotationsBehavior`, and `GuardBehavior`. See the [Stunts.Extensions guide](https://www.devlooped.com/stunts/guide/extensions/) for details.
 
 <!-- #annotations -->
 ## Data annotations
@@ -184,6 +184,40 @@ logger or listener never changes the outcome of the call. The
 <!-- #observability -->
 
 <!-- #synchronized -->
+
+<!-- #cache -->
+## Caching and memoization
+
+The `Stunts.Extensions` package adds `CacheBehavior`, which memoizes results per stunt instance by
+default or stores them in an `IMemoryCache`:
+
+```csharp
+var catalog = Stunt.For<ICatalog>()
+    .AddBehavior<CacheBehavior>()
+    .AddBehavior(new TargetBehavior(new Catalog()))
+    .ToObject();
+```
+
+Pass an `IMemoryCache` to share entries across stunts and configure expiration, eviction, or size
+limits:
+
+```csharp
+var catalog = Stunt.For<ICatalog>()
+    .AddBehavior(new CacheBehavior(
+        memoryCache,
+        keySelector: call => $"catalog:{call.Arguments.GetValue(0)}",
+        configureEntry: (_, entry) => entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)))
+    .AddBehavior(new TargetBehavior(new Catalog()))
+    .ToObject();
+```
+
+The default key is the member and argument values, ignoring `CancellationToken`. `void` methods,
+non-generic `Task`/`ValueTask`, property/event accessors, and `ref`/`out` parameters are skipped.
+Concurrent callers for one key share a single execution, `Task<T>` and `ValueTask<T>` store their
+unwrapped results (returning a completed awaitable of the declared kind on hit), and failures stay
+uncached unless `cacheException` opts in. Add it inside retry attempts so failed attempts are not
+cached and a later success is.
+<!-- #cache -->
 ## Synchronization
 
 The `Stunts.Extensions` package adds `SynchronizedBehavior`, which serializes overlapping calls on a
@@ -202,6 +236,40 @@ lock until it completes. Re-entering from the thread that holds the lock throws
 constructor gives each stunt its own lock (a builder clones it per stunt), and
 `new SynchronizedBehavior(syncRoot)` shares one lock across every behavior created with that object.
 <!-- #synchronized -->
+
+<!-- #cache -->
+## Caching and memoization
+
+The `Stunts.Extensions` package adds `CacheBehavior`, which memoizes results per stunt instance by
+default or stores them in an `IMemoryCache`:
+
+```csharp
+var catalog = Stunt.For<ICatalog>()
+    .AddBehavior<CacheBehavior>()
+    .AddBehavior(new TargetBehavior(new Catalog()))
+    .ToObject();
+```
+
+Pass an `IMemoryCache` to share entries across stunts and configure expiration, eviction, or size
+limits:
+
+```csharp
+var catalog = Stunt.For<ICatalog>()
+    .AddBehavior(new CacheBehavior(
+        memoryCache,
+        keySelector: call => $"catalog:{call.Arguments.GetValue(0)}",
+        configureEntry: (_, entry) => entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)))
+    .AddBehavior(new TargetBehavior(new Catalog()))
+    .ToObject();
+```
+
+The default key is the member and argument values, ignoring `CancellationToken`. `void` methods,
+non-generic `Task`/`ValueTask`, property/event accessors, and `ref`/`out` parameters are skipped.
+Concurrent callers for one key share a single execution, `Task<T>` and `ValueTask<T>` store their
+unwrapped results (returning a completed awaitable of the declared kind on hit), and failures stay
+uncached unless `cacheException` opts in. Add it inside retry attempts so failed attempts are not
+cached and a later success is.
+<!-- #cache -->
 
 ## Building Stunts
 

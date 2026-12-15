@@ -73,8 +73,8 @@ namespace Samples.Memoization
                !info.ReturnType.IsByRefLike &&
                !info.GetParameters().Any(p => p.ParameterType.IsByRef || p.ParameterType.IsByRefLike) &&
                // A Task or ValueTask would be remembered even when it faults later, and a
-               // ValueTask can only be awaited once: storing their unwrapped results is the
-               // job of the cache behavior of devlooped/stunts#267, not of this sample.
+               // ValueTask can only be awaited once: storing their unwrapped results is
+               // handled by CacheBehavior in Stunts.Extensions, not this sample.
                !IsAwaitable(info.ReturnType);
 
         static bool IsAwaitable(Type type)

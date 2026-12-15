@@ -134,6 +134,29 @@ The scenario at `src/Stunts.UnitTests/Scenarios/StuntBuilder.cs` covers all of t
 the real source generator (it uses the namespace `Stunts.Scenarios.Builders` because a
 `StuntBuilder` namespace segment would shadow the type).
 
+## Caching and memoization
+
+`CacheBehavior` (`src/Stunts.Extensions`) unifies per-stunt memoization and `IMemoryCache`-backed
+caching, following `SynchronizedBehavior`'s private-vs-shared pattern. Without an `IMemoryCache`,
+entries and in-flight trackers live in a `ConditionalWeakTable<object, MemoStore>` keyed by
+`invocation.Target` (so dropping a stunt drops its entries and even a shared instance isolates
+stunts), and `Clone()` creates a fresh store for `StuntBuilder`. With an `IMemoryCache`, entries
+write directly to that cache (with optional `configureEntry`), `Clone()` keeps the shared cache,
+and concurrent stampede trackers are shared per `IMemoryCache` via `ConditionalWeakTable`.
+
+`AppliesTo` skips constructors, `IsSpecialName` members, `void`, non-generic `Task`/`ValueTask`,
+`ref`/`out` parameters (allowing read-only `in` parameters), by-ref returns, and `ref struct` or
+pointer signatures. The default key is `(MethodBase, argument values)` excluding
+`CancellationToken` parameters; a custom `keySelector` returning `null` bypasses caching.
+Concurrent callers coalesce on a per-key `TaskCompletionSource<ProceedOutcome>` (sync callers block
+with same-thread re-entrancy detection; async callers join non-blockingly via
+`AsyncRegistry.Start`). `Task<T>` and `ValueTask<T>` cache the unwrapped value and materialize
+completed awaitables via `AsyncRegistry.FromOutcome`. Failures stay uncached unless
+`cacheException` returns `true`, storing a private `CachedException` wrapper so normal values
+(including `null` and `Exception` return values) stay raw in `IMemoryCache`.
+`CacheBehaviorTests` covers the pipeline and concurrency matrix; `Scenarios/CacheBehavior.cs`
+covers generated stunts end to end.
+
 ## Data annotations
 
 `DataAnnotationsBehavior` (`src/Stunts.Extensions`) rejects a call when a built-in
@@ -288,8 +311,8 @@ of that framework only.
 
 `Stunts.Extensions` and `Stunts.DynamicProxy` compile against `Stunts.csproj` (`Pack="false"`) and
 reference `Stunts.Package.msbuildproj` with `ReferenceOutputAssembly="false"`, which makes the
-`Stunts` package their dependency. `Stunts.Extensions` uses no internals of `Stunts`: its behaviors
-that fail an async member call `AsyncRegistry.GetAwaitableType` and `AsyncRegistry.FromException`,
+`Stunts` package their dependency. `Stunts.Extensions` uses no internals of `Stunts`: its async
+behaviors call `AsyncRegistry.GetAwaitableType`, `FromException`, `FromOutcome`, and `Start`,
 public and hidden from the editor.
 
 The assemblies are strong-named with `src/kzu.snk`, the single OSS key synced by `.netconfig`.

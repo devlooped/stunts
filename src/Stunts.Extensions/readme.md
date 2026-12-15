@@ -4,6 +4,7 @@
 
 <!-- include ../../readme.md#observability -->
 <!-- include ../../readme.md#synchronized -->
+<!-- include ../../readme.md#cache -->
 <!-- include ../../readme.md#annotations -->
 <!-- include ../../readme.md#guards -->
 

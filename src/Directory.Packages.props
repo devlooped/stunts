@@ -46,11 +46,13 @@
   </ItemGroup>
 
   <ItemGroup Label="Extensions">
+    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
     <PackageVersion Include="NativeValidation" Version="0.1.1" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">
+    <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="11.0.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageVersion Include="Microsoft.TestPlatform.ObjectModel" Version="18.13.0" />
     <PackageVersion Include="Moq" Version="4.21.0" />

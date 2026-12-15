@@ -8,8 +8,8 @@ title: Stunts.Extensions
 dotnet add package Stunts.Extensions
 ```
 
-The package adds behaviors for production code: observability, synchronization, validation and
-guards. It targets .NET 10 (matching [NativeValidation](https://www.nuget.org/packages/NativeValidation))
+The package adds behaviors for production code: observability, synchronization, caching and
+memoization, validation, and guards. It targets .NET 10 (matching [NativeValidation](https://www.nuget.org/packages/NativeValidation))
 and is Native AOT compatible.
 
 ## Observability
@@ -72,6 +72,52 @@ constructor gives each stunt its own lock (the builder clones it per stunt), and
 `new SynchronizedBehavior(syncRoot)` shares one lock across every behavior constructed with the
 same object.
 
+## Caching and memoization
+
+`CacheBehavior` caches invocation results either per stunt instance (memoization) or in an
+`IMemoryCache`.
+
+With no cache argument, entries live on the stunt instance and are dropped when the stunt is
+collected. `StuntBuilder` clones private memoization per stunt, and even a shared instance isolates
+each stunt by target identity:
+
+```csharp
+var catalog = Stunt.For<ICatalog>()
+    .AddBehavior<CacheBehavior>()
+    .AddBehavior(new TargetBehavior(new Catalog()))
+    .ToObject();
+```
+
+Pass an `IMemoryCache` to share entries across stunts and configure expiration, eviction, or size
+limits with `configureEntry`:
+
+```csharp
+var catalog = Stunt.For<ICatalog>()
+    .AddBehavior(new CacheBehavior(
+        memoryCache,
+        keySelector: call => $"catalog:{call.Arguments.GetValue(0)}",
+        configureEntry: (_, entry) => entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)))
+    .AddBehavior(new TargetBehavior(new Catalog()))
+    .ToObject();
+```
+
+By default, the key is the invoked member and its argument values, ignoring `CancellationToken`
+parameters so per-request tokens do not defeat caching. A custom `keySelector` may return `null`
+to skip caching a call.
+
+- `void` methods, non-generic `Task` and `ValueTask` methods, property and event accessors,
+  constructors, `ref`/`out` parameters, by-reference returns, and `ref struct` or pointer
+  signatures are skipped. Read-only `in` parameters are supported.
+- Concurrent callers for the same key share a single execution of the rest of the pipeline
+  (stampede protection). Synchronous re-entry for the same key on the computing thread throws
+  `InvalidOperationException` instead of deadlocking.
+- `Task<T>` and `ValueTask<T>` methods store the unwrapped result. Concurrent callers await the
+  in-flight execution without blocking, and cache hits return a completed awaitable of the declared
+  kind via `AsyncRegistry` (keeping the behavior valid for Native AOT).
+- Failures stay uncached unless `cacheException` returns `true` for the exception. Place
+  `CacheBehavior` inside retry attempts so a failed attempt is not cached and a later retry
+  success is stored.
+
 ## Data annotations
 
 `DataAnnotationsBehavior` rejects a call when a built-in `System.ComponentModel.DataAnnotations`
@@ -132,5 +178,8 @@ constructor is a call too, so a guard added before the stunt is constructed sees
 
 ## Order
 
-Observability and synchronization go first, so they cover the whole call. Data annotations and
-guards go last, right before the target: behaviors added before them still see the rejection.
+Outer to inner: observability and synchronization go first, so they cover the whole call, followed
+by resilience/retries and transactions, then caching, and finally data annotations and guards right
+before the target (or place validation ahead of caching to reject invalid arguments before a cache
+lookup). Putting `CacheBehavior` inside retries ensures failed attempts are not cached while a
+later retry success is.
