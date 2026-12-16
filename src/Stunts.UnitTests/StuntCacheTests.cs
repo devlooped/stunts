@@ -59,6 +59,64 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public void InvalidatesCacheWhenReturnedStructRequiredMembersOrConstructorsChange()
+        {
+            static string Source(string dtoDeclaration) => $$"""
+                using Stunts;
+
+                {{dtoDeclaration}}
+
+                public interface IQuery
+                {
+                    Dto Get();
+                }
+
+                public static class Test
+                {
+                    public static int Run()
+                    {
+                        IQuery query = Stunt.For<IQuery>().AddBehavior<DefaultValueBehavior>().ToObject();
+                        return query.Get().Id;
+                    }
+                }
+                """;
+
+            const string customCtor = "public struct Dto { public int Id { get; init; } public Dto() { Id = 77; } }";
+            const string requiredMember = "public struct Dto { public required int Id { get; init; } }";
+            const string setsRequiredMembers = "public struct Dto { public required int Id { get; init; } [System.Diagnostics.CodeAnalysis.SetsRequiredMembers] public Dto() { Id = 99; } }";
+
+            // Compilation 1: user-defined parameterless constructor without required members -> miss, Id == 77
+            var (diagnostics1, compilation1) = Generate(Source(customCtor), "DtoCache1");
+            Assert.Empty(diagnostics1);
+            Assert.Empty(compilation1.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.DoesNotContain(Marker, Stunt(compilation1, "IQueryStunt"));
+            Assert.Equal(77, Invoke(compilation1));
+
+            // Repeat Compilation 1 -> cache hit
+            Assert.NotEqual(0, MarkEntries());
+            var (diagnostics1Repeat, compilation1Repeat) = Generate(Source(customCtor), "DtoCache1Repeat");
+            Assert.Empty(diagnostics1Repeat);
+            Assert.Empty(compilation1Repeat.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Contains(Marker, Stunt(compilation1Repeat, "IQueryStunt"));
+            Assert.Equal(77, Invoke(compilation1Repeat));
+
+            // Compilation 2: required member without SetsRequiredMembers -> invalidated miss, no CS9035, Id == 0
+            var (diagnostics2, compilation2) = Generate(Source(requiredMember), "DtoCache2");
+            Assert.Empty(diagnostics2);
+            Assert.Empty(compilation2.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.DoesNotContain(Marker, Stunt(compilation2, "IQueryStunt"));
+            Assert.Equal(0, Invoke(compilation2));
+
+            // Compilation 3: required member with [SetsRequiredMembers] parameterless ctor -> invalidated miss, Id == 99
+            MarkEntries();
+            var (diagnostics3, compilation3) = Generate(Source(setsRequiredMembers), "DtoCache3");
+            Assert.Empty(diagnostics3);
+            Assert.Empty(compilation3.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.DoesNotContain(Marker, Stunt(compilation3, "IQueryStunt"));
+            Assert.Equal(99, Invoke(compilation3));
+        }
+
+        [Fact]
         public void SharesStuntsAcrossProjects()
         {
             var core = Library("Core", "public interface ICalculator { int Add(int x, int y); }");

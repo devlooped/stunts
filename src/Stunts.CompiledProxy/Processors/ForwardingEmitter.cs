@@ -42,7 +42,7 @@ namespace Stunts.Processors
             StatementSyntax Target()
             {
                 if (IsUnsupported(targetCall))
-                    return ThrowUnsupported();
+                    return ThrowUnsupported(targetCall);
                 if (returnType.IsVoid())
                     return Block(
                         ExpressionStatement(targetCall),
@@ -131,11 +131,16 @@ namespace Stunts.Processors
                 Argument(IdentifierName(targetName)),
                 Argument(ThisExpression()));
 
-        public static ExpressionSyntax UnsupportedForward()
-            => ObjectCreationExpression(
-                ParseTypeName("global::System.NotSupportedException"),
-                Argument(LiteralExpression("Cannot forward a protected member.")))
-                .WithAdditionalAnnotations(new SyntaxAnnotation(UnsupportedForwardKind));
+        // An inaccessible member cannot be called on another instance.
+        public const string ProtectedMember = "Cannot forward a protected member.";
+
+        // An init-only accessor can only be assigned on this or base, directly in its own body (CS8852).
+        public const string InitOnlyAccessor = "Cannot forward an init-only accessor.";
+
+        // The forward an invoker cannot make: it throws NotSupportedException with the message,
+        // which the annotation carries so that every invoker throws the same one.
+        public static ExpressionSyntax UnsupportedForward(string message = ProtectedMember)
+            => NotSupported(message).WithAdditionalAnnotations(new SyntaxAnnotation(UnsupportedForwardKind, message));
 
         public static bool IsUnsupported(ExpressionSyntax call)
             => call.GetAnnotations(UnsupportedForwardKind).Any();
@@ -143,10 +148,17 @@ namespace Stunts.Processors
         public static ThrowStatementSyntax ThrowNotImplemented()
             => ThrowStatement(ObjectCreationExpression(ParseTypeName("global::System.NotImplementedException")).WithArgumentList(ArgumentList()));
 
-        public static ThrowStatementSyntax ThrowUnsupported()
-            => ThrowStatement(ObjectCreationExpression(
+        public static ThrowStatementSyntax ThrowUnsupported(string message = ProtectedMember)
+            => ThrowStatement(NotSupported(message));
+
+        // Throws the exception of an unsupported forward, with its own message.
+        public static ThrowStatementSyntax ThrowUnsupported(ExpressionSyntax unsupported)
+            => ThrowUnsupported(unsupported.GetAnnotations(UnsupportedForwardKind).FirstOrDefault()?.Data ?? ProtectedMember);
+
+        static ExpressionSyntax NotSupported(string message)
+            => ObjectCreationExpression(
                 ParseTypeName("global::System.NotSupportedException"),
-                Argument(LiteralExpression("Cannot forward a protected member."))));
+                Argument(LiteralExpression(message)));
 
         public static ExpressionSyntax Retarget(ExpressionSyntax call, ExpressionSyntax receiver)
             => ReplaceReceiver(call, receiver);
@@ -316,9 +328,7 @@ namespace Stunts.Processors
             if (self == null && target == null)
                 return null;
 
-            var isTarget = BinaryExpression(SyntaxKind.LogicalAndExpression,
-                BinaryExpression(SyntaxKind.NotEqualsExpression, IdentifierName(directName), NullLiteralExpression),
-                PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, IsStuntTarget(directName)));
+            var isTarget = IsDirectTarget(directName);
 
             StatementSyntax Self()
                 => selfCondition == null ? Returning(returnType, self!) : IfStatement(selfCondition, Returning(returnType, self!));
@@ -339,16 +349,24 @@ namespace Stunts.Processors
                     : IfStatement(isTarget, forwarded, ElseClause(Self()));
             }
 
-            return IfStatement(
-                InvocationExpression(
-                    MemberAccessExpression(
-                        MemberAccessExpression(ThisExpression(), IdentifierName("pipeline")),
-                        IdentifierName("TryGetDirectTarget")),
-                    ArgumentList(SingletonSeparatedList(
-                        Argument(DeclarationExpression(IdentifierName("var"), SingleVariableDesignation(Identifier(directName))))
-                            .WithRefKindKeyword(Token(SyntaxKind.OutKeyword))))),
-                Block(dispatch));
+            return IfStatement(TryGetDirectTarget(directName), Block(dispatch));
         }
+
+        // => this.pipeline.TryGetDirectTarget(out var direct)
+        public static ExpressionSyntax TryGetDirectTarget(string directName)
+            => InvocationExpression(
+                MemberAccessExpression(
+                    MemberAccessExpression(ThisExpression(), IdentifierName("pipeline")),
+                    IdentifierName("TryGetDirectTarget")),
+                ArgumentList(SingletonSeparatedList(
+                    Argument(DeclarationExpression(IdentifierName("var"), SingleVariableDesignation(Identifier(directName))))
+                        .WithRefKindKeyword(Token(SyntaxKind.OutKeyword)))));
+
+        // => direct != null && !object.ReferenceEquals(direct, this)
+        public static ExpressionSyntax IsDirectTarget(string directName)
+            => BinaryExpression(SyntaxKind.LogicalAndExpression,
+                BinaryExpression(SyntaxKind.NotEqualsExpression, IdentifierName(directName), NullLiteralExpression),
+                PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, IsStuntTarget(directName)));
 
         static StatementSyntax Returning(TypeSyntax? returnType, ExpressionSyntax call)
         {

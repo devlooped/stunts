@@ -23,7 +23,9 @@ They are written under `obj/`, in the folder of the Stunts generator.
 ## What compile-time stunts support
 
 Optional parameters, inherited generic constraints, long signatures, `ref` and `out` arguments,
-spans and other ref structs, default interface members, events, indexers, and nested types.
+spans and other ref structs, default interface members, `init`-only accessors (forwarding an `init`
+accessor to another instance throws `NotSupportedException`, since C# forbids assigning `init`
+members on external targets), structs with `required` members, events, indexers, and nested types.
 Ref-struct and pointer signatures need unsafe blocks, which the `Stunts` package enables
 (`AllowUnsafeBlocks` is `true` in every project that gets it): a project that sets it to `false`
 gets `ST009` for them.

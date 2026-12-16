@@ -2230,6 +2230,7 @@ namespace Stunts
             }
 
             const string UnsupportedForwardSentinel = "__UNSUPPORTED__";
+            const string UnsupportedInitForwardSentinel = "__UNSUPPORTED_INIT__";
 
             static bool IsProtectedOrPrivate(Accessibility acc)
                 => acc is Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal or Accessibility.Private;
@@ -2390,6 +2391,8 @@ namespace Stunts
                 {
                     if (targetCall == UnsupportedForwardSentinel)
                         return "throw new global::System.NotSupportedException(\"Cannot forward a protected member.\");";
+                    if (targetCall == UnsupportedInitForwardSentinel)
+                        return "throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\");";
                     if (returnType == null)
                         return "{ " + targetCall + "; return " + invocationName + ".CreateReturn(); }";
                     return "return " + invocationName + ".CreateValueReturn(" + (isDynamic ? "(object)" + targetCall : targetCall) + ");";
@@ -2928,6 +2931,8 @@ namespace Stunts
                             return "throw new global::System.NotImplementedException();";
                         if (call == UnsupportedForwardSentinel)
                             return "throw new global::System.NotSupportedException(\"Cannot forward a protected member.\");";
+                        if (call == UnsupportedInitForwardSentinel)
+                            return "throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\");";
                         if (returnIsStruct)
                             return returnedRef + ".Value = " + call + ";";
                         if (returnType == null)
@@ -3049,22 +3054,75 @@ namespace Stunts
                         var rhs = holder == HolderKind.PointerRef
                             ? "(" + property.Type.FmtType() + ")" + hName + ".Value"
                             : hName + ".Value";
-                        var baseCall = receiver == null ? null : receiver + "." + propName + " = " + rhs;
                         var inaccessible = explicitInterface == null && IsProtectedOrPrivate(setter.DeclaredAccessibility);
-                        var forwarded = forwardType == null ? null
-                            : inaccessible ? UnsupportedForwardSentinel
-                            : "((" + forwardType + ")__target)." + propName + " = " + rhs;
                         EmitMemberAttributes(sb, aIndent, setter, AttributeTargets.Method, assembly, includeInherited: !isOverride);
                         if (canAnnotateAot)
                             sb.Append(aIndent).Append(SuppressTrimmingAttr).Append('\n');
                         sb.Append(aIndent);
                         if (property.ContainingType.TypeKind != TypeKind.Interface)
                             EmitNarrowedModifiers(sb, property, setter, assembly);
-                        sb.Append(setter.IsInitOnly ? "init\n" : "set\n");
-                        EmitHoldBody(sb, aIndent, ImmutableArray<IParameterSymbol>.Empty, null, false, default,
-                            baseCall, forwarded, "_", "__target", "__invocation",
-                            overrideTargetLambda: null, initializeOutputs: true, isAccessor: true,
-                            accessorParamName: "value", accessorParamType: property.Type);
+
+                        if (setter.IsInitOnly)
+                        {
+                            var hasBaseInit = isOverride && !setter.IsAbstract;
+                            if (!hasBaseInit)
+                            {
+                                sb.Append("init\n");
+                                EmitHoldBody(sb, aIndent, ImmutableArray<IParameterSymbol>.Empty, null, false, default,
+                                    null, UnsupportedInitForwardSentinel, "_", "__target", "__invocation",
+                                    overrideTargetLambda: null, initializeOutputs: true, isAccessor: true,
+                                    accessorParamName: "value", accessorParamType: property.Type);
+                            }
+                            else
+                            {
+                                var bIndent = aIndent + "    ";
+                                var mExpr = CurrentMethodExpr(default, out _);
+                                var hType = HolderTypeName(property.Type);
+                                sb.Append("init\n").Append(aIndent).Append("{\n");
+                                sb.Append(bIndent).Append("if (this.pipeline.TryGetDirectTarget(out var __direct))\n")
+                                    .Append(bIndent).Append("{\n")
+                                    .Append(bIndent).Append("    if (__direct != null && !object.ReferenceEquals(__direct, this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\");\n")
+                                    .Append(bIndent).Append("    base.").Append(propName).Append(" = value;\n")
+                                    .Append(bIndent).Append("    return;\n")
+                                    .Append(bIndent).Append("}\n");
+                                sb.Append(bIndent).Append("var __called = false;\n");
+                                if (holder == HolderKind.PointerRef)
+                                {
+                                    sb.Append(bIndent).Append("void* __value = default;\n");
+                                    sb.Append(bIndent).Append("var ").Append(hName).Append(" = new PointerRef((void*)value);\n");
+                                    sb.Append(bIndent).Append("this.pipeline.Execute(MethodInvocation.Create<").Append(hType)
+                                        .Append(">(this, ").Append(mExpr).Append(", (__target, __invocation) => { if (!object.ReferenceEquals(__target, this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); __called = true; __value = __invocation.Arguments.Get<PointerRef>(\"value\").Value; return __invocation.CreateReturn(); }, ")
+                                        .Append(hName).Append("));\n");
+                                    sb.Append(bIndent).Append("if (__called) base.").Append(propName).Append(" = (")
+                                        .Append(property.Type.FmtType()).Append(")__value;\n");
+                                }
+                                else
+                                {
+                                    sb.Append(bIndent).Append("var ").Append(hName).Append(" = new ").Append(hType).Append("(ref value);\n");
+                                    sb.Append(bIndent).Append("try\n").Append(bIndent).Append("{\n");
+                                    sb.Append(bIndent).Append("    this.pipeline.Execute(MethodInvocation.Create<").Append(hType)
+                                        .Append(">(this, ").Append(mExpr).Append(", (__target, __invocation) => { if (!object.ReferenceEquals(__target, this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); __called = true; return __invocation.CreateReturn(); }, ")
+                                        .Append(hName).Append("));\n");
+                                    sb.Append(bIndent).Append("}\n").Append(bIndent).Append("finally\n").Append(bIndent).Append("{\n");
+                                    sb.Append(bIndent).Append("    ").Append(hName).Append(".Invalidate(ref value);\n");
+                                    sb.Append(bIndent).Append("}\n");
+                                    sb.Append(bIndent).Append("if (__called) base.").Append(propName).Append(" = value;\n");
+                                }
+                                sb.Append(aIndent).Append("}\n");
+                            }
+                        }
+                        else
+                        {
+                            var baseCall = receiver == null ? null : receiver + "." + propName + " = " + rhs;
+                            var forwarded = forwardType == null ? null
+                                : inaccessible ? UnsupportedForwardSentinel
+                                : "((" + forwardType + ")__target)." + propName + " = " + rhs;
+                            sb.Append("set\n");
+                            EmitHoldBody(sb, aIndent, ImmutableArray<IParameterSymbol>.Empty, null, false, default,
+                                baseCall, forwarded, "_", "__target", "__invocation",
+                                overrideTargetLambda: null, initializeOutputs: true, isAccessor: true,
+                                accessorParamName: "value", accessorParamType: property.Type);
+                        }
                     }
                     sb.Append(indent).Append("}\n");
                     return;
@@ -3137,11 +3195,7 @@ namespace Stunts
                 if (setter != null)
                 {
                     var valueExpr = PipelineValueExpr(property.Type, "value", invocationName);
-                    var baseCall = receiver == null ? null : ((property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName) + " = " + valueExpr);
                     var inaccessible = explicitInterface == null && IsProtectedOrPrivate(setter.DeclaredAccessibility);
-                    var forwarded = forwardType == null ? null
-                        : inaccessible ? UnsupportedForwardSentinel
-                        : ((property.IsIndexer ? FormatIndexerAccess("((" + forwardType + ")" + targetName + ")") : "((" + forwardType + ")" + targetName + ")." + propName) + " = " + valueExpr);
 
                     EmitMemberAttributes(sb, accIndent, setter, AttributeTargets.Method, assembly, includeInherited: !isOverride);
                     if (canAnnotateAot)
@@ -3149,9 +3203,95 @@ namespace Stunts
                     sb.Append(accIndent);
                     if (property.ContainingType.TypeKind != TypeKind.Interface)
                         EmitNarrowedModifiers(sb, property, setter, assembly);
-                    sb.Append(setter.IsInitOnly ? "init => " : "set => ");
-                    EmitSetterExecuteExpression(sb, property.Parameters, property.Type, baseCall, forwarded, targetName, invocationName);
-                    sb.Append(";\n");
+
+                    if (setter.IsInitOnly)
+                    {
+                        var hasBaseInit = isOverride && !setter.IsAbstract;
+                        if (!hasBaseInit)
+                        {
+                            sb.Append("init => ");
+                            EmitSetterExecuteExpression(sb, property.Parameters, property.Type, null, UnsupportedInitForwardSentinel, targetName, invocationName);
+                            sb.Append(";\n");
+                        }
+                        else
+                        {
+                            var bIndent = accIndent + "    ";
+                            var directVar = prefix + prefix + "direct";
+                            var calledVar = prefix + prefix + "called";
+                            var valLocal = prefix + prefix + "value";
+                            sb.Append("init\n").Append(accIndent).Append("{\n");
+                            sb.Append(bIndent).Append("if (this.pipeline.TryGetDirectTarget(out var ").Append(directVar).Append("))\n")
+                                .Append(bIndent).Append("{\n")
+                                .Append(bIndent).Append("    if (").Append(directVar).Append(" != null && !object.ReferenceEquals(").Append(directVar).Append(", this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\");\n")
+                                .Append(bIndent).Append("    base");
+                            if (property.IsIndexer)
+                            {
+                                sb.Append('[');
+                                EmitForwardArguments(sb, property.Parameters);
+                                sb.Append(']');
+                            }
+                            else
+                            {
+                                sb.Append('.').Append(propName);
+                            }
+                            sb.Append(" = value;\n")
+                                .Append(bIndent).Append("    return;\n")
+                                .Append(bIndent).Append("}\n");
+
+                            sb.Append(bIndent).Append("var ").Append(calledVar).Append(" = false;\n");
+                            for (var i = 0; i < property.Parameters.Length; i++)
+                            {
+                                var pt = property.Parameters[i].Type;
+                                var pTypeStr = pt.TypeKind == TypeKind.Dynamic ? "object" : pt.FmtType();
+                                sb.Append(bIndent).Append(pTypeStr).Append(' ').Append(prefix).Append("p").Append(i).Append(" = default!;\n");
+                            }
+                            var vTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
+                            sb.Append(bIndent).Append(vTypeStr).Append(' ').Append(valLocal).Append(" = default!;\n");
+
+                            var lambdaSb = new StringBuilder();
+                            lambdaSb.Append('(').Append(targetName).Append(", ").Append(invocationName).Append(") => { if (!object.ReferenceEquals(")
+                                .Append(targetName).Append(", this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); ")
+                                .Append(calledVar).Append(" = true; ");
+                            for (var i = 0; i < property.Parameters.Length; i++)
+                            {
+                                var p = property.Parameters[i];
+                                lambdaSb.Append(prefix).Append("p").Append(i).Append(" = ").Append(PipelineValueExpr(p.Type, p.Name, invocationName)).Append("; ");
+                            }
+                            lambdaSb.Append(valLocal).Append(" = ").Append(valueExpr).Append("; return ").Append(invocationName).Append(".CreateReturn(); }");
+
+                            sb.Append(bIndent);
+                            EmitSetterExecuteWithLambda(sb, property.Parameters, property.Type, lambdaSb.ToString(), hasImplementation: true);
+                            sb.Append(";\n");
+
+                            sb.Append(bIndent).Append("if (").Append(calledVar).Append(") base");
+                            if (property.IsIndexer)
+                            {
+                                sb.Append('[');
+                                for (var i = 0; i < property.Parameters.Length; i++)
+                                {
+                                    if (i > 0) sb.Append(", ");
+                                    sb.Append(prefix).Append("p").Append(i);
+                                }
+                                sb.Append(']');
+                            }
+                            else
+                            {
+                                sb.Append('.').Append(propName);
+                            }
+                            sb.Append(" = ").Append(valLocal).Append(";\n");
+                            sb.Append(accIndent).Append("}\n");
+                        }
+                    }
+                    else
+                    {
+                        var baseCall = receiver == null ? null : ((property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName) + " = " + valueExpr);
+                        var forwarded = forwardType == null ? null
+                            : inaccessible ? UnsupportedForwardSentinel
+                            : ((property.IsIndexer ? FormatIndexerAccess("((" + forwardType + ")" + targetName + ")") : "((" + forwardType + ")" + targetName + ")." + propName) + " = " + valueExpr);
+                        sb.Append("set => ");
+                        EmitSetterExecuteExpression(sb, property.Parameters, property.Type, baseCall, forwarded, targetName, invocationName);
+                        sb.Append(";\n");
+                    }
                 }
                 sb.Append(indent).Append("}\n");
             }
@@ -3165,10 +3305,6 @@ namespace Stunts
                 string targetName,
                 string invocationName)
             {
-                var totalCount = indexParams.Length + 1;
-                var methodExpr = CurrentMethodExpr(default, out var cachedField);
-                var methodRef = cachedField ?? methodExpr;
-
                 string? targetLambda = null;
                 var hasImplementation = true;
                 if (baseCall != null || forwarded != null)
@@ -3181,6 +3317,20 @@ namespace Stunts
                         targetLambda = FormatBranchLambda(null, baseCall, forwarded, targetName, invocationName);
                     }
                 }
+
+                EmitSetterExecuteWithLambda(sb, indexParams, valueType, targetLambda, hasImplementation);
+            }
+
+            void EmitSetterExecuteWithLambda(
+                StringBuilder sb,
+                ImmutableArray<IParameterSymbol> indexParams,
+                ITypeSymbol valueType,
+                string? targetLambda,
+                bool hasImplementation)
+            {
+                var totalCount = indexParams.Length + 1;
+                var methodExpr = CurrentMethodExpr(default, out var cachedField);
+                var methodRef = cachedField ?? methodExpr;
 
                 string TypeAt(int idx) => (idx < indexParams.Length ? indexParams[idx].Type : valueType).FmtType();
                 string NameAt(int idx) => idx < indexParams.Length ? indexParams[idx].Name : "value";
@@ -3670,11 +3820,11 @@ namespace Stunts
                     else if (named.IsValueType)
                     {
                         needsRegistration = true;
-                        if (named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                        if (StuntFingerprint.CanConstructValueType(named, assembly))
                             expression = "new " + name + "()";
                     }
 
-                    if (named.IsValueType && !named.IsTupleType && named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                    if (StuntFingerprint.CanConstructValueType(named, assembly))
                         fallback = "new " + name + "()";
                 }
 
