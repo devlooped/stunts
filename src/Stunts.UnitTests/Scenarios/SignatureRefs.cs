@@ -122,7 +122,7 @@ namespace Stunts.Scenarios.SignatureRefs
             {
                 var span = (SpanRef<int>)invocation.Arguments.GetValue("data")!;
                 span.Value[0] = 10;
-                return next(invocation, next);
+                return next(invocation);
             }, invocation => !invocation.MethodBase.IsConstructor);
 
             Buffer buffer = stunt.ToObject();
@@ -133,7 +133,7 @@ namespace Stunts.Scenarios.SignatureRefs
         static void SpanReturnProceedsThroughStructRef()
         {
             var stunt = Stunt.For<Buffer>();
-            stunt.AddBehavior((invocation, next) => next(invocation, next));
+            stunt.AddBehavior((invocation, next) => next(invocation));
 
             Buffer buffer = stunt.ToObject();
 
@@ -149,7 +149,7 @@ namespace Stunts.Scenarios.SignatureRefs
                 var token = (StructRef<Token>)invocation.Arguments.GetValue("token")!;
                 Assert.Equal(1, token.Value.Value);
                 token.Value = new Token(4);
-                return next(invocation, next);
+                return next(invocation);
             }, invocation => !invocation.MethodBase.IsConstructor);
 
             Parser parser = stunt.ToObject();
@@ -168,7 +168,7 @@ namespace Stunts.Scenarios.SignatureRefs
                     *(int*)pointer.Value = 9;
                 }
 
-                return next(invocation, next);
+                return next(invocation);
             }, invocation => !invocation.MethodBase.IsConstructor);
 
             var value = 4;
@@ -233,7 +233,7 @@ namespace Stunts.Scenarios.SignatureRefs
             {
                 var span = (SpanRef<int>)invocation.Arguments.GetValue("data")!;
                 span.Value[0] = 10;
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             Assert.Equal(15, sum(new[] { 1, 2, 3 }));
@@ -257,7 +257,7 @@ namespace Stunts.Scenarios.SignatureRefs
             Slice slice = Stunt.For<Slice>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("start", 2);
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             var values = new[] { 4, 5, 6 };
@@ -305,7 +305,7 @@ namespace Stunts.Scenarios.SignatureRefs
             {
                 var pointer = (PointerRef)invocation.Arguments.GetValue("value")!;
                 *(int*)pointer.Value = 4;
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             int* cursor = null;
@@ -322,7 +322,7 @@ namespace Stunts.Scenarios.SignatureRefs
             At at = Stunt.For<At>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("index", 2);
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             ref int value = ref at(new[] { 4, 5, 6 }, 1);

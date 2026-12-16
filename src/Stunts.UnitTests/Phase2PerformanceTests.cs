@@ -86,7 +86,7 @@ namespace Stunts.UnitTests
             pipeline.Behaviors.Add(new DelegateBehavior((inv, next) =>
             {
                 inv.SkipBehaviors.Add(typeof(MarkerBehavior));
-                return next(inv, next);
+                return next(inv);
             }));
             pipeline.Behaviors.Add(new MarkerBehavior(() => skippedCalled = true));
             pipeline.Behaviors.Add(new DefaultValueBehavior());
@@ -317,10 +317,10 @@ namespace Stunts.UnitTests
             readonly Action onInvoke;
             public MarkerBehavior(Action onInvoke) => this.onInvoke = onInvoke;
             public bool AppliesTo(IMethodInvocation invocation) => true;
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             {
                 onInvoke();
-                return next(invocation, next);
+                return next(invocation);
             }
         }
 
@@ -329,7 +329,7 @@ namespace Stunts.UnitTests
             readonly ExecuteHandler invoke;
             public DelegateBehavior(ExecuteHandler invoke) => this.invoke = invoke;
             public bool AppliesTo(IMethodInvocation invocation) => true;
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next) => invoke(invocation, next);
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next) => invoke(invocation, next);
         }
 
         public interface IA { }

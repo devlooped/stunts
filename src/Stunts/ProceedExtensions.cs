@@ -77,7 +77,7 @@ namespace Stunts
         /// Returning an exception fails the call. A synchronous failure is thrown by the stunt.
         /// A faulted task stays faulted, with the original exception, instead of throwing before a task is returned.
         /// </remarks>
-        public static IMethodReturn Proceed(this IMethodInvocation invocation, ExecuteHandler next, ProceedHandler callback)
+        public static IMethodReturn Proceed(this IMethodInvocation invocation, NextHandler next, ProceedHandler callback)
         {
             if (invocation == null)
                 throw new ArgumentNullException(nameof(invocation));
@@ -92,11 +92,11 @@ namespace Stunts
         sealed class ProceedCall
         {
             readonly IMethodInvocation invocation;
-            readonly ExecuteHandler next;
+            readonly NextHandler next;
             readonly ProceedHandler callback;
             IArgumentCollection arguments;
 
-            public ProceedCall(IMethodInvocation invocation, ExecuteHandler next, ProceedHandler callback)
+            public ProceedCall(IMethodInvocation invocation, NextHandler next, ProceedHandler callback)
             {
                 this.invocation = invocation;
                 this.next = next;
@@ -200,7 +200,7 @@ namespace Stunts
             {
                 try
                 {
-                    return next(invocation, next);
+                    return next(invocation);
                 }
                 catch (Exception exception)
                 {

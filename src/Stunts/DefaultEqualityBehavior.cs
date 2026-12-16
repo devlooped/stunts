@@ -21,14 +21,14 @@ namespace Stunts
         /// Implements the <see cref="object.GetHashCode"/> and <see cref="object.Equals(object)"/> 
         /// methods.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             if (IsObjectGetHashCode(invocation.MethodBase))
                 return invocation.CreateValueReturn(RuntimeHelpers.GetHashCode(invocation.Target), invocation.Arguments);
             if (IsObjectEquals(invocation.MethodBase))
                 return invocation.CreateValueReturn(ReferenceEquals(invocation.Target, invocation.Arguments.GetValue(0)), invocation.Arguments);
 
-            return next.Invoke(invocation, next);
+            return next(invocation);
         }
 
         static bool IsObjectGetHashCode(MethodBase method)

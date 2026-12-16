@@ -141,7 +141,7 @@ namespace Stunts
                 if (!skipped && candidate.AppliesTo(invocation))
                 {
                     var nextIndex = i + 1;
-                    return candidate.Execute(invocation, (m, _) => ExecuteFrom(snapshot, nextIndex, m));
+                    return candidate.Execute(invocation, m => ExecuteFrom(snapshot, nextIndex, m));
                 }
             }
 

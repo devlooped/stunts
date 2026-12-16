@@ -41,7 +41,7 @@ namespace Stunts
             MethodBase = method ?? throw new ArgumentNullException(nameof(method));
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
-            var paramCount = MethodMetadata.Get(method).Parameters.Length;
+            var paramCount = MethodMetadata.Get(method).Parameters.Count;
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
@@ -88,7 +88,7 @@ namespace Stunts
             MethodBase = method ?? throw new ArgumentNullException(nameof(method));
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
-            var paramCount = MethodMetadata.Get(method).Parameters.Length;
+            var paramCount = MethodMetadata.Get(method).Parameters.Count;
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 

@@ -48,7 +48,7 @@ namespace Stunts
         /// Runs the predicate. A <see langword="null"/> result calls <paramref name="next"/>.
         /// An exception fails the invocation without calling <paramref name="next"/>.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             if (invocation == null)
                 throw new ArgumentNullException(nameof(invocation));
@@ -57,7 +57,7 @@ namespace Stunts
 
             var error = predicate(invocation);
             if (error == null)
-                return next(invocation, next);
+                return next(invocation);
 
             var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
             if (awaitable == null)

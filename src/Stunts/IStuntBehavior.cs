@@ -19,8 +19,14 @@ namespace Stunts
         /// <param name="invocation">The current method invocation.</param>
         /// <param name="next">Delegate to invoke the next behavior in the pipeline.</param>
         /// <returns>The result of the method invocation.</returns>
-        IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next);
+        IMethodReturn Execute(IMethodInvocation invocation, NextHandler next);
     }
+
+    /// <summary>
+    /// Runs the remaining behaviors for the supplied invocation. Each call starts at
+    /// the same position in the pipeline snapshot, even when a behavior substitutes a call.
+    /// </summary>
+    public delegate IMethodReturn NextHandler(IMethodInvocation invocation);
 
     /// <summary>
     /// Handler to invoke the <see cref="IStuntBehavior.Execute"/> method of a behavior.
@@ -28,7 +34,7 @@ namespace Stunts
     /// <param name="invocation">The current method invocation.</param>
     /// <param name="next">Handler for executing the next behavior in the pipeline.</param>
     /// <returns>The result of the method invocation.</returns>
-    public delegate IMethodReturn ExecuteHandler(IMethodInvocation invocation, ExecuteHandler next);
+    public delegate IMethodReturn ExecuteHandler(IMethodInvocation invocation, NextHandler next);
 
     /// <summary>
     /// Implements the <see cref="IStuntBehavior.AppliesTo"/> method in anonymous behaviors.

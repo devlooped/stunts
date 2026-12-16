@@ -97,7 +97,7 @@ namespace Stunts.UnitTests.Castle
                         break;
                 }
 
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             Assert.Equal(5, marked.Defaulted());

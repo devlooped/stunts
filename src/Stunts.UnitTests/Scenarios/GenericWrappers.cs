@@ -202,7 +202,7 @@ namespace Stunts.Scenarios.GenericWrappers
 
             Assert.Equal("Ada", echo.Echo("Ada"));
             Stunt.Get(echo).AddBehavior((invocation, next) =>
-                invocation.CreateValueReturn(next(invocation, next).ReturnValue + "!"));
+                invocation.CreateValueReturn(next(invocation).ReturnValue + "!"));
             Assert.Equal("Ada!", echo.Echo("Ada"));
         }
 

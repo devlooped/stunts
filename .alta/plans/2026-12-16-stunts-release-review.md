@@ -138,7 +138,7 @@ signaled token turns an OperationCanceledException fault into cancellation, whil
 canceled task with no signaled token becomes faulted.
 
 - [x] 1. Add the failing examples to `src/Stunts.UnitTests` before changing behavior. Use `Phase3ArchitectureTests` to run both generator paths against the expected C# behavior. Parity alone passed the same bugs twice.
-- [ ] 2. Migrate the behavior and argument contracts across packages and samples, and record API deltas in `PublicAPI.Unshipped.txt` including removals. Keep generated consumers and the C# and VB content in sync.
+- [x] 2. Migrate the behavior and argument contracts across packages and samples, and record API deltas in `PublicAPI.Unshipped.txt` including removals. Keep generated consumers and the C# and VB content in sync.
 - [ ] 3. Fix aliasing, target selection, init accessors and default emission in both generators. Report unsupported signatures at the request site using the existing diagnostic conventions. Track any new rule in `AnalyzerReleases.Unshipped.md`.
 - [ ] 4. Fix completion state, attempt outputs, redaction and observer isolation. Cover `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` with completed and delayed success, faults and cancellation.
 - [ ] 5. Fix construction scope, hand-written stunts, invocation context, recording, array defaults and mixed outputs. Extend the corresponding scenario and dynamic proxy tests.

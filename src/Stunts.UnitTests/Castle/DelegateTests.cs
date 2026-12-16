@@ -54,7 +54,7 @@ namespace Stunts.UnitTests.Castle
             Action action = Stunt.For<Action>().AddBehavior((invocation, next) =>
             {
                 hasImplementation = invocation.HasImplementation;
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             Assert.Throws<NotImplementedException>(() => action());
@@ -80,7 +80,7 @@ namespace Stunts.UnitTests.Castle
             Action action = Stunt.For<Action>(implementation).AddBehavior((invocation, next) =>
             {
                 order.Add("before");
-                var result = next(invocation, next);
+                var result = next(invocation);
                 order.Add("after");
                 return result;
             }).ToObject();
@@ -97,7 +97,7 @@ namespace Stunts.UnitTests.Castle
             Action<int> action = Stunt.For<Action<int>>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("obj", 41);
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             action(1);
@@ -116,7 +116,7 @@ namespace Stunts.UnitTests.Castle
             RefImpl action = Stunt.For<RefImpl>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("value", 4);
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             var value = 1;
@@ -168,7 +168,7 @@ namespace Stunts.UnitTests.Castle
             Keyword action = Stunt.For<Keyword>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("class", 10);
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             var value = 2;
@@ -208,7 +208,7 @@ namespace Stunts.UnitTests.Castle
             Pick action = Stunt.For<Pick>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("index", 1);
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             var index = 0;
@@ -273,7 +273,7 @@ namespace Stunts.UnitTests.Castle
             {
                 Assert.Equal(17, invocation.Arguments.Count);
                 invocation.Arguments.SetValue("a17", 100);
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             Assert.Equal(236, action(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17));

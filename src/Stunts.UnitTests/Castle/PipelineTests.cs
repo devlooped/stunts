@@ -27,14 +27,14 @@ namespace Stunts.UnitTests.Castle
             stunt.AddBehavior((invocation, next) =>
             {
                 log.Add("outer");
-                var result = next(invocation, next);
+                var result = next(invocation);
                 log.Add("outer-done");
                 return result;
             }, invocation => !invocation.MethodBase.IsConstructor);
             stunt.AddBehavior((invocation, next) =>
             {
                 log.Add("inner");
-                var result = next(invocation, next);
+                var result = next(invocation);
                 log.Add("inner-done");
                 return result;
             }, invocation => !invocation.MethodBase.IsConstructor);
@@ -52,7 +52,7 @@ namespace Stunts.UnitTests.Castle
             stunt.AddBehavior((invocation, next) =>
             {
                 reached = true;
-                return next(invocation, next);
+                return next(invocation);
             });
 
             Counter counter = stunt.ToObject();
@@ -65,8 +65,8 @@ namespace Stunts.UnitTests.Castle
         {
             var stunt = Stunt.For<Counter>().AddBehavior((invocation, next) =>
             {
-                next(invocation, next);
-                return next(invocation, next);
+                next(invocation);
+                return next(invocation);
             }).ToObject();
 
             Counter counter = stunt;
@@ -97,7 +97,7 @@ namespace Stunts.UnitTests.Castle
             {
                 try
                 {
-                    return next(invocation, next);
+                    return next(invocation);
                 }
                 catch (InvalidOperationException exception)
                 {

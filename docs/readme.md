@@ -74,7 +74,7 @@ public class Greeter
 Greeter greeter = Stunt.For<Greeter>()
     .AddBehavior(
         // next runs the base implementation
-        (call, next) => call.CreateValueReturn(next(call, next).ReturnValue + "!"),
+        (call, next) => call.CreateValueReturn(next(call).ReturnValue + "!"),
         // the constructor is a call too: this behavior is for Greet only
         appliesTo: call => call.MethodBase.Name == nameof(Greeter.Greet))
     .ToObject();
@@ -90,7 +90,7 @@ var add = Stunt.For<Func<int, int, int>>((x, y) => x + y)
     .AddBehavior((call, next) =>
     {
         call.Arguments.Set(0, 10);
-        return next(call, next);
+        return next(call);
     })
     .ToObject();
 

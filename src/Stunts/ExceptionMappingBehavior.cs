@@ -64,7 +64,7 @@ namespace Stunts
         /// <summary>
         /// Runs <paramref name="next"/> through <c>Proceed</c> and applies <c>map</c> to a failure.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             => invocation.Proceed(next, (outcome, again) =>
             {
                 if (outcome.Exception == null)

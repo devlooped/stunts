@@ -149,7 +149,7 @@ namespace Stunts.UnitTests.Castle
             SealedImpl stunt = Stunt.For<SealedImpl>().AddBehavior((invocation, next) =>
             {
                 calls++;
-                return next(invocation, next);
+                return next(invocation);
             }, invocation => !invocation.MethodBase.IsConstructor).ToObject();
 
             Assert.Equal(5, ((ICalculator)stunt).Add(2, 3));

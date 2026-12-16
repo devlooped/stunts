@@ -180,7 +180,7 @@ namespace Stunts.UnitTests
                 => new Script((invocation, next) =>
                 {
                     Calls++;
-                    return next(invocation, next);
+                    return next(invocation);
                 });
         }
 
@@ -188,7 +188,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next) => execute(invocation, next);
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next) => execute(invocation, next);
         }
     }
 }

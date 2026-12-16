@@ -43,7 +43,7 @@ namespace Stunts
         /// Validates the registered parameters, then calls <paramref name="next"/>.
         /// A failure returns <see cref="ValidationException"/> without calling <paramref name="next"/>.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             if (invocation == null)
                 throw new ArgumentNullException(nameof(invocation));
@@ -68,7 +68,7 @@ namespace Stunts
                 return invocation.CreateValueReturn(AsyncRegistry.FromException(awaitable, exception), invocation.Arguments);
             }
 
-            return next(invocation, next);
+            return next(invocation);
         }
     }
 }

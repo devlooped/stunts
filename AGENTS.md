@@ -2,6 +2,10 @@
 
 ## Behavior configuration API
 
+`ExecuteHandler` takes an invocation and a `NextHandler`. Each `next(call)` runs the remaining
+behaviors in the original snapshot for the supplied invocation. A behavior may substitute the
+invocation or call the continuation repeatedly.
+
 `AddBehavior`/`InsertBehavior` (in `src/Stunts/StuntExtensions.cs`) are generic extension
 methods constrained to `IStunt`:
 
@@ -220,7 +224,9 @@ uses). The generator then creates the invocation with the constructor that takes
 (the `Create` overloads have no such parameter), with `ArgumentCollection.Create(method.GetParameters(), ...)`.
 `DynamicStuntInterceptor` reads `MethodInfo.IsAbstract` and forwards to another instance by reflection.
 
-`ArgumentCollection` has the fixed set of names of its parameters: setting an unknown name throws
+`ArgumentCollection.Parameters` exposes a read-only list. Public entry points copy caller-owned
+arrays. Internal factories share the list cached by `MethodMetadata`. Both indexers are read-only.
+`Set<T>` delegates to `SetValue` so edits preserve parameter identity. Setting an unknown name throws
 `KeyNotFoundException`, and an index outside them `ArgumentOutOfRangeException`. An argument count
 that does not match the method throws `TargetParameterCountException` everywhere (`MethodInvocation`,
 `MethodReturn`, `ArgumentCollection.Create`). `Proceed` reports a null awaitable as an

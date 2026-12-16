@@ -212,7 +212,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                 => new MethodReturn(invocation, "second", invocation.Arguments);
         }
 
@@ -220,7 +220,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                 => new MethodReturn(invocation, "test", invocation.Arguments);
 
             public override string ToString() => nameof(TestBehavior);

@@ -72,7 +72,7 @@ namespace Stunts.Scenarios.ChangedArguments
 
         static Greeter Rewrite(string method, int index, object? value)
             => Stunt.For<Greeter>()
-                .AddBehavior((call, next) => { call.Arguments.SetValue(index, value); return next(call, next); },
+                .AddBehavior((call, next) => { call.Arguments.SetValue(index, value); return next(call); },
                     appliesTo: call => call.MethodBase.Name == method)
                 .ToObject();
 
@@ -107,7 +107,7 @@ namespace Stunts.Scenarios.ChangedArguments
                 {
                     var data = new Span<int>(new[] { 5, 6 });
                     call.Arguments.SetValue("data", new SpanRef<int>(ref data));
-                    return next(call, next);
+                    return next(call);
                 }, appliesTo: call => call.MethodBase.Name == nameof(Greeter.Sum))
                 .ToObject();
 
@@ -121,7 +121,7 @@ namespace Stunts.Scenarios.ChangedArguments
                 {
                     var other = 9;
                     call.Arguments.SetValue("value", new PointerRef(&other));
-                    return next(call, next);
+                    return next(call);
                 }, appliesTo: call => call.MethodBase.Name == nameof(Reader.Read))
                 .ToObject();
 
@@ -144,7 +144,7 @@ namespace Stunts.Scenarios.ChangedArguments
         static void DefaultInterfaceImplementation()
         {
             IGreeter greeter = Stunt.For<IGreeter>()
-                .AddBehavior((call, next) => { call.Arguments.SetValue(0, "Stunts"); return next(call, next); },
+                .AddBehavior((call, next) => { call.Arguments.SetValue(0, "Stunts"); return next(call); },
                     appliesTo: call => call.MethodBase.Name == nameof(IGreeter.Greet))
                 .ToObject();
 
@@ -154,7 +154,7 @@ namespace Stunts.Scenarios.ChangedArguments
         static void ForwardedToTarget()
         {
             ICalculator calculator = Stunt.For<ICalculator>()
-                .AddBehavior((call, next) => { call.Arguments.SetValue("y", 10); return next(call, next); },
+                .AddBehavior((call, next) => { call.Arguments.SetValue("y", 10); return next(call); },
                     appliesTo: call => call.MethodBase.Name == nameof(ICalculator.Add))
                 .AddBehavior(new TargetBehavior(new Calculator()))
                 .ToObject();

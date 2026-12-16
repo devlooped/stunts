@@ -49,7 +49,7 @@ namespace Stunts
         /// never execute as pipeline behaviors.
         /// </summary>
         /// <exception cref="NotSupportedException">Always thrown.</exception>
-        IMethodReturn IStuntBehavior.Execute(IMethodInvocation invocation, ExecuteHandler next)
+        IMethodReturn IStuntBehavior.Execute(IMethodInvocation invocation, NextHandler next)
             => throw new NotSupportedException(ThisAssembly.Strings.BehaviorFactoryLivePipeline);
 
         /// <inheritdoc/>

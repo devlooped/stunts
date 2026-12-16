@@ -15,30 +15,14 @@ namespace Stunts
         /// with the given <paramref name="name"/>.
         /// </summary>
         public static IArgumentCollection Set<T>(this IArgumentCollection arguments, string name, T value)
-        {
-            var argument = arguments[name];
-            if (argument is Argument<T> typed)
-                arguments[name] = typed.WithValue(value);
-            else
-                arguments[name] = argument.WithRawValue(value);
-
-            return arguments;
-        }
+            => arguments.SetValue(name, value);
 
         /// <summary>
         /// Sets a typed argument on the <paramref name="arguments"/> collection 
         /// with the given <paramref name="index"/>.
         /// </summary>
         public static IArgumentCollection Set<T>(this IArgumentCollection arguments, int index, T value)
-        {
-            var argument = arguments[index];
-            if (argument is Argument<T> typed)
-                arguments[argument.Name] = typed.WithValue(value);
-            else
-                arguments[argument.Name] = argument.WithRawValue(value);
-
-            return arguments;
-        }
+            => arguments.SetValue(index, value);
 
         /// <summary>
         /// Gets a typed argument from the <paramref name="arguments"/> collection 

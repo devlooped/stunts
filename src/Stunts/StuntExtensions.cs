@@ -12,7 +12,7 @@ namespace Stunts
         /// Adds a behavior to a stunt.
         /// </summary>
         /// <param name="stunt">The stunt to add the behavior to.</param>
-        /// <param name="behavior">(invocation, next) => invocation.CreateValueReturn() | invocation.CreateExceptionReturn() | next().Invoke(invocation, next)</param>
+        /// <param name="behavior">(invocation, next) => invocation.CreateValueReturn() | invocation.CreateExceptionReturn() | next(invocation)</param>
         /// <param name="appliesTo">invocation => true|false</param>
         /// <param name="name">Optional friendly name for the behavior.</param>
         public static TStunt AddBehavior<TStunt>(this TStunt stunt, ExecuteHandler behavior, AppliesToHandler? appliesTo = null, string? name = null)
@@ -75,7 +75,7 @@ namespace Stunts
         /// </summary>
         /// <param name="stunt">The stunt to insert the behavior to.</param>
         /// <param name="index">The index to insert the behavior at.</param>
-        /// <param name="behavior">(invocation, next) => invocation.CreateValueReturn() | invocation.CreateExceptionReturn() | next().Invoke(invocation, next)</param>
+        /// <param name="behavior">(invocation, next) => invocation.CreateValueReturn() | invocation.CreateExceptionReturn() | next(invocation)</param>
         /// <param name="appliesTo">invocation => true|false</param>
         /// <param name="name">Optional friendly name for the behavior.</param>
         public static TStunt InsertBehavior<TStunt>(this TStunt stunt, int index, ExecuteHandler behavior, AppliesToHandler? appliesTo = null, string? name = null)

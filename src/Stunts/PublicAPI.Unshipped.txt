@@ -2,3 +2,27 @@
 static Stunts.AsyncRegistry.FromOutcome(System.Type! awaitable, Stunts.ProceedOutcome outcome) -> object!
 static Stunts.AsyncRegistry.Start(System.Type! awaitable, System.Threading.Tasks.Task<Stunts.ProceedOutcome>! pending) -> object!
 Stunts.MethodInvocation.MethodInvocation(object! target, System.Reflection.MethodBase! method, Stunts.InvokeHandler! implementation, Stunts.IArgumentCollection! arguments, bool hasImplementation) -> void
+*REMOVED*static Stunts.ProceedExtensions.Proceed(this Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next, Stunts.ProceedHandler! callback) -> Stunts.IMethodReturn!
+static Stunts.ProceedExtensions.Proceed(this Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next, Stunts.ProceedHandler! callback) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.ArgumentCollection.Parameters.get -> System.Reflection.ParameterInfo![]!
+*REMOVED*Stunts.ArgumentCollection.this[string! name].set -> void
+*REMOVED*Stunts.DefaultEqualityBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.DefaultEqualityBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.DefaultValueBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.DefaultValueBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.ExceptionMappingBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.ExceptionMappingBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.IArgumentCollection.this[string! name].set -> void
+*REMOVED*Stunts.IStuntBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.IStuntBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.NotifyPropertyChangeBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.NotifyPropertyChangeBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.RecordingBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.RecordingBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.TargetBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.TargetBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*virtual Stunts.ExecuteHandler.Invoke(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+virtual Stunts.ExecuteHandler.Invoke(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+Stunts.NextHandler
+virtual Stunts.NextHandler.Invoke(Stunts.IMethodInvocation! invocation) -> Stunts.IMethodReturn!
+Stunts.ArgumentCollection.Parameters.get -> System.Collections.Generic.IReadOnlyList<System.Reflection.ParameterInfo!>!

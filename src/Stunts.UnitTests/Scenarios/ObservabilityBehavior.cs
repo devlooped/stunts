@@ -374,7 +374,7 @@ namespace Stunts.UnitTests
 
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             {
                 Calls++;
                 if (invocation.Arguments.Contains("card"))
@@ -393,7 +393,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                 => invocation.CreateValueReturn(gate.Task);
         }
 
@@ -401,14 +401,14 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next) => throw exception;
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next) => throw exception;
         }
 
         sealed class CanceledTarget : IStuntBehavior
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                 => invocation.CreateValueReturn(Task.FromCanceled<int>(new CancellationToken(true)));
         }
 
@@ -420,7 +420,7 @@ namespace Stunts.UnitTests
 
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             {
                 target.Execute(invocation, next);
                 return target.Execute(invocation, next);
@@ -431,7 +431,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             {
                 using var probe = new ActivitySource("Stunts.Probe");
                 using var activity = probe.StartActivity("probe");

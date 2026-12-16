@@ -90,7 +90,7 @@ namespace Stunts
         /// finishes. Awaitable members release when the returned task settles.
         /// </summary>
         /// <exception cref="InvalidOperationException">The current thread already holds the lock.</exception>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             gate.Enter();
             var released = false;

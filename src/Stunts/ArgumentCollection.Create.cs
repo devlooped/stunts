@@ -10,7 +10,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T>(ParameterInfo[] parameters, T arg)
-            => parameters.Length != 1 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg);
+
+        internal static ArgumentCollection Create<T>(ParameterList parameters, T arg)
+            => parameters.Count != 1 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg),
             });
@@ -21,7 +24,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2>(ParameterInfo[] parameters, T1 arg1, T2 arg2)
-            => parameters.Length != 2 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2);
+
+        internal static ArgumentCollection Create<T1, T2>(ParameterList parameters, T1 arg1, T2 arg2)
+            => parameters.Count != 2 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -33,7 +39,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3)
-            => parameters.Length != 3 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3);
+
+        internal static ArgumentCollection Create<T1, T2, T3>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3)
+            => parameters.Count != 3 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -46,7 +55,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
-            => parameters.Length != 4 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
+            => parameters.Count != 4 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -60,7 +72,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5)
-            => parameters.Length != 5 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5)
+            => parameters.Count != 5 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -75,7 +90,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6)
-            => parameters.Length != 6 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6)
+            => parameters.Count != 6 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -91,7 +109,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7)
-            => parameters.Length != 7 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7)
+            => parameters.Count != 7 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -108,7 +129,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8)
-            => parameters.Length != 8 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8)
+            => parameters.Count != 8 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -126,7 +150,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9)
-            => parameters.Length != 9 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9)
+            => parameters.Count != 9 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -145,7 +172,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10)
-            => parameters.Length != 10 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10)
+            => parameters.Count != 10 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -165,7 +195,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11)
-            => parameters.Length != 11 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11)
+            => parameters.Count != 11 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -186,7 +219,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12)
-            => parameters.Length != 12 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12)
+            => parameters.Count != 12 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -208,7 +244,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13)
-            => parameters.Length != 13 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13)
+            => parameters.Count != 13 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -231,7 +270,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14)
-            => parameters.Length != 14 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14)
+            => parameters.Count != 14 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -255,7 +297,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15)
-            => parameters.Length != 15 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14, arg15);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15)
+            => parameters.Count != 15 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),
@@ -280,7 +325,10 @@ namespace Stunts
         /// <exception cref="TargetParameterCountException">The <paramref name="parameters"/> does not contain 
         /// the same number of parameters for the given argument(s).</exception>
         public static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(ParameterInfo[] parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15, T16 arg16)
-            => parameters.Length != 16 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
+            => Create(CopyParameters(parameters), arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14, arg15, arg16);
+
+        internal static ArgumentCollection Create<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15, T16 arg16)
+            => parameters.Count != 16 ? throw new TargetParameterCountException() : new ArgumentCollection(parameters, new Argument?[]
             {
                 Argument.Create(parameters[0], arg1),
                 Argument.Create(parameters[1], arg2),

@@ -31,7 +31,7 @@ namespace Stunts.UnitTests.Castle
         {
             Service stunt = Stunt.For<Service>().AddBehavior((invocation, next) =>
             {
-                var proceeded = next(invocation, next);
+                var proceeded = next(invocation);
                 var task = (Task<int>)proceeded.ReturnValue;
                 return invocation.CreateValueReturn(task.ContinueWith(completed => completed.Result + 1));
             }, invocation => !invocation.MethodBase.IsConstructor).ToObject();

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -16,7 +17,7 @@ namespace Stunts
         MethodMetadata(MethodBase method)
         {
             var parameters = method.GetParameters();
-            Parameters = parameters;
+            Parameters = new ParameterList(parameters);
 
             var byRefCount = 0;
             var hasOut = false;
@@ -49,7 +50,7 @@ namespace Stunts
             }
         }
 
-        public ParameterInfo[] Parameters { get; }
+        public ParameterList Parameters { get; }
 
         public bool HasByRefOrOut { get; }
 
@@ -59,5 +60,15 @@ namespace Stunts
 
         public static MethodMetadata Get(MethodBase method)
             => cache.GetValue(method, static m => new MethodMetadata(m));
+    }
+
+    // Array.AsReadOnly exposes its backing array via ICollection.SyncRoot on some runtimes.
+    // Take ownership of a fresh array and expose only read operations.
+    sealed class ParameterList(ParameterInfo[] items) : IReadOnlyList<ParameterInfo>
+    {
+        public int Count => items.Length;
+        public ParameterInfo this[int index] => items[index];
+        public IEnumerator<ParameterInfo> GetEnumerator() => ((IEnumerable<ParameterInfo>)items).GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

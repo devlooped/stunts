@@ -244,7 +244,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next) => execute(invocation, next);
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next) => execute(invocation, next);
         }
     }
 }

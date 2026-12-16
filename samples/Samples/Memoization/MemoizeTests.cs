@@ -16,7 +16,7 @@ namespace Samples.Memoization
         static bool IsMethod(IMethodInvocation invocation) => invocation.MethodBase is MethodInfo;
 
         // Stands for the target: adds the two arguments and counts each time it runs.
-        IMethodReturn Add(IMethodInvocation invocation, ExecuteHandler next)
+        IMethodReturn Add(IMethodInvocation invocation, NextHandler next)
         {
             Interlocked.Increment(ref calls);
             return invocation.CreateValueReturn(

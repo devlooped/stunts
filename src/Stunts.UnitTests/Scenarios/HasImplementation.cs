@@ -66,7 +66,7 @@ namespace Stunts.Scenarios.HasImplementation
                 .AddBehavior((invocation, next) =>
                 {
                     last = invocation;
-                    return next(invocation, next);
+                    return next(invocation);
                 })
                 .AddBehavior(new DefaultValueBehavior());
 

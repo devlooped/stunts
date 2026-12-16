@@ -46,10 +46,10 @@ namespace Stunts
         /// <summary>
         /// Invokes the same member on the target. The target's exception propagates unchanged.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             var target = instance ?? factory!.Value;
-            return target == null ? next.Invoke(invocation, next) : invocation.Invoke(target);
+            return target == null ? next(invocation) : invocation.Invoke(target);
         }
     }
 }

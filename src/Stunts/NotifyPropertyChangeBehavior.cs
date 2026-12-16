@@ -91,7 +91,7 @@ namespace Stunts
         /// Handles event subscriptions and property sets as described in the
         /// class remarks.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             switch (invocation.MethodBase.Name)
             {
@@ -112,7 +112,7 @@ namespace Stunts
             }
         }
 
-        IMethodReturn ExecuteSet(IMethodInvocation invocation, ExecuteHandler next)
+        IMethodReturn ExecuteSet(IMethodInvocation invocation, NextHandler next)
         {
             var property = invocation.MethodBase.Name.Substring("set_".Length);
             var incoming = invocation.Arguments[0].RawValue;
@@ -127,7 +127,7 @@ namespace Stunts
                 // opt-in short-circuit skips it entirely.
                 if (shortCircuitUnchanged)
                     return invocation.CreateReturn();
-                return next(invocation, next);
+                return next(invocation);
             }
 
             PropertyChangingEventHandler? changingSnapshot;
@@ -135,7 +135,7 @@ namespace Stunts
                 changingSnapshot = changing;
             changingSnapshot?.Invoke(invocation.Target, new PropertyChangingEventArgs(property));
 
-            var result = next(invocation, next);
+            var result = next(invocation);
             if (result.Exception != null)
                 return result;
 

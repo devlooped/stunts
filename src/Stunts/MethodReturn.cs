@@ -25,8 +25,8 @@ namespace Stunts
         public MethodReturn(IMethodInvocation invocation, object? returnValue, IArgumentCollection arguments)
         {
             var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Length != arguments.Count)
-                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Length, arguments.Count));
+            if (meta.Parameters.Count != arguments.Count)
+                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Count, arguments.Count));
 
             this.invocation = invocation;
 
@@ -105,7 +105,7 @@ namespace Stunts
                 values[i] = arg;
             }
 
-            return new ArgumentCollection(parameters, values);
+            return new ArgumentCollection(new ParameterList(parameters), values);
         }
     }
 }

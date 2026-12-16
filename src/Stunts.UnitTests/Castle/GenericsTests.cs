@@ -48,7 +48,7 @@ namespace Stunts.UnitTests.Castle
             stunt.AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == nameof(Box<string>.Echo)
                     ? invocation.CreateValueReturn("proxy")
-                    : next(invocation, next));
+                    : next(invocation));
 
             Assert.Equal("proxy", box.Echo("Bea"));
         }

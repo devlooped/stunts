@@ -20,7 +20,7 @@ And an invocation, as an anonymous behavior sees it:
 Name anonymous behaviors to tell them apart in the pipeline:
 
 ```csharp
-stunt.AddBehavior((call, next) => next(call, next), name: "pass-through");
+stunt.AddBehavior((call, next) => next(call), name: "pass-through");
 ```
 
 `RecordingBehavior.ToString()` renders every recorded call with its result, one per line, which is
