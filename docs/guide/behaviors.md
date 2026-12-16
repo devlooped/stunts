@@ -114,11 +114,25 @@ output positions, use `args.SetValue("a", args.GetValue("b"))`.
 | `invocation.CreateInvokeReturn()` | The member's own body, run now. |
 | `next(invocation)` | Whatever the rest of the pipeline returns. |
 
+`CreateValueReturn` and `CreateReturn` take either the writable `ref` and `out` values alone, in
+parameter order, or a value for every parameter. With the short form, the other parameters, `in`
+ones included, keep the values in `invocation.Arguments`:
+
 ```csharp
 // bool TryAdd(ref int x, ref int y, out int z)
 stunt.AddBehavior(
     (call, next) => call.CreateValueReturn(true, 1, 2, 3),
     call => call.MethodBase.Name == nameof(ICalculator.TryAdd));
+
+// bool TryGet(string key, out int value): the out value alone...
+stunt.AddBehavior(
+    (call, next) => call.CreateValueReturn(true, 42),
+    call => call.MethodBase.Name == nameof(ICache.TryGet));
+
+// ...or every parameter.
+stunt.AddBehavior(
+    (call, next) => call.CreateValueReturn(true, call.Arguments.GetValue("key"), 42),
+    call => call.MethodBase.Name == nameof(ICache.TryGet));
 ```
 
 ## Asynchronous members

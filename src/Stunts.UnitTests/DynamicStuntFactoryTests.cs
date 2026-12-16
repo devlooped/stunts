@@ -43,8 +43,9 @@ namespace Stunts.UnitTests
             Assert.True(calculator.Equals("foo"));
             Assert.Throws<NotImplementedException>(() => calculator.Add(2, 3));
 
-            // Add has no body: the pipeline throws past the recorder, as for a compiled stunt.
-            Assert.Equal(3, recorder.Invocations.Count);
+            Assert.Equal(4, recorder.Invocations.Count);
+            Assert.Equal(nameof(ICalculator.Add), recorder.Invocations[3].Invocation.MethodBase.Name);
+            Assert.IsType<NotImplementedException>(recorder.Invocations[3].Return.Exception);
         }
 
         [Fact]
@@ -163,6 +164,30 @@ namespace Stunts.UnitTests
             stunt.Add(2, 3);
 
             Assert.Throws<InvalidOperationException>(() => last().Invoke(new DynamicCalculator { Broken = true }));
+        }
+
+        [Fact]
+        public void RecordingBehaviorRecordsThrowingForwardedTarget()
+        {
+            var factory = new DynamicStuntFactory();
+            var stunt = new StuntReference<IDynamicCalculator>((IDynamicCalculator)factory.CreateStunt(
+                Assembly.GetExecutingAssembly(),
+                typeof(IDynamicCalculator),
+                Array.Empty<Type>(),
+                Array.Empty<object>()));
+
+            var recorder = new RecordingBehavior();
+            var target = new DynamicCalculator { Broken = true };
+            stunt.AddBehavior(recorder);
+            stunt.AddBehavior(new TargetBehavior(target));
+
+            IDynamicCalculator calculator = stunt.ToObject();
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => calculator.Add(2, 3));
+
+            var recorded = Assert.Single(recorder.Invocations);
+            Assert.Equal(nameof(IDynamicCalculator.Add), recorded.Invocation.MethodBase.Name);
+            Assert.Same(thrown, recorded.Return.Exception);
         }
 
         [Fact]

@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Stunts
 {
@@ -38,8 +39,9 @@ namespace Stunts
     [ExcludeFromCodeCoverage]
     partial class StuntReference<T> : IStunt
     {
-        readonly IList<IStuntBehavior> behaviors = new List<IStuntBehavior>();
+        readonly IList<IStuntBehavior> behaviors = BehaviorPipeline.CreatePending();
         readonly Lazy<T> lazy;
+        readonly Type[] interfaces;
         IStunt? stunt = default;
 
         /// <summary>
@@ -49,11 +51,21 @@ namespace Stunts
         /// <param name="value">The deferred stunt of type <typeparamref name="T"/>.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is <see langword="null"/>.</exception>
         public StuntReference(Lazy<T> value)
+            : this(value, Array.Empty<Type>())
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of <see cref="StuntReference{T}"/> that constructs the stunt
+        /// on the first <see cref="ToObject"/> call, with the additional interfaces it implements.
+        /// </summary>
+        internal StuntReference(Lazy<T> value, Type[] interfaces)
         {
             if (value == null)
                 throw new ArgumentNullException(nameof(value));
 
             lazy = value;
+            this.interfaces = interfaces;
         }
 
         /// <summary>
@@ -90,7 +102,7 @@ namespace Stunts
                 // Capture the current factory first: the ambient scope below hides it,
                 // and an unconfigured reference should still construct with that factory.
                 var fallback = BehaviorPipelineFactory.Default;
-                using var _ = BehaviorPipelineFactory.UseAmbient(new ReferencePipelineFactory(behaviors, fallback));
+                using var _ = BehaviorPipelineFactory.UseAmbient(new ReferencePipelineFactory(behaviors, interfaces, fallback));
                 var created = lazy.Value;
                 stunt = Unwrap(created);
                 return created;
@@ -144,16 +156,28 @@ namespace Stunts
         class ReferencePipelineFactory : IBehaviorPipelineFactory
         {
             readonly IList<IStuntBehavior> behaviors;
+            readonly Type[] interfaces;
             readonly IBehaviorPipelineFactory fallback;
+            int consumed;
 
-            public ReferencePipelineFactory(IList<IStuntBehavior> behaviors, IBehaviorPipelineFactory fallback)
+            public ReferencePipelineFactory(IList<IStuntBehavior> behaviors, Type[] interfaces, IBehaviorPipelineFactory fallback)
             {
                 this.behaviors = behaviors;
+                this.interfaces = interfaces;
                 this.fallback = fallback;
             }
 
+            // Seeds the requested stunt once. Any other stunt created meanwhile (by the lazy factory, a base
+            // constructor or a behavior factory) gets its pipeline from the factory current before this one.
             public BehaviorPipeline CreatePipeline<TStunt>()
-                => behaviors.Count == 0 ? fallback.CreatePipeline<TStunt>() : new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors));
+            {
+                if (!Stunt.IsRequested(typeof(TStunt), typeof(T), interfaces) ||
+                    Interlocked.Exchange(ref consumed, 1) != 0 ||
+                    behaviors.Count == 0)
+                    return fallback.CreatePipeline<TStunt>();
+
+                return new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors));
+            }
         }
     }
 
@@ -177,7 +201,7 @@ namespace Stunts
         /// <summary>
         /// Behaviors applied to every stunt created by this builder.
         /// </summary>
-        public IList<IStuntBehavior> Behaviors { get; } = new List<IStuntBehavior>();
+        public IList<IStuntBehavior> Behaviors { get; } = BehaviorPipeline.CreatePending();
 
         readonly List<ForwardRegistration> forwards = new List<ForwardRegistration>();
 
@@ -263,7 +287,10 @@ namespace Stunts
             if (match != null)
                 behaviors.Add(match.CreateBehavior());
 
-            using (BehaviorPipelineFactory.UseAmbient(new BuilderPipelineFactory(behaviors)))
+            // Capture the current factory first: the ambient scope below hides it, and stunts other
+            // than the requested one still get their pipeline from it.
+            var fallback = BehaviorPipelineFactory.Default;
+            using (BehaviorPipelineFactory.UseAmbient(new BuilderPipelineFactory(behaviors, typeof(T), interfaces, fallback)))
                 return Stunt.Create<T>(constructorArgs, interfaces);
         }
 
@@ -272,7 +299,7 @@ namespace Stunts
             ForwardRegistration? found = null;
             foreach (var candidate in forwards)
             {
-                if (!AssignableToAll(candidate.Type, primary, interfaces))
+                if (!Stunt.AssignableToAll(candidate.Type, primary, interfaces))
                     continue;
 
                 if (found != null)
@@ -282,20 +309,6 @@ namespace Stunts
             }
 
             return found;
-        }
-
-        static bool AssignableToAll(Type candidate, Type primary, Type[] interfaces)
-        {
-            if (!primary.IsAssignableFrom(candidate))
-                return false;
-
-            for (var i = 0; i < interfaces.Length; i++)
-            {
-                if (!interfaces[i].IsAssignableFrom(candidate))
-                    return false;
-            }
-
-            return true;
         }
 
         /// <summary>
@@ -409,12 +422,31 @@ namespace Stunts
         class BuilderPipelineFactory : IBehaviorPipelineFactory
         {
             readonly IEnumerable<IStuntBehavior> behaviors;
+            readonly Type primary;
+            readonly Type[] interfaces;
+            readonly IBehaviorPipelineFactory fallback;
+            int consumed;
 
-            public BuilderPipelineFactory(IEnumerable<IStuntBehavior> behaviors) => this.behaviors = behaviors;
+            public BuilderPipelineFactory(IEnumerable<IStuntBehavior> behaviors, Type primary, Type[] interfaces, IBehaviorPipelineFactory fallback)
+            {
+                this.behaviors = behaviors;
+                this.primary = primary;
+                this.interfaces = interfaces;
+                this.fallback = fallback;
+            }
 
+            // Seeds the requested stunt once. Any other stunt created meanwhile (by a base constructor or a
+            // behavior factory) gets its pipeline from the factory current before this one.
             // The pipeline copies the behaviors, so later builder changes don't affect created stunts.
             // Behavior factories and ICloneable behaviors are materialized into per-pipeline instances.
-            public BehaviorPipeline CreatePipeline<TStunt>() => new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors));
+            public BehaviorPipeline CreatePipeline<TStunt>()
+            {
+                if (!Stunt.IsRequested(typeof(TStunt), primary, interfaces) ||
+                    Interlocked.Exchange(ref consumed, 1) != 0)
+                    return fallback.CreatePipeline<TStunt>();
+
+                return new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors));
+            }
         }
     }
 
@@ -430,11 +462,31 @@ namespace Stunts
         internal static T Create<T>(object?[] constructorArgs, params Type[] interfaces) =>
             (T)StuntFactory.GetFactory(typeof(Stunt).Assembly).CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
 
+        // Whether the candidate is assignable to the primary type and every additional interface.
+        internal static bool AssignableToAll(Type candidate, Type primary, Type[] interfaces)
+        {
+            if (!primary.IsAssignableFrom(candidate))
+                return false;
+
+            for (var i = 0; i < interfaces.Length; i++)
+            {
+                if (!interfaces[i].IsAssignableFrom(candidate))
+                    return false;
+            }
+
+            return true;
+        }
+
+        // Whether a pipeline requested for the stunt type belongs to the stunt asked for. A delegate
+        // stunt is the generated class the delegate binds, which implements none of the requested types.
+        internal static bool IsRequested(Type candidate, Type primary, Type[] interfaces)
+            => typeof(Delegate).IsAssignableFrom(primary) || AssignableToAll(candidate, primary, interfaces);
+
 #if NET5_0_OR_GREATER
         [UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "Lazy<TResult> always receives a factory and never activates TResult through its default constructor.")]
 #endif
-        static StuntReference<TResult> Defer<TResult>(Func<TResult> factory) =>
-            new StuntReference<TResult>(new Lazy<TResult>(factory));
+        static StuntReference<TResult> Defer<TResult>(Func<TResult> factory, params Type[] interfaces) =>
+            new StuntReference<TResult>(new Lazy<TResult>(factory), interfaces);
 
         /// <summary>
         /// Creates a <see cref="StuntBuilder"/> that applies the same behaviors to every 
@@ -563,7 +615,7 @@ namespace Stunts
         /// to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1)));
+        public static StuntReference<T> For<T, T1>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1)), typeof(T1));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -571,7 +623,7 @@ namespace Stunts
         /// returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2)));
+        public static StuntReference<T> For<T, T1, T2>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2)), typeof(T1), typeof(T2));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -579,7 +631,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>, returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3)));
+        public static StuntReference<T> For<T, T1, T2, T3>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3)), typeof(T1), typeof(T2), typeof(T3));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -588,7 +640,7 @@ namespace Stunts
         /// to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4)), typeof(T1), typeof(T2), typeof(T3), typeof(T4));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -597,7 +649,7 @@ namespace Stunts
         /// returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -606,7 +658,7 @@ namespace Stunts
         /// and <typeparamref name="T6"/>, returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -616,7 +668,7 @@ namespace Stunts
         /// to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -626,6 +678,6 @@ namespace Stunts
         /// returning a reference to it that allows configuring its behaviors.
         /// </summary>
         [StuntGenerator]
-        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8)));
+        public static StuntReference<T> For<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object?[] constructorArgs) => Defer(() => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
     }
 }

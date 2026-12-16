@@ -1,4 +1,5 @@
 #nullable enable
+static Stunts.BehaviorPipeline.CreatePending() -> System.Collections.Generic.IList<Stunts.IStuntBehavior!>!
 Stunts.BehaviorPipeline.TryGetDirectTarget(out object? target) -> bool
 static Stunts.Ref.SkipInit<T>(out T value) -> void
 static Stunts.Ref.ThrowIfAliased<T, U>(in T first, in U second) -> void
