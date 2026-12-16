@@ -206,9 +206,12 @@ namespace Stunts
                 if (type.BaseType != null)
                     builder.Append("|base ").Append(Declaration(type.BaseType));
 
-                var ifaces = type.Interfaces;
-                for (var i = 0; i < ifaces.Length; i++)
-                    builder.Append("|implements ").Append(Declaration(ifaces[i]));
+                if (type is not IArrayTypeSymbol)
+                {
+                    var ifaces = type.Interfaces;
+                    for (var i = 0; i < ifaces.Length; i++)
+                        builder.Append("|implements ").Append(Declaration(ifaces[i]));
+                }
 
                 var isInterface = type.TypeKind == TypeKind.Interface;
                 var typeHasRequired = !isInterface && HasRequiredMemberAttribute(type);
@@ -300,7 +303,7 @@ namespace Stunts
                 switch (type)
                 {
                     case IArrayTypeSymbol array:
-                        builder.Append("|array ").Append(array.Rank).Append(' ').Append(Reference(array.ElementType));
+                        builder.Append("|array ").Append(array.Rank).Append(Flag(array.IsSZArray)).Append(' ').Append(Reference(array.ElementType));
                         break;
                     case IPointerTypeSymbol pointer:
                         builder.Append("|pointer ").Append(Reference(pointer.PointedAtType));
@@ -330,11 +333,17 @@ namespace Stunts
                     WriteTypeId(builder, current, 0);
                 }
 
-                var allInterfaces = type.AllInterfaces;
-                for (var i = 0; i < allInterfaces.Length; i++)
+                // Array interfaces (IList<T>, IEnumerable<T>, ...) are fixed by Rank, IsSZArray,
+                // ElementType, and corlib, and Roslyn synthesizes them with inconsistent element
+                // nullability between PE-decoded arrays (oblivious) and generically substituted T[] arrays.
+                if (type is not IArrayTypeSymbol)
                 {
-                    builder.Append("|interface ");
-                    WriteTypeId(builder, allInterfaces[i], 0);
+                    var allInterfaces = type.AllInterfaces;
+                    for (var i = 0; i < allInterfaces.Length; i++)
+                    {
+                        builder.Append("|interface ");
+                        WriteTypeId(builder, allInterfaces[i], 0);
+                    }
                 }
 
                 hash = Hash(builder);
