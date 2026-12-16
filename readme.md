@@ -176,48 +176,16 @@ var orders = Stunt.For<IOrders>()
     .ToObject();
 ```
 
-The duration of a `Task` or `ValueTask` member runs until it completes. Arguments are logged and
-tagged; pass a redaction to drop or replace them first (the target still receives the originals).
-Add this behavior first, so one activity and one duration cover every behavior after it. A failing
+The duration of a `Task` or `ValueTask` member runs until it completes. Argument values,
+constructor arguments included, are not captured by default. `WithArguments()` logs and tags all
+of them; passing a redactor or calling `WithRedaction(...)` captures the projected arguments
+instead, dropping or replacing sensitive values before logging and tagging (the target still
+receives the originals). Add this behavior first, so one activity and one duration cover every behavior after it. A failing
 logger or listener never changes the outcome of the call. The
 [guide](https://www.devlooped.com/stunts/guide/extensions/#observability) lists the tags.
 <!-- #observability -->
 
 <!-- #synchronized -->
-
-<!-- #cache -->
-## Caching and memoization
-
-The `Stunts.Extensions` package adds `CacheBehavior`, which memoizes results per stunt instance by
-default or stores them in an `IMemoryCache`:
-
-```csharp
-var catalog = Stunt.For<ICatalog>()
-    .AddBehavior<CacheBehavior>()
-    .AddBehavior(new TargetBehavior(new Catalog()))
-    .ToObject();
-```
-
-Pass an `IMemoryCache` to share entries across stunts and configure expiration, eviction, or size
-limits:
-
-```csharp
-var catalog = Stunt.For<ICatalog>()
-    .AddBehavior(new CacheBehavior(
-        memoryCache,
-        keySelector: call => $"catalog:{call.Arguments.GetValue(0)}",
-        configureEntry: (_, entry) => entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)))
-    .AddBehavior(new TargetBehavior(new Catalog()))
-    .ToObject();
-```
-
-The default key is the member and argument values, ignoring `CancellationToken`. `void` methods,
-non-generic `Task`/`ValueTask`, property/event accessors, and `ref`/`out` parameters are skipped.
-Concurrent callers for one key share a single execution, `Task<T>` and `ValueTask<T>` store their
-unwrapped results (returning a completed awaitable of the declared kind on hit), and failures stay
-uncached unless `cacheException` opts in. Add it inside retry attempts so failed attempts are not
-cached and a later success is.
-<!-- #cache -->
 ## Synchronization
 
 The `Stunts.Extensions` package adds `SynchronizedBehavior`, which serializes overlapping calls on a
@@ -409,7 +377,8 @@ Projects that only get Stunts from another package (such as a library built on i
 Visual Basic projects only support run-time stunts, so they always need `Stunts.DynamicProxy`.
 
 Compile-time stunts support optional parameters, inherited generic constraints, long signatures,
-and `ref`/`out` arguments alongside spans and other ref structs. Ref-struct ones need .NET 9 and
+`init`-only accessors, default values of structs with `required` members, and `ref`/`out` arguments alongside spans
+and other ref structs. Ref-struct ones need .NET 9 and
 C# 13 or later.
 
 Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard

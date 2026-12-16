@@ -33,8 +33,9 @@ var greet = Stunt.For<Func<string>>()
 greet(); // "Hello!"
 ```
 
-`Unregister` removes a factory, and a subclass can override `GetFallbackDefaultValue` for types
-with no factory.
+A factory for an exact array type, such as `defaults.Register<int[]>(...)`, wins over the default
+for the `Array` family, and `Unregister<int[]>()` brings that family default back. `Unregister`
+removes a factory, and a subclass can override `GetFallbackDefaultValue` for types with no factory.
 
 ## DefaultEqualityBehavior
 
@@ -56,6 +57,9 @@ calc.Add(2, 3);
 Console.WriteLine(recorder); // one line per call, with its result
 ```
 
+An exception thrown synchronously by the behaviors after it or by a forwarded target is recorded
+once, as the `Return.Exception` of the call, and then propagates unchanged.
+
 ## ExceptionMappingBehavior
 
 Translates the exceptions thrown by the rest of the pipeline. The map returns a replacement, or null
@@ -68,7 +72,9 @@ stunt.AddBehavior(new ExceptionMappingBehavior(ex =>
 
 Pass `swallow: true` to turn a null result into the `DefaultValueProvider` value instead, and pass
 a provider to reuse its custom defaults. A faulted `Task` or `ValueTask` stays a fault of the
-returned awaitable, with the mapped exception. Behaviors added before this one are outside the
+returned awaitable, with the mapped exception, even when that exception is an
+`OperationCanceledException`. A canceled one stays canceled, unless the map replaces its exception,
+which faults it, or `swallow` turns it into a value. Behaviors added before this one are outside the
 translated call.
 
 ## NotifyPropertyChangeBehavior
@@ -101,5 +107,5 @@ everything when the factory returns null. The target's exceptions propagate unch
 
 ## More behaviors
 
-[Stunts.Extensions](extensions.md) adds logging, metrics and tracing, synchronization, data
-annotation validation and guards.
+[Stunts.Extensions](extensions.md) adds logging, metrics and tracing, caching, synchronization,
+data annotation validation and guards.

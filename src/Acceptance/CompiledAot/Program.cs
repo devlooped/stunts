@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Stunts;
 
@@ -30,6 +31,7 @@ catch (ArgumentException error)
 }
 Check(sample.Optional() == null, "Nullable defaults");
 Check(sample.Value().Value == 13, "Struct constructor defaults");
+Check(sample.Required().Id == 0, "Required-member struct defaults");
 Check(sample.Location() == 0, "Ref-return defaults");
 var input = 9;
 Check(sample.Bump(ref input, out var output) == 0 && input == 9 && output == 0, "Mixed ref/output defaults");
@@ -57,6 +59,25 @@ calculate.AddBehavior(recording);
 Check(calculate.ToObject()(41) == 42, "Delegate binding");
 Check(recording.Invocations.Count > 0, "Invocation metadata");
 
+var forwardedDelegate = Stunt.For<Func<int, int>>()
+    .AddBehavior(new TargetBehavior((Func<int, int>)(x => x * 3)))
+    .ToObject();
+Check(forwardedDelegate(14) == 42, "Delegate sole TargetBehavior without implementation");
+
+var interceptedForwardedDelegate = Stunt.For<Func<int, int>>()
+    .AddBehavior(recording)
+    .AddBehavior(new TargetBehavior((Func<int, int>)(x => x * 3)))
+    .ToObject();
+Check(interceptedForwardedDelegate(14) == 42, "Delegate intercepted TargetBehavior without implementation");
+
+var mixedLookup = Stunt.For<ISample, IDisposable>()
+    .AddBehavior(
+        static (call, _) => call.CreateValueReturn(true, 99),
+        appliesTo: static call => call.MethodBase.Name == nameof(ISample.TryLookup))
+    .ToObject();
+var lookupSeed = 5;
+Check(mixedLookup.TryLookup("k", in lookupSeed, out var lookupValue) && lookupValue == 99, "Mixed-signature output-only CreateValueReturn");
+
 IDictionary<string, int> dictionary = builder.Build<IDictionary<string, int>>();
 Check(dictionary.Count == 0, "Closed generic stunt");
 Check(CreateDictionary<long, string>().Count == 0, "Generic wrapper closed at its call site");
@@ -68,6 +89,14 @@ var configured = Stunt.For<ISample, IDisposable>().AddBehavior(new DefaultValueB
 Check(await configured.Load() == 3, "Custom typed defaults");
 Check(defaults.Unregister(typeof(Task<>)) && configured.Load() == null, "Unregistered generic defaults");
 Check(!defaults.Unregister(typeof(Task<>)), "Repeated unregistration");
+
+defaults.Register<string[]>(() => new[] { "aot" });
+configured.Split(out _, out var registeredNames);
+Check(registeredNames.Length == 1 && registeredNames[0] == "aot", "Exact array default registration");
+Check(configured.Grid().Length == 0, "Unregistered array type keeps Array family default");
+Check(defaults.Unregister<string[]>(), "Unregister exact array default");
+configured.Split(out _, out var restoredNames);
+Check(restoredNames is { Length: 0 }, "Unregistering exact array restores Array family default");
 
 var fallback = Stunt.For<ISample, IDisposable>().AddBehavior(new DefaultValueBehavior(new CustomDefaults())).ToObject();
 Check(await fallback.Load() == 11, "Virtual default provider fallback");
@@ -111,12 +140,110 @@ catch (NotSupportedException error)
 {
     Check(error.Message.Contains("[assembly: Stunt<System.Collections.Generic.IDictionary<long, byte>>]"), "Unregistered stunt explanation");
 }
+
+using var cts = new CancellationTokenSource();
+cts.Cancel();
+var canceledToken = cts.Token;
+Check(ProceedOutcome.FromCanceled().IsCanceled, "ProceedOutcome.FromCanceled sets IsCanceled");
+
+var canceledWithToken = Stunt.For<IAsyncAotSample>()
+    .AddBehavior(new ExceptionMappingBehavior(static _ => null))
+    .AddBehavior((call, _) => call.MethodBase.Name switch
+    {
+        nameof(IAsyncAotSample.RunAsync) => call.CreateValueReturn(Task.FromCanceled(canceledToken)),
+        nameof(IAsyncAotSample.CountAsync) => call.CreateValueReturn(Task.FromCanceled<int>(canceledToken)),
+        nameof(IAsyncAotSample.FlushAsync) => call.CreateValueReturn(ValueTask.FromCanceled(canceledToken)),
+        nameof(IAsyncAotSample.MeasureAsync) => call.CreateValueReturn(ValueTask.FromCanceled<int>(canceledToken)),
+        _ => call.CreateReturn()
+    }, static call => !call.MethodBase.IsConstructor)
+    .ToObject();
+
+await CheckCanceledAsync(canceledWithToken.RunAsync(), canceledToken, "AOT Task canceled with token");
+await CheckCanceledAsync(canceledWithToken.CountAsync(), canceledToken, "AOT Task<int> canceled with token");
+await CheckCanceledAsync(canceledWithToken.FlushAsync().AsTask(), canceledToken, "AOT ValueTask canceled with token");
+await CheckCanceledAsync(canceledWithToken.MeasureAsync().AsTask(), canceledToken, "AOT ValueTask<int> canceled with token");
+
+var canceledViaRegistry = Stunt.For<IAsyncAotSample>()
+    .AddBehavior(new ExceptionMappingBehavior(static _ => null))
+    .AddBehavior(static (call, _) => call.MethodBase.Name switch
+    {
+        nameof(IAsyncAotSample.RunAsync) => call.CreateValueReturn(AsyncRegistry.FromCanceled(typeof(Task))),
+        nameof(IAsyncAotSample.CountAsync) => call.CreateValueReturn(AsyncRegistry.FromCanceled(typeof(Task<int>))),
+        nameof(IAsyncAotSample.FlushAsync) => call.CreateValueReturn(AsyncRegistry.FromOutcome(typeof(ValueTask), ProceedOutcome.FromCanceled())),
+        nameof(IAsyncAotSample.MeasureAsync) => call.CreateValueReturn(AsyncRegistry.FromOutcome(typeof(ValueTask<int>), ProceedOutcome.FromCanceled())),
+        _ => call.CreateReturn()
+    }, static call => !call.MethodBase.IsConstructor)
+    .ToObject();
+
+await CheckCanceledAsync(canceledViaRegistry.RunAsync(), CancellationToken.None, "AOT Task canceled via AsyncRegistry.FromCanceled");
+await CheckCanceledAsync(canceledViaRegistry.CountAsync(), CancellationToken.None, "AOT Task<int> canceled via AsyncRegistry.FromCanceled");
+await CheckCanceledAsync(canceledViaRegistry.FlushAsync().AsTask(), CancellationToken.None, "AOT ValueTask canceled via ProceedOutcome.FromCanceled");
+await CheckCanceledAsync(canceledViaRegistry.MeasureAsync().AsTask(), CancellationToken.None, "AOT ValueTask<int> canceled via ProceedOutcome.FromCanceled");
+
+var canceledFromProceed = Stunt.For<IAsyncAotSample>()
+    .AddBehavior(new ExceptionMappingBehavior(static _ => null))
+    .AddBehavior(static (call, next) => call.Proceed(next, static (_, _) => new ValueTask<ProceedOutcome>(ProceedOutcome.FromCanceled())),
+        static call => !call.MethodBase.IsConstructor)
+    .AddBehavior(new DefaultValueBehavior())
+    .ToObject();
+
+await CheckCanceledAsync(canceledFromProceed.RunAsync(), CancellationToken.None, "AOT Task ProceedOutcome.FromCanceled");
+await CheckCanceledAsync(canceledFromProceed.CountAsync(), CancellationToken.None, "AOT Task<int> ProceedOutcome.FromCanceled");
+await CheckCanceledAsync(canceledFromProceed.FlushAsync().AsTask(), CancellationToken.None, "AOT ValueTask ProceedOutcome.FromCanceled");
+await CheckCanceledAsync(canceledFromProceed.MeasureAsync().AsTask(), CancellationToken.None, "AOT ValueTask<int> ProceedOutcome.FromCanceled");
+
+var faultedOce = new OperationCanceledException("aot-fault", canceledToken);
+var faultedAsync = Stunt.For<IAsyncAotSample>()
+    .AddBehavior(new ExceptionMappingBehavior(static _ => null))
+    .AddBehavior((call, _) => call.MethodBase.Name switch
+    {
+        nameof(IAsyncAotSample.RunAsync) => call.CreateValueReturn(Task.FromException(faultedOce)),
+        nameof(IAsyncAotSample.CountAsync) => call.CreateValueReturn(Task.FromException<int>(faultedOce)),
+        nameof(IAsyncAotSample.FlushAsync) => call.CreateValueReturn(ValueTask.FromException(faultedOce)),
+        nameof(IAsyncAotSample.MeasureAsync) => call.CreateValueReturn(ValueTask.FromException<int>(faultedOce)),
+        _ => call.CreateReturn()
+    }, static call => !call.MethodBase.IsConstructor)
+    .ToObject();
+
+await CheckFaultedOceAsync(faultedAsync.RunAsync(), faultedOce, "AOT Task faulted OCE");
+await CheckFaultedOceAsync(faultedAsync.CountAsync(), faultedOce, "AOT Task<int> faulted OCE");
+await CheckFaultedOceAsync(faultedAsync.FlushAsync().AsTask(), faultedOce, "AOT ValueTask faulted OCE");
+await CheckFaultedOceAsync(faultedAsync.MeasureAsync().AsTask(), faultedOce, "AOT ValueTask<int> faulted OCE");
+
 Console.WriteLine("Native AOT stunt scenarios passed.");
 
 static void Check(bool condition, string scenario)
 {
     if (!condition)
         throw new InvalidOperationException(scenario);
+}
+
+static async Task CheckCanceledAsync(Task task, CancellationToken expectedToken, string scenario)
+{
+    try
+    {
+        await task;
+        throw new InvalidOperationException(scenario + " did not cancel");
+    }
+    catch (OperationCanceledException error)
+    {
+        Check(task.IsCanceled && !task.IsFaulted, scenario + " status");
+        Check(error.CancellationToken == expectedToken, scenario + " token");
+    }
+}
+
+static async Task CheckFaultedOceAsync(Task task, OperationCanceledException expected, string scenario)
+{
+    try
+    {
+        await task;
+        throw new InvalidOperationException(scenario + " did not fault");
+    }
+    catch (OperationCanceledException error)
+    {
+        Check(task.IsFaulted && !task.IsCanceled, scenario + " status");
+        Check(ReferenceEquals(expected, error), scenario + " exception identity");
+    }
 }
 
 static unsafe void CheckPointer(Buffer buffer)
@@ -141,6 +268,8 @@ public interface ISample
     Array Untyped();
     int? Optional();
     SampleValue Value();
+    RequiredSample Required();
+    bool TryLookup(string key, in int seed, out int value);
     ref int Location();
     int Bump(ref int input, out int output);
     int Many(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l, int m, int n, int o, int p, int q);
@@ -166,6 +295,19 @@ public struct SampleValue
 {
     public SampleValue() => Value = 13;
     public int Value { get; }
+}
+
+public struct RequiredSample
+{
+    public required int Id { get; init; }
+}
+
+public interface IAsyncAotSample
+{
+    Task RunAsync();
+    Task<int> CountAsync();
+    ValueTask FlushAsync();
+    ValueTask<int> MeasureAsync();
 }
 
 public class Buffer

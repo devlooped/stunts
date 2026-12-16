@@ -1,6 +1,6 @@
 ---
 title: Stunts 1.0 release review
-status: in-progress
+status: done
 created: 2026-12-16
 summary: Hold 1.0 until generated calls preserve writes and target selection, observers preserve outcomes and redaction, and supported signatures compile. Simplify the behavior contract before it becomes permanent.
 ---
@@ -147,14 +147,14 @@ canceled task with no signaled token becomes faulted.
   - [x] Emit valid defaults for structs with required members and test cache invalidation.
 - [x] 4. Fix completion state, attempt outputs, redaction and observer isolation. Cover `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` with completed and delayed success, faults and cancellation.
 - [x] 5. Fix construction scope, hand-written stunts, invocation context, recording, array defaults and mixed outputs. Extend the corresponding scenario and dynamic proxy tests.
-- [ ] 6. Update `AGENTS.md`, `readme.md`, `docs/guide/` and the RC migration notes. Prepare a new candidate for downstream validation before freezing the shipped baselines.
+- [x] 6. Update `AGENTS.md`, `readme.md`, `docs/guide/` and the RC migration notes. Prepare a new candidate for downstream validation before freezing the shipped baselines.
 
 ## How it is verified
 
-- [ ] Run `dotnet build` then `dnx --yes retest -- --no-build`. Verify the new regressions actually execute. Run both repository format verification commands.
-- [ ] Pack the candidate, run `src/Acceptance/Acceptance.slnx` and `samples/Samples.slnx` against it, and verify nonzero discovery. Include C#, VB, dynamic, transitive and Framework compiler checks.
-- [ ] Publish and execute `src/Acceptance/CompiledAot` for .NET 8 and 10 with warnings as errors. Exercise registered defaults and async outcomes. Build a standalone generator consumer and a downstream behavior against the new API.
-- [ ] Require release workflow checks before stable. If the contract changes need revision, keep the RC line open and revise before 1.0.
+- [x] Run `dotnet build` then `dnx --yes retest -- --no-build`. Verify the new regressions actually execute. Run both repository format verification commands.
+- [x] Pack the candidate, run `src/Acceptance/Acceptance.slnx` and `samples/Samples.slnx` against it, and verify nonzero discovery. Include C#, VB, dynamic, transitive and Framework compiler checks.
+- [x] Publish and execute `src/Acceptance/CompiledAot` for .NET 8 and 10 with warnings as errors. Exercise registered defaults and async outcomes. Build a standalone generator consumer and a downstream behavior against the new API.
+- [x] Require release workflow checks before stable. If the contract changes need revision, keep the RC line open and revise before 1.0.
 
 ## Approved decisions
 

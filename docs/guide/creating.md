@@ -65,6 +65,10 @@ Greeter greeter = Stunt.For<Greeter>()
 // greeter.Seen == "stunt"
 ```
 
+Only the requested stunt gets these behaviors at construction. A stunt created while it is being
+constructed, such as a `Stunt.Of<...>()` in a base class constructor or in a behavior factory, uses
+the factory that was current before, as it would anywhere else.
+
 ## Classes and constructor arguments
 
 A class stunt overrides the virtual and abstract members of its base class. Arguments passed to
@@ -119,7 +123,8 @@ IServiceProvider services = builder.Build<IServiceProvider>();
 ```
 
 The behaviors are in the pipeline before each stunt is constructed, so they also intercept virtual
-members called from base class constructors.
+members called from base class constructors. As with `Stunt.For`, only the stunt that `Build` asks
+for gets them: stunts created during its construction use the factory that was current before.
 
 Each `Build` call takes a snapshot of the behaviors configured at that point: behaviors added to the
 builder afterwards don't reach the stunts already built. The behavior *instances* are shared, so a
@@ -135,6 +140,11 @@ var builder = Stunt.Builder()
 
 Behaviors that implement `ICloneable`, such as `NotifyPropertyChangeBehavior` and
 `SynchronizedBehavior`, are cloned for each built stunt even when added as instances.
+
+The builder, and `Stunt.For` before `ToObject()`, keep the factory and run it for each stunt they
+create. On a stunt that already exists, and on a hand-written `IStunt` whose `Behaviors` is a plain
+`List<IStuntBehavior>`, `AddBehavior` and `InsertBehavior` run the factory right away and add the
+behavior it returns.
 
 ### Forwarding to an implementation
 

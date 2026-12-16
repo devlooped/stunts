@@ -60,3 +60,70 @@ Silence the warning in the test project:
   <NoWarn>$(NoWarn);CS0436</NoWarn>
 </PropertyGroup>
 ```
+
+## Migrating from 1.0.0-rc
+
+`1.0.0-rc` came before the promise above. The next release candidate changes three of its
+contracts, and these are the edits they need.
+
+### Behaviors call next with the invocation alone
+
+`IStuntBehavior.Execute` and `ExecuteHandler` take a `NextHandler`, which runs the rest of the
+pipeline for the invocation it receives. Call `next(call)` instead of `next(call, next)`:
+
+```csharp
+// 1.0.0-rc
+public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+    => next(invocation, next);
+
+stunt.AddBehavior((call, next) => next(call, next));
+
+// now
+public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
+    => next(invocation);
+
+stunt.AddBehavior((call, next) => next(call));
+```
+
+A behavior can pass another invocation to `next`, or call it more than once.
+
+### Arguments change values, not parameters
+
+`ArgumentCollection.Parameters` is an `IReadOnlyList<ParameterInfo>` instead of an array, and the
+`string` indexer of `IArgumentCollection` is read-only, so an edit can no longer swap the parameter
+an argument belongs to. Change the value instead:
+
+```csharp
+// 1.0.0-rc
+call.Arguments["a"] = call.Arguments["b"];
+
+// now
+call.Arguments.SetValue("a", call.Arguments.GetValue("b"));
+call.Arguments.Set("a", 42);
+```
+
+### Observability captures arguments on request
+
+`ObservabilityBehavior` no longer logs or tags argument values, constructor arguments included,
+unless asked to. The `NotImplementedException` messages of Stunts name the member signature without
+the argument values either. Call `WithArguments()` to capture the arguments as passed, or pass a
+redactor (to the constructor or to `WithRedaction(...)`) to capture them after dropping or
+replacing sensitive values:
+
+```csharp
+// 1.0.0-rc: arguments were logged and tagged
+var behavior = new ObservabilityBehavior(logger, meter);
+
+// now: the same, as an opt-in
+var behavior = new ObservabilityBehavior(logger, meter).WithArguments();
+
+// now: redacted arguments
+var behavior = new ObservabilityBehavior(logger, meter).WithRedaction((call, arguments) =>
+{
+    if (call.Arguments.Contains("password"))
+        arguments.Drop("password");
+});
+```
+
+A redactor runs for the constructor too, whose parameters differ from the members', so check with
+`call.Arguments.Contains(...)` before dropping or replacing an argument by name.
