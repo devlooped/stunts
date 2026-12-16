@@ -198,7 +198,7 @@ namespace Stunts.UnitTests
             Assert.Equal((0, 0, "hello", 10, 17), directResult);
         }
 
-        [Theory(Skip = "Release review phase 3 - PreserveManagedReferences")]
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void GeneratedCalls_PreserveManagedReferences(bool syntaxPipeline)
@@ -232,6 +232,133 @@ namespace Stunts.UnitTests
                 """);
 
             Assert.Equal((42, 7, 3, 2), result);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_PreserveManagedReferencesAcrossMembersAndTargetBehavior(bool syntaxPipeline)
+        {
+            var result = RunConsumer<bool>(syntaxPipeline, """
+                using Xunit;
+
+                public interface IStore
+                {
+                    ref int Value();
+                    ref int Prop { get; }
+                    ref int this[int index] { get; }
+                    void Change(ref int x, ref int y);
+                    void RefOut(ref int x, out int y);
+                    void Fail(ref int x);
+                }
+
+                public class Store : IStore
+                {
+                    public int Calls;
+                    public int MethodData = 1;
+                    public int PropData = 2;
+                    public int[] Items = new[] { 3 };
+
+                    public virtual ref int Value() { Calls++; return ref MethodData; }
+                    public virtual ref int Prop { get { Calls++; return ref PropData; } }
+                    public virtual ref int this[int index] { get { Calls++; return ref Items[index]; } }
+                    public virtual void Change(ref int x, ref int y) { Calls++; x = 2; y++; }
+                    public virtual void RefOut(ref int x, out int y) { Calls++; y = 5; x++; }
+                    public virtual void Fail(ref int x) { Calls++; x = 2; throw new InvalidOperationException(); }
+                }
+
+                public delegate ref int Slot();
+                public delegate void Pair(ref int x, ref int y);
+                public delegate void Failing(ref int x);
+
+                public static class Runner
+                {
+                    static void Exercise(IStore proxy, Store backing)
+                    {
+                        ref var method = ref proxy.Value();
+                        ref var property = ref proxy.Prop;
+                        ref var item = ref proxy[0];
+                        method = 10;
+                        property = 20;
+                        item = 30;
+                        Assert.Equal((10, 20, 30), (backing.MethodData, backing.PropData, backing.Items[0]));
+                        backing.MethodData++;
+                        backing.PropData++;
+                        backing.Items[0]++;
+                        Assert.Equal((11, 21, 31), (method, property, item));
+
+                        var shared = 0;
+                        proxy.Change(ref shared, ref shared);
+                        Assert.Equal(3, shared);
+                        proxy.RefOut(ref shared, out shared);
+                        Assert.Equal(6, shared);
+                        Assert.Throws<InvalidOperationException>(() => proxy.Fail(ref shared));
+                        Assert.Equal(2, shared);
+                    }
+
+                    static void VerifyRejected(IStore proxy, Store backing)
+                    {
+                        var count = backing.Calls;
+                        Assert.Throws<NotSupportedException>(() => { proxy.Value() = 1; });
+                        Assert.Throws<NotSupportedException>(() => { proxy.Prop = 1; });
+                        Assert.Throws<NotSupportedException>(() => { proxy[0] = 1; });
+                        var shared = 9;
+                        Assert.Throws<NotSupportedException>(() => proxy.Change(ref shared, ref shared));
+                        Assert.Throws<NotSupportedException>(() => proxy.RefOut(ref shared, out shared));
+                        Assert.Equal(9, shared);
+                        Assert.Equal(count, backing.Calls);
+
+                        var other = 10;
+                        proxy.Change(ref shared, ref other);
+                        Assert.Equal((2, 11), (shared, other));
+                    }
+
+                    public static bool Run()
+                    {
+                        var direct = Stunt.Of<Store>();
+                        Exercise(direct, direct);
+                        var target = new Store();
+                        IStore proxy = Stunt.Builder().Forward(target).Build<IStore>();
+                        Exercise(proxy, target);
+                        Exercise(Stunt.Builder().Forward(target).Build<Store>(), target);
+
+                        Stunt.Get(direct).AddBehavior((call, next) => next(call));
+                        VerifyRejected(direct, direct);
+                        Stunt.Get(proxy).InsertBehavior(0, (call, next) => next(call));
+                        VerifyRejected(proxy, target);
+
+                        var held = new Ref<int>(10);
+                        Stunt.Get(proxy).InsertBehavior(0, (call, next) => call.CreateValueReturn(held));
+                        proxy.Value() = 20;
+                        Assert.Equal(20, held.Value);
+                        proxy.Prop = 30;
+                        Assert.Equal(30, held.Value);
+                        proxy[0] = 40;
+                        Assert.Equal(40, held.Value);
+
+                        Slot slot = Stunt.Of<Slot>(() => ref target.MethodData);
+                        slot() = 42;
+                        Assert.Equal(42, target.MethodData);
+                        Stunt.Get(slot).AddBehavior((call, next) => next(call));
+                        Assert.Throws<NotSupportedException>(() => { slot() = 22; });
+                        Assert.Equal(42, target.MethodData);
+
+                        Pair pair = Stunt.Of<Pair>((ref int x, ref int y) => { x = 2; y++; });
+                        var a = 0;
+                        pair(ref a, ref a);
+                        Assert.Equal(3, a);
+                        Stunt.Get(pair).AddBehavior((call, next) => next(call));
+                        Assert.Throws<NotSupportedException>(() => pair(ref a, ref a));
+
+                        Failing fail = Stunt.Of<Failing>((ref int x) => { x = 5; throw new InvalidOperationException(); });
+                        Assert.Throws<InvalidOperationException>(() => fail(ref a));
+                        Assert.Equal(5, a);
+                        return true;
+                    }
+                }
+                """);
+
+            Assert.True(result);
         }
 
         [Theory]

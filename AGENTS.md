@@ -645,6 +645,13 @@ diagnostics replay, name collisions, culture independence and custom processors;
 
 ### Signature compatibility
 
+Generated members with a by-reference return or writable by-reference parameters first check
+`BehaviorPipeline.TryGetDirectTarget`. An empty snapshot or a sole `TargetBehavior` allows a native
+call before initializing outputs or allocating holders. Otherwise, compare ordinary by-reference
+slots before copying, using `Ref.SkipInit` for unassigned outputs. The netstandard2.0 runtime
+depends on Unsafe for these checks. A behavior may supply a `Ref<T>` for a ref return, but
+forwarding the return through an object-valued invoker cannot preserve the reference.
+
 `MemberScaffold` preserves optional defaults, escaped identifiers, indexer metadata names,
 and inherited override constraints. External `protected internal` overrides become
 `protected`; constructor signatures exposing protected nested types remain protected.

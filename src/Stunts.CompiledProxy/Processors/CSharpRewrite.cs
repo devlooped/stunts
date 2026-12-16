@@ -213,6 +213,9 @@ namespace Stunts.Processors
                 InvocationNames(method.ParameterList.Parameters);
                 var baseCall = GetBaseInvocation(method);
                 var prefix = LocalPrefix(method.ParameterList.Parameters);
+                // Runs natively when the pipeline only targets an instance, then rejects aliased
+                // by-ref arguments the pipeline would split, before any output is initialized.
+                var preamble = Preamble(method, baseCall, prefix);
                 // The base or default implementation gets the arguments the pipeline carries,
                 // which a behavior may have changed.
                 if (baseCall != null)
@@ -227,17 +230,19 @@ namespace Stunts.Processors
                         synthesize: type => HolderEmitter.RewriteCall(
                             (InvocationExpressionSyntax)ForwardingEmitter.SynthesizeMethod(original, type, targetName, invocationName, prefix),
                             original.ParameterList.Parameters, prefix, invocationName));
+                    if (preamble.Count != 0)
+                        method = method.WithBody(method.Body!.WithStatements(method.Body.Statements.InsertRange(0, preamble)));
                     return base.VisitMethodDeclaration(method);
                 }
 
                 if (method.ParameterList.Parameters.Any(x => x.IsRefOut()))
                 {
-                    var body = Block(
+                    var body = Block(preamble.Append(
                         // var method = MethodBase.GetCurrentMethod();
                         LocalDeclarationStatement(
                             VariableDeclaration(
                                 prefix + prefix + "method",
-                                CurrentMethod(method.TypeParameterList))));
+                                CurrentMethod(method.TypeParameterList)))));
 
                     body = body.AddStatements(
                         // outParam = default;
@@ -325,13 +330,66 @@ namespace Stunts.Processors
                                 body,
                                 "Value"));
 
-                    method = method
-                        .WithBody(null)
-                        .WithExpressionBody(ArrowExpressionClause(body))
-                        .WithSemicolon();
+                    // Only a ref return gets a preamble here: by-ref parameters take the paths above.
+                    method = preamble.Count == 0
+                        ? method
+                            .WithBody(null)
+                            .WithExpressionBody(ArrowExpressionClause(body))
+                            .WithSemicolon()
+                        : method
+                            .WithExpressionBody(null)
+                            .WithSemicolonToken(default)
+                            .WithBody(Block(preamble.Append(ReturnStatement(body))));
                 }
 
                 return base.VisitMethodDeclaration(method);
+            }
+
+            // The statements a method runs before it creates the invocation: native dispatch for a
+            // by-ref signature, then the alias guard of its by-ref parameters.
+            List<StatementSyntax> Preamble(MethodDeclarationSyntax method, InvocationExpressionSyntax? baseCall, string prefix)
+            {
+                var statements = new List<StatementSyntax>();
+                var parameters = method.ParameterList.Parameters;
+                if (ForwardingEmitter.NeedsDirectDispatch(method.ReturnType, parameters))
+                {
+                    var direct = prefix + prefix + "direct";
+                    var self = baseCall == null ? null : ForwardingEmitter.NativeCall(baseCall, parameters);
+                    var type = ForwardingEmitter.ForwardType(method);
+                    ExpressionSyntax? target = type == null ? null : self != null
+                        ? ForwardingEmitter.Retarget(self, ForwardingEmitter.CastTarget(type, direct))
+                        : ForwardingEmitter.NativeMethod(method, ForwardingEmitter.CastTarget(type, direct));
+                    if (ForwardingEmitter.DirectDispatch(method.ReturnType, direct, self, target,
+                        ForwardingEmitter.Inaccessible(method.Modifiers)) is StatementSyntax dispatch)
+                        statements.Add(dispatch);
+                }
+
+                statements.AddRange(ForwardingEmitter.AliasGuard(parameters));
+                return statements;
+            }
+
+            // A ref getter runs natively when the pipeline only targets an instance, so the caller
+            // gets the target's own storage: get { if (TryGetDirectTarget(...)) ...; return ref ...; }
+            // A member without a base call is accessed on the target by `access`, given the receiver.
+            static AccessorListSyntax RefGetter(BasePropertyDeclarationSyntax member, AccessorDeclarationSyntax? getter, ExpressionSyntax executed,
+                ExpressionSyntax? self, Func<ExpressionSyntax, ExpressionSyntax> access, string direct)
+            {
+                var forwardType = ForwardingEmitter.ForwardType(member);
+                var forwarded = forwardType == null ? null : self != null
+                    ? ForwardingEmitter.Retarget(self, ForwardingEmitter.CastTarget(forwardType, direct))
+                    : access(ForwardingEmitter.CastTarget(forwardType, direct));
+                var modifiers = ForwardingEmitter.EffectiveModifiers(member.Modifiers, getter?.Modifiers ?? default);
+                var dispatch = ForwardingEmitter.DirectDispatch(member.Type, direct, self, forwarded, ForwardingEmitter.Inaccessible(modifiers));
+                var statements = new List<StatementSyntax>();
+                if (dispatch != null)
+                    statements.Add(dispatch);
+                statements.Add(ReturnStatement(executed));
+
+                var accessor = AccessorDeclaration(SyntaxKind.GetAccessorDeclaration);
+                if (getter != null)
+                    accessor = accessor.WithAttributeLists(getter.AttributeLists).WithModifiers(getter.Modifiers);
+
+                return AccessorList(SingletonList(accessor.WithBody(Block(statements))));
             }
 
             public override SyntaxNode? VisitPropertyDeclaration(PropertyDeclarationSyntax node)
@@ -379,6 +437,21 @@ namespace Stunts.Processors
                     node = node.RemoveNode(node.ExpressionBody, SyntaxRemoveOptions.KeepNoTrivia)!;
 
                 node = node.WithAccessorList(null);
+
+                // A ref property has only a getter, which may run natively.
+                if (canRead && node.Type is RefTypeSyntax)
+                {
+                    var baseCall = GetBaseCall(prop, SyntaxKind.GetAccessorDeclaration);
+                    var executed = Executed(
+                        node.Type, Enumerable.Empty<ParameterSyntax>(), baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                            prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, getter?.Modifiers ?? default), targetName,
+                            type => ForwardingEmitter.SynthesizeProperty(prop, type, targetName, null)));
+                    node = node
+                        .WithSemicolonToken(default)
+                        .WithAccessorList(RefGetter(prop, getter, executed, baseCall,
+                            receiver => MemberAccessExpression(receiver, IdentifierName(prop.Identifier)), "__direct"));
+                    return base.VisitPropertyDeclaration(node);
+                }
 
                 // A get-only property becomes an expression body, which cannot carry accessor attributes.
                 if (canRead && setter == null && getter?.AttributeLists.Count is not > 0)
@@ -441,6 +514,25 @@ namespace Stunts.Processors
                     node = node.RemoveNode(node.ExpressionBody, SyntaxRemoveOptions.KeepNoTrivia)!;
 
                 node = node.WithAccessorList(null);
+
+                // A ref indexer has only a getter, which may run natively.
+                if (canRead && node.Type is RefTypeSyntax)
+                {
+                    var rawCall = (ElementAccessExpressionSyntax?)GetBaseCall(prop, SyntaxKind.GetAccessorDeclaration);
+                    var baseCall = FixBaseCall(prop, rawCall);
+                    var executed = Executed(
+                        node.Type, node.ParameterList.Parameters, baseCall, forwarded: ForwardingEmitter.ForwardedCall(
+                            prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, getter?.Modifiers ?? default), targetName,
+                            type => ForwardingEmitter.SynthesizeIndexer(prop, type, targetName, invocationName, null)));
+                    var parameters = prop.ParameterList.Parameters;
+                    var self = rawCall == null ? null : ForwardingEmitter.NativeElement(rawCall, parameters);
+                    var prefix = LocalPrefix(parameters);
+                    node = node
+                        .WithSemicolonToken(default)
+                        .WithAccessorList(RefGetter(prop, getter, executed, self,
+                            receiver => ForwardingEmitter.NativeElement(receiver, parameters), prefix + prefix + "direct"));
+                    return base.VisitIndexerDeclaration(node.WithTrailingTrivia(trivia));
+                }
 
                 if (canRead && setter == null && getter?.AttributeLists.Count is not > 0)
                 {
@@ -655,6 +747,10 @@ namespace Stunts.Processors
                 if (baseCall == null && forwarded == null)
                     return CreatePipelineInvocation(returnType.IsVoid() ? null : returnType, parameters, typeParameters: typeParameters);
 
+                if (returnType is RefTypeSyntax)
+                    return CreatePipelineInvocation(returnType, parameters, ForwardingEmitter.RefReturnLambda(targetName, invocationName),
+                        typeParameters, hasImplementation: baseCall != null);
+
                 if (forwarded == null)
                 {
                     if (!returnType.IsVoid())
@@ -845,7 +941,9 @@ namespace Stunts.Processors
 
                 var initials = method.ParameterList.Parameters.Where(parameter => parameter.IsRefOut()).Select(InitLocal);
                 LambdaExpressionSyntax lambda;
-                if (forwarded == null)
+                if (method.ReturnType is RefTypeSyntax)
+                    lambda = ForwardingEmitter.RefReturnLambda(targetName, invocationName);
+                else if (forwarded == null)
                 {
                     ExpressionSyntax value = method.ReturnType.IsVoid() ? NullLiteralExpression : baseCall!;
                     lambda = LambdaExpression(

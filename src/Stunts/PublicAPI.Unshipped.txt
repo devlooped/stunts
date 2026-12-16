@@ -1,4 +1,7 @@
 #nullable enable
+Stunts.BehaviorPipeline.TryGetDirectTarget(out object? target) -> bool
+static Stunts.Ref.SkipInit<T>(out T value) -> void
+static Stunts.Ref.ThrowIfAliased<T, U>(in T first, in U second) -> void
 static Stunts.AsyncRegistry.FromOutcome(System.Type! awaitable, Stunts.ProceedOutcome outcome) -> object!
 static Stunts.AsyncRegistry.Start(System.Type! awaitable, System.Threading.Tasks.Task<Stunts.ProceedOutcome>! pending) -> object!
 Stunts.MethodInvocation.MethodInvocation(object! target, System.Reflection.MethodBase! method, Stunts.InvokeHandler! implementation, Stunts.IArgumentCollection! arguments, bool hasImplementation) -> void

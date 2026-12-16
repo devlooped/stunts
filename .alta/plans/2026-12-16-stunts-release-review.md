@@ -139,7 +139,12 @@ canceled task with no signaled token becomes faulted.
 
 - [x] 1. Add the failing examples to `src/Stunts.UnitTests` before changing behavior. Use `Phase3ArchitectureTests` to run both generator paths against the expected C# behavior. Parity alone passed the same bugs twice.
 - [x] 2. Migrate the behavior and argument contracts across packages and samples, and record API deltas in `PublicAPI.Unshipped.txt` including removals. Keep generated consumers and the C# and VB content in sync.
+- Phase 2 landed in #411 after the 530 passing repository tests and the 13 C# sample and 3 VB tests against local packages. The original test PR was #410.
 - [ ] 3. Fix aliasing, target selection, init accessors and default emission in both generators. Report unsupported signatures at the request site using the existing diagnostic conventions. Track any new rule in `AnalyzerReleases.Unshipped.md`.
+  - [x] Preserve direct references and reject forwarding that would detach them. A packaged probe on .NET 8 and 10 verified a single target's property, aliased arguments, exception writes and rejection before invoking the target. The limitation depends on the active behavior list and actual argument storage, so it is checked at call time.
+  - [ ] Honor the selected delegate target.
+  - [ ] Handle init-only accessors.
+  - [ ] Emit valid defaults for structs with required members and test cache invalidation.
 - [ ] 4. Fix completion state, attempt outputs, redaction and observer isolation. Cover `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` with completed and delayed success, faults and cancellation.
 - [ ] 5. Fix construction scope, hand-written stunts, invocation context, recording, array defaults and mixed outputs. Extend the corresponding scenario and dynamic proxy tests.
 - [ ] 6. Update `AGENTS.md`, `readme.md`, `docs/guide/` and the RC migration notes. Prepare a new candidate for downstream validation before freezing the shipped baselines.

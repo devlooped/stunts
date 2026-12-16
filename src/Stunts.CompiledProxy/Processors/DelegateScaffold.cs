@@ -33,7 +33,7 @@ namespace Stunts.Processors
                         .WithVariables(SingletonSeparatedList(VariableDeclarator(Identifier(methodField)))))
                 .WithModifiers(TokenList(Token(SyntaxKind.PrivateKeyword), Token(SyntaxKind.StaticKeyword)));
             yield return ImplementationConstructor(declaration.Identifier.ValueText, field.Declaration.Type);
-            yield return InvokeMethod(invoke, model.Compilation.Assembly, prefix, methodField, languageVersion);
+            yield return InvokeMethod(invoke, field.Declaration.Type, model.Compilation.Assembly, prefix, methodField, languageVersion);
         }
 
         static string LocalPrefix(IMethodSymbol invoke)
@@ -57,20 +57,40 @@ namespace Stunts.Processors
                         IdentifierName("implementation"))))
                 .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
 
-        static MethodDeclarationSyntax InvokeMethod(IMethodSymbol invoke, IAssemblySymbol assembly, string prefix, string methodField, LanguageVersion languageVersion)
+        static MethodDeclarationSyntax InvokeMethod(IMethodSymbol invoke, TypeSyntax delegateType, IAssemblySymbol assembly, string prefix, string methodField, LanguageVersion languageVersion)
         {
             var parameters = invoke.Parameters;
             var signature = parameters.Select(parameter => MemberScaffold.Parameter(parameter, assembly, languageVersion)).ToArray();
             var returned = MemberScaffold.Holder(invoke.ReturnType);
             var writesBack = parameters.Any(WritesBack);
             var method = prefix + "method";
-            var statements = new List<StatementSyntax>
+            var returnType = invoke.ReturnsVoid
+                ? PredefinedType(Token(SyntaxKind.VoidKeyword))
+                : MemberScaffold.ReturnType(invoke.ReturnType, invoke);
+            var statements = new List<StatementSyntax>();
+
+            // Runs natively when the pipeline only targets an instance: the target delegate, or the
+            // implementation, which a by-ref argument or a returned reference then reaches as is.
+            var list = SeparatedList(signature);
+            if (ForwardingEmitter.NeedsDirectDispatch(returnType, list))
             {
-                Var(method, ParenthesizedExpression(AssignmentExpression(
-                    SyntaxKind.CoalesceAssignmentExpression,
-                    IdentifierName(methodField),
-                    Call(Dot(IdentifierName("MethodBase"), "GetCurrentMethod"))))),
-            };
+                var direct = prefix + "direct";
+                var arguments = ArgumentList(ForwardingEmitter.NativeArguments(list));
+                if (ForwardingEmitter.DirectDispatch(returnType, direct,
+                    self: InvocationExpression(Dot(ThisExpression(), "implementation"), arguments),
+                    target: InvocationExpression(ForwardingEmitter.CastTarget(delegateType, direct), arguments),
+                    selfCondition: BinaryExpression(SyntaxKind.NotEqualsExpression,
+                        Dot(ThisExpression(), "implementation"), LiteralExpression(SyntaxKind.NullLiteralExpression))) is StatementSyntax dispatch)
+                    statements.Add(dispatch);
+            }
+
+            // Aliased by-ref arguments would each get their own storage in the pipeline.
+            statements.AddRange(ForwardingEmitter.AliasGuard(signature));
+
+            statements.Add(Var(method, ParenthesizedExpression(AssignmentExpression(
+                SyntaxKind.CoalesceAssignmentExpression,
+                IdentifierName(methodField),
+                Call(Dot(IdentifierName("MethodBase"), "GetCurrentMethod"))))));
 
             foreach (var parameter in parameters.Where(parameter => parameter.RefKind == RefKind.Out))
             {
@@ -161,10 +181,6 @@ namespace Stunts.Processors
             else
                 statements.Add(TryStatement(Block(body), default, FinallyClause(Block(invalidate))));
 
-            var returnType = invoke.ReturnsVoid
-                ? PredefinedType(Token(SyntaxKind.VoidKeyword))
-                : MemberScaffold.ReturnType(invoke.ReturnType, invoke);
-
             var modifiers = TokenList(Token(SyntaxKind.PublicKeyword));
             if (returned == Annotations.PointerRef ||
                 parameters.Any(parameter => MemberScaffold.Holder(parameter.Type) == Annotations.PointerRef))
@@ -224,6 +240,9 @@ namespace Stunts.Processors
 
         static LambdaExpressionSyntax ImplementationLambda(IMethodSymbol invoke, string method, string prefix)
         {
+            if (ReturnsByRef(invoke))
+                return ForwardingEmitter.RefReturnLambda(prefix + "target", prefix + "invocation");
+
             var statements = new List<StatementSyntax>();
             var arguments = new List<ArgumentSyntax>();
             var copyBack = new List<StatementSyntax>();
