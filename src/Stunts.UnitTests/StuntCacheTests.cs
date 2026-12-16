@@ -593,6 +593,89 @@ namespace Stunts.UnitTests
             Assert.Equal(0, reloaded.Misses);
         }
 
+        [Fact]
+        public void FingerprintsMetadataAndSubstitutedArraysDeterministically()
+        {
+            var library = Library("ArrayShapes", """
+                #nullable enable
+                using System.Collections.ObjectModel;
+
+                public class Item { }
+                public class ItemCollection : Collection<Item> { }
+                public class DirectItemConsumer { public virtual void Use(Item[] items) { } }
+                public class NullableItemCollection : Collection<Item?> { }
+                public class DirectNullableItemConsumer { public virtual void Use(Item?[] items) { } }
+                """);
+
+            const string forward = """
+                using Stunts;
+                public static class Test
+                {
+                    public static object[] Create() => new object[]
+                    {
+                        Stunt.Of<ItemCollection>(),
+                        Stunt.Of<DirectItemConsumer>(),
+                        Stunt.Of<NullableItemCollection>(),
+                        Stunt.Of<DirectNullableItemConsumer>(),
+                    };
+                }
+                """;
+
+            const string reverse = """
+                using Stunts;
+                public static class Test
+                {
+                    public static object[] Create() => new object[]
+                    {
+                        Stunt.Of<DirectNullableItemConsumer>(),
+                        Stunt.Of<NullableItemCollection>(),
+                        Stunt.Of<DirectItemConsumer>(),
+                        Stunt.Of<ItemCollection>(),
+                    };
+                }
+                """;
+
+            var (_, firstCompilation) = Generate(forward, "ArrayOrderFirst", library, nullable: NullableContextOptions.Enable);
+            var generator = new StuntGenerator();
+            var context = new ProcessorContext(firstCompilation, ParseOptions());
+            var targets = new[]
+            {
+                firstCompilation.GetTypeByMetadataName("ItemCollection")!,
+                firstCompilation.GetTypeByMetadataName("DirectItemConsumer")!,
+                firstCompilation.GetTypeByMetadataName("NullableItemCollection")!,
+                firstCompilation.GetTypeByMetadataName("DirectNullableItemConsumer")!,
+            };
+
+            StuntFingerprint CreateFingerprint() => new(context, generator, generator.Processors, generator.NamingConvention, false);
+            string Key(StuntFingerprint fp, INamedTypeSymbol type) => fp.Stunt(new[] { type }, true, "Stunts." + type.Name + "Stunt");
+
+            var fpForward = CreateFingerprint();
+            var forwardKeys = targets.Select(t => Key(fpForward, t)).ToArray();
+
+            var fpReverse = CreateFingerprint();
+            var reverseKeys = targets.AsEnumerable().Reverse().Select(t => Key(fpReverse, t)).Reverse().ToArray();
+
+            for (var i = 0; i < targets.Length; i++)
+            {
+                var aloneKey = Key(CreateFingerprint(), targets[i]);
+                Assert.Equal(aloneKey, forwardKeys[i]);
+                Assert.Equal(aloneKey, reverseKeys[i]);
+            }
+
+            Assert.Equal(4, MarkEntries());
+            Assert.Single(Directory.GetFiles(cacheDir, "*" + StuntCache.PackExtension, SearchOption.AllDirectories));
+
+            var (diagnostics, secondCompilation) = Generate(reverse, "ArrayOrderSecond", library, nullable: NullableContextOptions.Enable);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(secondCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Contains(Marker, Stunt(secondCompilation, "ItemCollectionStunt"));
+            Assert.Contains(Marker, Stunt(secondCompilation, "DirectItemConsumerStunt"));
+            Assert.Contains(Marker, Stunt(secondCompilation, "NullableItemCollectionStunt"));
+            Assert.Contains(Marker, Stunt(secondCompilation, "DirectNullableItemConsumerStunt"));
+            Assert.Single(Directory.GetFiles(cacheDir, "*" + StuntCache.PackExtension, SearchOption.AllDirectories));
+        }
+
         static string Calculator(string type) => $$"""
             using Stunts;
             public interface ICalculator { {{type}} Add(int x, int y); }
