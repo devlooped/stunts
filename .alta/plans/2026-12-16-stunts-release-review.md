@@ -142,7 +142,7 @@ canceled task with no signaled token becomes faulted.
 - Phase 2 landed in #411 after the 530 passing repository tests and the 13 C# sample and 3 VB tests against local packages. The original test PR was #410.
 - [ ] 3. Fix aliasing, target selection, init accessors and default emission in both generators. Report unsupported signatures at the request site using the existing diagnostic conventions. Track any new rule in `AnalyzerReleases.Unshipped.md`.
   - [x] Preserve direct references and reject forwarding that would detach them. A packaged probe on .NET 8 and 10 verified a single target's property, aliased arguments, exception writes and rejection before invoking the target. The limitation depends on the active behavior list and actual argument storage, so it is checked at call time.
-  - [ ] Honor the selected delegate target.
+  - [x] Honor the selected delegate target.
   - [ ] Handle init-only accessors.
   - [ ] Emit valid defaults for structs with required members and test cache invalidation.
 - [ ] 4. Fix completion state, attempt outputs, redaction and observer isolation. Cover `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` with completed and delayed success, faults and cancellation.

@@ -18,9 +18,14 @@ namespace Stunts
 
         // A delegate stunt without an implementation: its Invoke is not abstract but has no body.
         readonly bool notImplemented;
+        readonly MethodInfo? forwardedMethod;
         BehaviorPipeline? pipeline;
 
-        internal DynamicStuntInterceptor(bool notImplemented) => this.notImplemented = notImplemented;
+        internal DynamicStuntInterceptor(bool notImplemented, MethodInfo? forwardedMethod = null)
+        {
+            this.notImplemented = notImplemented;
+            this.forwardedMethod = forwardedMethod;
+        }
 
         public IList<IStuntBehavior> Behaviors => Volatile.Read(ref pipeline)!.Behaviors;
 
@@ -68,7 +73,7 @@ namespace Stunts
                 (target, m) =>
                 {
                     if (!ReferenceEquals(target, invocation.Proxy))
-                        return Forward(target, invocation.GetConcreteMethod(), m);
+                        return Forward(target, forwardedMethod ?? invocation.GetConcreteMethod(), m);
                     if (proceed == null)
                         throw new NotImplementedException();
 

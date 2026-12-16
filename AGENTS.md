@@ -665,9 +665,11 @@ interception; constructor output arguments already initialized by the base call 
 Mixed holder and ordinary `ref`/`out` signatures copy pipeline outputs back to the caller.
 `DelegateScaffold` writes the `Invoke` of a delegate stunt itself (`CSharpRewrite` skips it), with
 the same holders (`CSharpRewrite.CreateHolder`, `HolderType`), the same `ArgumentCollection` past
-the overload limit, and `ExecuteRef`/`AsRef` for a `ref` return. Its implementation lambda reads
-every argument, holders included, from the invocation, so a behavior can replace them; a nullable
-value type is read as declared (`GetNullable<int?>`). So do the implementation lambdas of
+the overload limit, and `ExecuteRef`/`AsRef` for a `ref` return. Its invoker lambda is attached
+whether or not `implementation` is set (`HasImplementation` reflects `this.implementation != null`),
+branches on `ReferenceEquals(target, this)` between `this.implementation` and a forwarded delegate
+target, and reads every argument, holders included, from the invocation, so a behavior can replace
+them; a nullable value type is read as declared (`GetNullable<int?>`). So do the implementation lambdas of
 `CSharpRewrite`: `ForwardingEmitter.ReadArguments` rewrites the by-value arguments of the base,
 default-implementation and forwarded calls to `PipelineValue` (a `dynamic` one as `object`, which
 `CS1971` would reject in a base call), `HolderEmitter.RewriteCall` reads by-value holders, by-ref

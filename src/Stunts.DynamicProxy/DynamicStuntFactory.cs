@@ -61,7 +61,8 @@ namespace Stunts
                     mixinOptions.AddDelegateMixin(implementation);
                 else
                     mixinOptions.AddDelegateTypeMixin(baseType);
-                var proxy = CreatePipeline(CreateProxy(typeof(object), implementedInterfaces, Array.Empty<object>(), mixinOptions, () => new DynamicStuntInterceptor(implementation == null)));
+                var invoke = baseType.GetMethod("Invoke");
+                var proxy = CreatePipeline(CreateProxy(typeof(object), implementedInterfaces, Array.Empty<object>(), mixinOptions, () => new DynamicStuntInterceptor(implementation == null, invoke)));
                 return Delegate.CreateDelegate(baseType, proxy, proxy.GetType().GetMethod("Invoke"));
             }
             else

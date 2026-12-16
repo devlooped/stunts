@@ -31,6 +31,7 @@ namespace Stunts.UnitTests.Castle
             NullableArgumentsForward();
             MoreArgumentsThanCreateOverloadsForward();
             MoreArgumentsThanCreateOverloadsAreWrittenBack();
+            TargetBehaviorForwardsToTargetDelegate();
         }
 
         public void BehaviorHandlesACallWithNoTarget()
@@ -326,6 +327,50 @@ namespace Stunts.UnitTests.Castle
             Assert.True(action(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, ref last, out var sum));
             Assert.Equal(153, sum);
             Assert.Equal(-17, last);
+        }
+
+        public void TargetBehaviorForwardsToTargetDelegate()
+        {
+            var implCalled = false;
+            Func<int> implementation = () =>
+            {
+                implCalled = true;
+                return 1;
+            };
+            Func<int> target = () => 42;
+
+            Func<int> withBody = Stunt.For<Func<int>>(implementation).AddBehavior(new TargetBehavior(target)).ToObject();
+            Func<int> withoutBody = Stunt.For<Func<int>>().AddBehavior(new TargetBehavior(target)).ToObject();
+            Func<int> builder = Stunt.Builder().Forward<Func<int>>(target).Build<Func<int>>();
+
+            Assert.Equal(42, withBody());
+            Assert.Equal(42, withoutBody());
+            Assert.Equal(42, builder());
+            Assert.False(implCalled);
+
+            bool? hasImpl = null;
+            RefImpl refTarget = (ref int value) =>
+            {
+                value += 10;
+                return value;
+            };
+            RefImpl intercepted = Stunt.For<RefImpl>().AddBehavior((invocation, next) =>
+            {
+                hasImpl = invocation.HasImplementation;
+                invocation.Arguments.SetValue("value", 5);
+                return next(invocation);
+            }, invocation => !invocation.MethodBase.IsConstructor).AddBehavior(new TargetBehavior(refTarget)).ToObject();
+
+            var value = 1;
+            Assert.Equal(15, intercepted(ref value));
+            Assert.Equal(15, value);
+            Assert.False(hasImpl);
+
+            Func<int> fallback = Stunt.For<Func<int>>(() => 7).AddBehavior(new TargetBehavior(() => null)).ToObject();
+            Assert.Equal(7, fallback());
+
+            Func<int> missing = Stunt.For<Func<int>>().AddBehavior(new TargetBehavior(() => null)).ToObject();
+            Assert.Throws<NotImplementedException>(() => missing());
         }
 
         public delegate int RefImpl(ref int value);
