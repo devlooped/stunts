@@ -77,6 +77,9 @@ namespace Stunts
         internal ArgumentCollection(ParameterList parameters, Argument?[] values)
             => (Parameters, this.values) = (parameters, values);
 
+        internal ArgumentCollection Clone()
+            => Count == 0 ? Empty : new ArgumentCollection((ParameterList)Parameters, (Argument?[])values.Clone());
+
         /// <summary>
         /// The fixed parameter definitions for the collection. Use SetValue to edit argument values.
         /// </summary>

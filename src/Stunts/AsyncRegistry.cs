@@ -5,10 +5,26 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Stunts
 {
+    readonly struct UnwrappedOutcome
+    {
+        public UnwrappedOutcome(object? value, Exception? error, bool isCanceled, CancellationToken cancellationToken)
+        {
+            Value = value;
+            Error = error;
+            IsCanceled = isCanceled;
+            CancellationToken = cancellationToken;
+        }
+
+        public object? Value { get; }
+        public Exception? Error { get; }
+        public bool IsCanceled { get; }
+        public CancellationToken CancellationToken { get; }
+    }
     /// <summary>
     /// Typed adapters that await and rebuild <see cref="Task{TResult}"/> and <see cref="ValueTask{TResult}"/>.
     /// The source generator calls <see cref="Register{T}"/> for every closed awaitable a stunt returns.
@@ -65,7 +81,7 @@ namespace Stunts
             return null;
         }
 
-        internal static ValueTask<(object? Value, Exception? Error)> Unwrap(Type awaitable, object instance)
+        internal static ValueTask<UnwrappedOutcome> Unwrap(Type awaitable, object instance)
             => Require(awaitable).Unwrap(instance);
 
         /// <summary>
@@ -141,6 +157,23 @@ namespace Stunts
             return Require(awaitable).Fault(exception);
         }
 
+        /// <summary>
+        /// Creates a canceled <paramref name="awaitable"/> carrying <paramref name="cancellationToken"/> when signaled.
+        /// </summary>
+        /// <param name="awaitable">
+        /// The awaitable type to create, as returned by <see cref="GetAwaitableType(MethodBase)"/>.
+        /// </param>
+        /// <param name="cancellationToken">The token associated with cancellation, or <see cref="CancellationToken.None"/>.</param>
+        /// <returns>The canceled awaitable, boxed.</returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static object FromCanceled(Type awaitable, CancellationToken cancellationToken = default)
+        {
+            if (awaitable == null)
+                throw new ArgumentNullException(nameof(awaitable));
+
+            return Require(awaitable).Cancel(cancellationToken);
+        }
+
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "RegisterDynamic preserves Register<T> via DynamicDependency and runs only when dynamic code is supported.")]
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection runs only when dynamic code is supported.")]
         static Adapter Require(Type awaitable)
@@ -182,24 +215,27 @@ namespace Stunts
 
         sealed class Adapter
         {
-            readonly Func<object, ValueTask<(object? Value, Exception? Error)>> unwrap;
+            readonly Func<object, ValueTask<UnwrappedOutcome>> unwrap;
             readonly Func<Task<ProceedOutcome>, object> start;
             readonly Func<ProceedOutcome, object> complete;
             readonly Func<Exception, object> fault;
+            readonly Func<CancellationToken, object> cancel;
 
             Adapter(
-                Func<object, ValueTask<(object? Value, Exception? Error)>> unwrap,
+                Func<object, ValueTask<UnwrappedOutcome>> unwrap,
                 Func<Task<ProceedOutcome>, object> start,
                 Func<ProceedOutcome, object> complete,
-                Func<Exception, object> fault)
+                Func<Exception, object> fault,
+                Func<CancellationToken, object> cancel)
             {
                 this.unwrap = unwrap;
                 this.start = start;
                 this.complete = complete;
                 this.fault = fault;
+                this.cancel = cancel;
             }
 
-            public ValueTask<(object? Value, Exception? Error)> Unwrap(object instance) => unwrap(instance);
+            public ValueTask<UnwrappedOutcome> Unwrap(object instance) => unwrap(instance);
 
             public object Start(Task<ProceedOutcome> pending) => start(pending);
 
@@ -207,84 +243,92 @@ namespace Stunts
 
             public object Fault(Exception exception) => fault(exception);
 
+            public object Cancel(CancellationToken cancellationToken) => cancel(cancellationToken);
+
             public static Adapter PlainTask() => new(
                 UnwrapTask,
                 StartPlainTask,
-                static outcome => Box(outcome.Exception),
-                static exception => Task.FromException(exception));
+                static outcome => Box(outcome),
+                static exception => Task.FromException(exception),
+                static token => CanceledTask(token));
 
             public static Adapter PlainValueTask() => new(
                 UnwrapValueTask,
                 StartPlainValueTask,
-                static outcome => BoxValueTask(outcome.Exception),
-                static exception => new ValueTask(Task.FromException(exception)));
+                static outcome => BoxValueTask(outcome),
+                static exception => new ValueTask(Task.FromException(exception)),
+                static token => new ValueTask(CanceledTask(token)));
 
             public static Adapter TaskOf<T>() => new(
                 UnwrapTaskOf<T>,
                 StartTask<T>,
-                static outcome => Box<T>(outcome.Value, outcome.Exception),
-                static exception => Task.FromException<T>(exception));
+                static outcome => Box<T>(outcome),
+                static exception => Task.FromException<T>(exception),
+                static token => CanceledTask<T>(token));
 
             public static Adapter ValueTaskOf<T>() => new(
                 UnwrapValueTaskOf<T>,
                 StartValueTask<T>,
-                static outcome => BoxValueTask<T>(outcome.Value, outcome.Exception),
-                static exception => new ValueTask<T>(Task.FromException<T>(exception)));
+                static outcome => BoxValueTask<T>(outcome),
+                static exception => new ValueTask<T>(Task.FromException<T>(exception)),
+                static token => new ValueTask<T>(CanceledTask<T>(token)));
 
-            static async ValueTask<(object? Value, Exception? Error)> UnwrapTask(object instance)
+            static async ValueTask<UnwrappedOutcome> UnwrapTask(object instance)
             {
+                var task = (Task)instance;
                 try
                 {
-                    await ((Task)instance).ConfigureAwait(false);
-                    return (null, null);
+                    await task.ConfigureAwait(false);
+                    return default;
                 }
                 catch (Exception exception)
                 {
-                    return (null, exception);
+                    var canceled = task.IsCanceled;
+                    var token = canceled && exception is OperationCanceledException oce ? oce.CancellationToken : default;
+                    return new UnwrappedOutcome(null, exception, canceled, token);
                 }
             }
 
-            static async ValueTask<(object? Value, Exception? Error)> UnwrapValueTask(object instance)
+            static ValueTask<UnwrappedOutcome> UnwrapValueTask(object instance)
             {
+                var vt = (ValueTask)instance;
+                if (vt.IsCompletedSuccessfully)
+                {
+                    vt.GetAwaiter().GetResult();
+                    return default;
+                }
+
+                return UnwrapTask(vt.AsTask());
+            }
+
+            static async ValueTask<UnwrappedOutcome> UnwrapTaskOf<T>(object instance)
+            {
+                var task = (Task<T>)instance;
                 try
                 {
-                    await ((ValueTask)instance).ConfigureAwait(false);
-                    return (null, null);
+                    return new UnwrappedOutcome(await task.ConfigureAwait(false), null, false, default);
                 }
                 catch (Exception exception)
                 {
-                    return (null, exception);
+                    var canceled = task.IsCanceled;
+                    var token = canceled && exception is OperationCanceledException oce ? oce.CancellationToken : default;
+                    return new UnwrappedOutcome(null, exception, canceled, token);
                 }
             }
 
-            static async ValueTask<(object? Value, Exception? Error)> UnwrapTaskOf<T>(object instance)
+            static ValueTask<UnwrappedOutcome> UnwrapValueTaskOf<T>(object instance)
             {
-                try
-                {
-                    return (await ((Task<T>)instance).ConfigureAwait(false), null);
-                }
-                catch (Exception exception)
-                {
-                    return (null, exception);
-                }
-            }
+                var vt = (ValueTask<T>)instance;
+                if (vt.IsCompletedSuccessfully)
+                    return new ValueTask<UnwrappedOutcome>(new UnwrappedOutcome(vt.GetAwaiter().GetResult(), null, false, default));
 
-            static async ValueTask<(object? Value, Exception? Error)> UnwrapValueTaskOf<T>(object instance)
-            {
-                try
-                {
-                    return (await ((ValueTask<T>)instance).ConfigureAwait(false), null);
-                }
-                catch (Exception exception)
-                {
-                    return (null, exception);
-                }
+                return UnwrapTaskOf<T>(vt.AsTask());
             }
 
             static object StartPlainTask(Task<ProceedOutcome> pending)
             {
                 if (pending.Status == TaskStatus.RanToCompletion)
-                    return Box(pending.Result.Exception);
+                    return Box(pending.Result);
 
                 var source = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 pending.ContinueWith(task =>
@@ -296,7 +340,7 @@ namespace Stunts
                         else if (task.IsCanceled)
                             source.TrySetCanceled();
                         else
-                            Complete(source, task.Result.Exception, false);
+                            Complete(source, task.Result, false);
                     }
                     catch (Exception ex)
                     {
@@ -308,13 +352,13 @@ namespace Stunts
 
             static object StartPlainValueTask(Task<ProceedOutcome> pending)
                 => pending.Status == TaskStatus.RanToCompletion
-                    ? BoxValueTask(pending.Result.Exception)
+                    ? BoxValueTask(pending.Result)
                     : new ValueTask((Task)StartPlainTask(pending));
 
             static object StartTask<T>(Task<ProceedOutcome> pending)
             {
                 if (pending.Status == TaskStatus.RanToCompletion)
-                    return Box<T>(pending.Result.Value, pending.Result.Exception);
+                    return Box<T>(pending.Result);
 
                 var source = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
                 pending.ContinueWith(task =>
@@ -326,7 +370,7 @@ namespace Stunts
                         else if (task.IsCanceled)
                             source.TrySetCanceled();
                         else
-                            Complete(source, task.Result.Value, task.Result.Exception);
+                            Complete(source, task.Result);
                     }
                     catch (Exception ex)
                     {
@@ -338,67 +382,87 @@ namespace Stunts
 
             static object StartValueTask<T>(Task<ProceedOutcome> pending)
                 => pending.Status == TaskStatus.RanToCompletion
-                    ? BoxValueTask<T>(pending.Result.Value, pending.Result.Exception)
+                    ? BoxValueTask<T>(pending.Result)
                     : new ValueTask<T>((Task<T>)StartTask<T>(pending));
 
-            static object Box(Exception? error)
+            static Task CanceledTask(CancellationToken token)
             {
-                if (error is OperationCanceledException canceled && canceled.CancellationToken.IsCancellationRequested)
-                    return Task.FromCanceled(canceled.CancellationToken);
-                if (error != null)
-                    return Task.FromException(error);
+                if (token.IsCancellationRequested)
+                    return Task.FromCanceled(token);
+
+                var source = new TaskCompletionSource<bool>();
+                source.TrySetCanceled();
+                return source.Task;
+            }
+
+            static Task<T> CanceledTask<T>(CancellationToken token)
+            {
+                if (token.IsCancellationRequested)
+                    return Task.FromCanceled<T>(token);
+
+                var source = new TaskCompletionSource<T>();
+                source.TrySetCanceled();
+                return source.Task;
+            }
+
+            static object Box(ProceedOutcome outcome)
+            {
+                if (outcome.IsCanceled)
+                    return CanceledTask(outcome.CancellationToken);
+                if (outcome.Exception != null)
+                    return Task.FromException(outcome.Exception);
                 return Task.CompletedTask;
             }
 
-            static object BoxValueTask(Exception? error)
-                => error == null ? default(ValueTask) : new ValueTask((Task)Box(error));
+            static object BoxValueTask(ProceedOutcome outcome)
+                => !outcome.IsCanceled && outcome.Exception == null ? default(ValueTask) : new ValueTask((Task)Box(outcome));
 
-            static object Box<T>(object? value, Exception? error)
+            static object Box<T>(ProceedOutcome outcome)
             {
-                if (error is OperationCanceledException canceled && canceled.CancellationToken.IsCancellationRequested)
-                    return Task.FromCanceled<T>(canceled.CancellationToken);
-                if (error != null)
-                    return Task.FromException<T>(error);
-                return Task.FromResult((T)value!);
+                if (outcome.IsCanceled)
+                    return CanceledTask<T>(outcome.CancellationToken);
+                if (outcome.Exception != null)
+                    return Task.FromException<T>(outcome.Exception);
+                return Task.FromResult((T)outcome.Value!);
             }
 
-            static object BoxValueTask<T>(object? value, Exception? error)
-                => error == null ? new ValueTask<T>((T)value!) : new ValueTask<T>((Task<T>)Box<T>(value, error));
+            static object BoxValueTask<T>(ProceedOutcome outcome)
+                => !outcome.IsCanceled && outcome.Exception == null
+                    ? new ValueTask<T>((T)outcome.Value!)
+                    : new ValueTask<T>((Task<T>)Box<T>(outcome));
 
-            static void Complete(TaskCompletionSource<bool> source, Exception? error, bool value)
+            static void Complete(TaskCompletionSource<bool> source, ProceedOutcome outcome, bool value)
             {
-                if (error is OperationCanceledException canceled && canceled.CancellationToken.IsCancellationRequested)
+                if (outcome.IsCanceled)
                 {
-#if NET8_0_OR_GREATER
-                    source.TrySetCanceled(canceled.CancellationToken);
-#else
-                    source.TrySetCanceled();
-#endif
+                    if (outcome.CancellationToken.IsCancellationRequested)
+                        source.TrySetCanceled(outcome.CancellationToken);
+                    else
+                        source.TrySetCanceled();
                     return;
                 }
 
-                if (error != null)
-                    source.TrySetException(error);
+                if (outcome.Exception != null)
+                    source.TrySetException(outcome.Exception);
                 else
                     source.TrySetResult(value);
             }
 
-            static void Complete<T>(TaskCompletionSource<T> source, object? value, Exception? error)
+            static void Complete<T>(TaskCompletionSource<T> source, ProceedOutcome outcome)
             {
-                if (error is OperationCanceledException canceled && canceled.CancellationToken.IsCancellationRequested)
+                if (outcome.IsCanceled)
                 {
-#if NET8_0_OR_GREATER
-                    source.TrySetCanceled(canceled.CancellationToken);
-#else
-                    source.TrySetCanceled();
-#endif
+                    if (outcome.CancellationToken.IsCancellationRequested)
+                        source.TrySetCanceled(outcome.CancellationToken);
+                    else
+                        source.TrySetCanceled();
                     return;
                 }
 
-                if (error != null)
-                    source.TrySetException(error);
+                if (outcome.Exception != null)
+                    source.TrySetException(outcome.Exception);
                 else
-                    source.TrySetResult((T)value!);
+                    source.TrySetResult((T)outcome.Value!);
             }
         }
     }

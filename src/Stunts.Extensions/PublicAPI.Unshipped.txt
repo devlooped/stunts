@@ -13,5 +13,6 @@ Stunts.DataAnnotationsBehavior.Execute(Stunts.IMethodInvocation! invocation, Stu
 Stunts.GuardBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
 *REMOVED*Stunts.ObservabilityBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
 Stunts.ObservabilityBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+Stunts.ObservabilityBehavior.WithArguments() -> Stunts.ObservabilityBehavior!
 *REMOVED*Stunts.SynchronizedBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
 Stunts.SynchronizedBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!

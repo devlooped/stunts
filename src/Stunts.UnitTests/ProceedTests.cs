@@ -112,13 +112,46 @@ namespace Stunts.UnitTests
         public async Task FaultedTaskKeepsTheOriginalException()
         {
             var original = new InvalidOperationException("boom");
+            bool? isCanceled = null;
             var result = Proceed(nameof(ISample.GetAsync), invocation => invocation.CreateValueReturn(Task.FromException<int>(original)), (outcome, again) =>
-                new ValueTask<ProceedOutcome>(outcome));
+            {
+                isCanceled = outcome.IsCanceled;
+                return new ValueTask<ProceedOutcome>(outcome);
+            });
 
             var task = Assert.IsType<Task<int>>(result.ReturnValue);
             Assert.Null(result.Exception);
             var actual = await Assert.ThrowsAsync<InvalidOperationException>(() => task);
             Assert.Same(original, actual);
+            Assert.False(isCanceled);
+            Assert.True(task.IsFaulted);
+            Assert.False(task.IsCanceled);
+        }
+
+        [Fact]
+        public async Task FaultedOperationCanceledExceptionTaskStaysFaulted()
+        {
+            using var source = new CancellationTokenSource();
+            source.Cancel();
+            var original = new OperationCanceledException("fault", source.Token);
+            bool? isCanceled = null;
+            Exception? seen = null;
+            var result = Proceed(nameof(ISample.GetAsync), invocation =>
+                invocation.CreateValueReturn(Task.FromException<int>(original)), (outcome, again) =>
+            {
+                isCanceled = outcome.IsCanceled;
+                seen = outcome.Exception;
+                return new ValueTask<ProceedOutcome>(outcome);
+            });
+
+            var task = Assert.IsType<Task<int>>(result.ReturnValue);
+            Assert.Null(result.Exception);
+            var actual = await Assert.ThrowsAsync<OperationCanceledException>(() => task);
+            Assert.Same(original, actual);
+            Assert.Same(original, seen);
+            Assert.False(isCanceled);
+            Assert.True(task.IsFaulted);
+            Assert.False(task.IsCanceled);
         }
 
         [Fact]
@@ -126,14 +159,23 @@ namespace Stunts.UnitTests
         {
             using var source = new CancellationTokenSource();
             source.Cancel();
+            bool? isCanceled = null;
+            CancellationToken seenToken = default;
             var result = Proceed(nameof(ISample.GetAsync), invocation =>
                 invocation.CreateValueReturn(Task.FromCanceled<int>(source.Token)), (outcome, again) =>
-                new ValueTask<ProceedOutcome>(outcome));
+            {
+                isCanceled = outcome.IsCanceled;
+                seenToken = outcome.CancellationToken;
+                return new ValueTask<ProceedOutcome>(outcome);
+            });
 
             var task = Assert.IsType<Task<int>>(result.ReturnValue);
             Assert.True(task.IsCanceled);
+            Assert.False(task.IsFaulted);
             var actual = await Assert.ThrowsAsync<TaskCanceledException>(() => task);
             Assert.Equal(source.Token, actual.CancellationToken);
+            Assert.True(isCanceled);
+            Assert.Equal(source.Token, seenToken);
         }
 
         [Fact]

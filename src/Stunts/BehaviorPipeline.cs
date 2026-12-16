@@ -165,7 +165,7 @@ namespace Stunts
 
             return invocation.HasImplementation
                 ? invocation.CreateInvokeReturn()
-                : throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(invocation));
+                : throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(MethodInvocation.FormatSignature(invocation.MethodBase)));
         }
     }
 }

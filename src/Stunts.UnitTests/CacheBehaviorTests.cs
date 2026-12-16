@@ -342,6 +342,103 @@ namespace Stunts.UnitTests
             Assert.Equal(2, calls);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ConcurrentAsyncCallersCoalescingOnCanceledAndFaultedOcePreserveCompletionState(bool useMemoryCache)
+        {
+            using var memory = useMemoryCache ? new MemoryCache(new MemoryCacheOptions()) : null;
+            var pipeline = new BehaviorPipeline(memory != null ? new CacheBehavior(memory) : new CacheBehavior());
+            var target = new object();
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            // Coalescing on a canceled Task<int> with signaled token preserves IsCanceled.
+            var taskCalls = 0;
+            var cancelTaskGate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            InvokeHandler cancelTaskHandler = (_, c) =>
+            {
+                Interlocked.Increment(ref taskCalls);
+                return c.CreateValueReturn(cancelTaskGate.Task);
+            };
+
+            var t1 = pipeline.Execute<Task<int>>(Call(target, nameof(IStore.CountAsync), cancelTaskHandler, "cancel-task", CancellationToken.None));
+            var t2 = pipeline.Execute<Task<int>>(Call(target, nameof(IStore.CountAsync), cancelTaskHandler, "cancel-task", CancellationToken.None));
+            Assert.False(t1.IsCompleted);
+            Assert.False(t2.IsCompleted);
+            Assert.Equal(1, taskCalls);
+
+            cancelTaskGate.SetCanceled(cts.Token);
+            var t1Ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => t1);
+            var t2Ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => t2);
+            Assert.True(t1.IsCanceled);
+            Assert.False(t1.IsFaulted);
+            Assert.Equal(cts.Token, t1Ex.CancellationToken);
+            Assert.True(t2.IsCanceled);
+            Assert.False(t2.IsFaulted);
+            Assert.Equal(cts.Token, t2Ex.CancellationToken);
+
+            // Coalescing on a canceled ValueTask<int> without signaled token preserves IsCanceled.
+            var vtCalls = 0;
+            var cancelVtGate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            InvokeHandler cancelVtHandler = (_, c) =>
+            {
+                Interlocked.Increment(ref vtCalls);
+                return c.CreateValueReturn(new ValueTask<int>(cancelVtGate.Task));
+            };
+
+            var vt1 = pipeline.Execute<ValueTask<int>>(Call(target, nameof(IStore.MeasureAsync), cancelVtHandler, "cancel-vt", CancellationToken.None));
+            var vt2 = pipeline.Execute<ValueTask<int>>(Call(target, nameof(IStore.MeasureAsync), cancelVtHandler, "cancel-vt", CancellationToken.None));
+            Assert.False(vt1.IsCompleted);
+            Assert.False(vt2.IsCompleted);
+            Assert.Equal(1, vtCalls);
+
+            cancelVtGate.SetCanceled();
+            var vt1Task = vt1.AsTask();
+            var vt2Task = vt2.AsTask();
+            var vt1Ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vt1Task);
+            var vt2Ex = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vt2Task);
+            Assert.True(vt1Task.IsCanceled);
+            Assert.False(vt1Task.IsFaulted);
+            Assert.Equal(CancellationToken.None, vt1Ex.CancellationToken);
+            Assert.True(vt2Task.IsCanceled);
+            Assert.False(vt2Task.IsFaulted);
+            Assert.Equal(CancellationToken.None, vt2Ex.CancellationToken);
+
+            // Coalescing on a faulted OperationCanceledException Task<int> preserves IsFaulted (not IsCanceled).
+            var faultCalls = 0;
+            var faultOceGate = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            InvokeHandler faultOceHandler = (_, c) =>
+            {
+                Interlocked.Increment(ref faultCalls);
+                return c.CreateValueReturn(faultOceGate.Task);
+            };
+
+            var f1 = pipeline.Execute<Task<int>>(Call(target, nameof(IStore.CountAsync), faultOceHandler, "fault-oce", CancellationToken.None));
+            var f2 = pipeline.Execute<Task<int>>(Call(target, nameof(IStore.CountAsync), faultOceHandler, "fault-oce", CancellationToken.None));
+            Assert.False(f1.IsCompleted);
+            Assert.False(f2.IsCompleted);
+            Assert.Equal(1, faultCalls);
+
+            var faultOce = new OperationCanceledException("fault", cts.Token);
+            faultOceGate.SetException(faultOce);
+            Assert.Same(faultOce, await Assert.ThrowsAsync<OperationCanceledException>(() => f1));
+            Assert.Same(faultOce, await Assert.ThrowsAsync<OperationCanceledException>(() => f2));
+            Assert.True(f1.IsFaulted);
+            Assert.False(f1.IsCanceled);
+            Assert.True(f2.IsFaulted);
+            Assert.False(f2.IsCanceled);
+
+            // Canceled and faulted outcomes stay uncached by default.
+            var retry = await pipeline.Execute<Task<int>>(Call(target, nameof(IStore.CountAsync), (_, c) =>
+            {
+                Interlocked.Increment(ref taskCalls);
+                return c.CreateValueReturn(Task.FromResult(123));
+            }, "cancel-task", CancellationToken.None));
+            Assert.Equal(123, retry);
+            Assert.Equal(2, taskCalls);
+        }
+
         [Fact]
         public async Task ConcurrentCallersForDifferentKeysRunInParallel()
         {

@@ -20,6 +20,8 @@ namespace Stunts.UnitTests
         public void Run()
         {
             CompletedCallRecordsOneDurationAndOneActivity();
+            WithArgumentsLogsAndTagsArguments();
+            GuardedRedactionHandlesConstructorAndRedactsMethodCalls();
             TaskDurationIncludesTimeUntilCompletion().GetAwaiter().GetResult();
             AsyncCallRestoresCallerActivityCurrent().GetAwaiter().GetResult();
             RedactionDropsArgumentFromLogAndActivity();
@@ -54,14 +56,62 @@ namespace Stunts.UnitTests
             Assert.Equal(nameof(IObservabilityOrders.Count), activity.OperationName);
             Assert.Equal("Stunts", activity.Source.Name);
             Assert.Equal(ActivityStatusCode.Ok, activity.Status);
-            Assert.Equal("m1", activity.GetTagItem("stunts.argument.sku"));
+            Assert.Null(activity.GetTagItem("stunts.argument.sku"));
+            Assert.DoesNotContain(activity.TagObjects, tag => tag.Key.StartsWith("stunts.argument.", StringComparison.Ordinal));
 
             var entry = Assert.Single(observed.Logger.Entries);
             Assert.Equal(LogLevel.Information, entry.Level);
             Assert.Equal("StuntInvocation", entry.EventId.Name);
             Assert.Contains("Count", entry.Message, StringComparison.Ordinal);
-            Assert.Contains("sku=m1", entry.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("sku=m1", entry.Message, StringComparison.Ordinal);
             Assert.Contains("ok", entry.Message, StringComparison.Ordinal);
+        }
+
+        public void WithArgumentsLogsAndTagsArguments()
+        {
+            using var observed = new ObservedCall(builtIn: true);
+            var target = new CountingTarget();
+            IObservabilityOrders orders = Create(observed.Behavior.WithArguments(), target);
+
+            Assert.Equal(1, orders.Count("m1"));
+
+            var activity = Assert.Single(observed.Activities);
+            Assert.Equal("m1", activity.GetTagItem("stunts.argument.sku"));
+
+            var entry = Assert.Single(observed.Logger.Entries);
+            Assert.Contains("sku=m1", entry.Message, StringComparison.Ordinal);
+        }
+
+        public void GuardedRedactionHandlesConstructorAndRedactsMethodCalls()
+        {
+            using var observed = new ObservedCall();
+            var behavior = observed.Behavior.WithRedaction(static (call, arguments) =>
+            {
+                if (call.Arguments.Contains("apiKey"))
+                    arguments.Drop("apiKey");
+                if (call.Arguments.Contains("token"))
+                    arguments.Drop("token");
+            });
+
+            var stunt = Stunt.For<ObservabilitySecretClient>("ctor-secret").AddBehavior(behavior);
+            ObservabilitySecretClient client = stunt.ToObject();
+
+            Assert.Equal("ctor-secret:method-secret:hello", client.Send("method-secret", "hello"));
+
+            Assert.Equal(2, observed.Activities.Count);
+            Assert.Equal(2, observed.Logger.Entries.Count);
+
+            var ctorActivity = observed.Activities[0];
+            Assert.Null(ctorActivity.GetTagItem("stunts.argument.apiKey"));
+            var ctorEntry = observed.Logger.Entries[0];
+            Assert.DoesNotContain("ctor-secret", ctorEntry.Message, StringComparison.Ordinal);
+
+            var sendActivity = observed.Activities[1];
+            Assert.Null(sendActivity.GetTagItem("stunts.argument.token"));
+            Assert.Equal("hello", sendActivity.GetTagItem("stunts.argument.payload"));
+            var sendEntry = observed.Logger.Entries[1];
+            Assert.DoesNotContain("method-secret", sendEntry.Message, StringComparison.Ordinal);
+            Assert.Contains("payload=hello", sendEntry.Message, StringComparison.Ordinal);
         }
 
         public async Task TaskDurationIncludesTimeUntilCompletion()
@@ -448,5 +498,14 @@ namespace Stunts.UnitTests
         Task<int> TrackAsync(string orderId);
 
         void Bill(string card, decimal amount);
+    }
+
+    public class ObservabilitySecretClient
+    {
+        public ObservabilitySecretClient(string apiKey) => ApiKey = apiKey;
+
+        public string ApiKey { get; }
+
+        public virtual string Send(string token, string payload) => $"{ApiKey}:{token}:{payload}";
     }
 }

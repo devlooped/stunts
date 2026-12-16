@@ -36,8 +36,8 @@ namespace Stunts
     /// </para>
     /// <para>
     /// Failures are not cached unless <c>cacheException</c> returns <see langword="true"/> for the thrown
-    /// exception (including <see cref="OperationCanceledException"/> when the predicate allows it).
-    /// Add this behavior inside retry attempts and right before the target so failed attempts are not
+    /// exception. A canceled call is cached only when the predicate returns <see langword="true"/> for its
+    /// <see cref="OperationCanceledException"/>, and replays as canceled. Add this behavior inside retry attempts and right before the target so failed attempts are not
     /// stored and a later retry success is cached.
     /// </para>
     /// <para>
@@ -251,13 +251,18 @@ namespace Stunts
                 var normalized = Normalize(outcome);
                 try
                 {
-                    if (normalized.Exception == null)
+                    if (normalized.IsCanceled)
+                    {
+                        if (normalized.Exception is OperationCanceledException canceled && cacheException != null && cacheException(canceled))
+                            Store(memoEntries, key, new CachedException(canceled, isCanceled: true), invocation);
+                    }
+                    else if (normalized.Exception == null)
                     {
                         Store(memoEntries, key, normalized.Value, invocation);
                     }
                     else if (cacheException != null && cacheException(normalized.Exception))
                     {
-                        Store(memoEntries, key, new CachedException(normalized.Exception), invocation);
+                        Store(memoEntries, key, new CachedException(normalized.Exception, isCanceled: false), invocation);
                     }
                 }
                 catch (Exception ex)
@@ -298,7 +303,7 @@ namespace Stunts
             }
 
             outcome = raw is CachedException cachedException
-                ? ProceedOutcome.FromException(cachedException.Exception)
+                ? cachedException.ToOutcome()
                 : ProceedOutcome.FromValue(raw);
             return true;
         }
@@ -327,14 +332,26 @@ namespace Stunts
         }
 
         static ProceedOutcome Normalize(ProceedOutcome outcome)
-            => outcome.Exception != null
+        {
+            if (outcome.IsCanceled)
+            {
+                return outcome.Exception is OperationCanceledException canceled
+                    ? ProceedOutcome.FromCanceled(canceled)
+                    : ProceedOutcome.FromCanceled(outcome.CancellationToken);
+            }
+
+            return outcome.Exception != null
                 ? ProceedOutcome.FromException(outcome.Exception)
                 : ProceedOutcome.FromValue(outcome.Value);
+        }
 
         static IMethodReturn CreateReturn(IMethodInvocation invocation, Type? awaitable, ProceedOutcome outcome)
         {
             if (awaitable != null)
                 return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, outcome), invocation.Arguments);
+
+            if (outcome.IsCanceled)
+                return invocation.CreateExceptionReturn(outcome.Exception ?? new OperationCanceledException(outcome.CancellationToken));
 
             if (outcome.Exception != null)
                 return invocation.CreateExceptionReturn(outcome.Exception);
@@ -432,9 +449,12 @@ namespace Stunts
             public void LeaveSync() => Volatile.Write(ref ownerThread, 0);
         }
 
-        sealed class CachedException(Exception exception)
+        sealed class CachedException(Exception exception, bool isCanceled)
         {
-            public Exception Exception { get; } = exception;
+            public ProceedOutcome ToOutcome()
+                => isCanceled && exception is OperationCanceledException canceled
+                    ? ProceedOutcome.FromCanceled(canceled)
+                    : ProceedOutcome.FromException(exception);
         }
 
         sealed class CallKey : IEquatable<CallKey>

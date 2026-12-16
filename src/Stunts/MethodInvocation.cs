@@ -45,7 +45,7 @@ namespace Stunts
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
-            implementation = (_, call) => throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(call.ToString()));
+            implementation = (_, call) => throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(FormatSignature(call.MethodBase)));
         }
 
         /// <summary>
@@ -135,6 +135,81 @@ namespace Stunts
                 throw new ArgumentNullException(nameof(target));
 
             return implementation.Invoke(target, this);
+        }
+
+        /// <summary>
+        /// Formats a member signature without any runtime argument values, for library error messages.
+        /// </summary>
+        internal static string FormatSignature(MethodBase method)
+        {
+            var result = new StringBuilder();
+            if (method is MethodInfo info)
+            {
+                if (info.ReturnType != typeof(void))
+                    result.Append(info.ReturnType.GetDisplayName()).Append(' ');
+                else
+                    result.Append("void ");
+            }
+
+            var parameters = MethodMetadata.Get(method).Parameters;
+            if (method.IsSpecialName)
+            {
+                if (method.Name.Equals("get_Item", StringComparison.Ordinal))
+                {
+                    result.Append("this[");
+                    AppendParameterSignature(result, parameters, parameters.Count);
+                    result.Append(']');
+                    return result.ToString();
+                }
+                if (method.Name.Equals("set_Item", StringComparison.Ordinal))
+                {
+                    result.Append("this[");
+                    AppendParameterSignature(result, parameters, Math.Max(0, parameters.Count - 1));
+                    result.Append(']');
+                    return result.ToString();
+                }
+                if (method.Name.StartsWith("get_", StringComparison.Ordinal))
+                    return result.Append(method.Name.Substring(4)).ToString();
+                if (method.Name.StartsWith("set_", StringComparison.Ordinal))
+                    return result.Append(method.Name.Substring(4)).ToString();
+                if (method.Name.StartsWith("add_", StringComparison.Ordinal))
+                    return result.Append(method.Name.Substring(4)).ToString();
+                if (method.Name.StartsWith("remove_", StringComparison.Ordinal))
+                    return result.Append(method.Name.Substring(7)).ToString();
+            }
+
+            result.Append(method.Name);
+            if (method.IsGenericMethod)
+            {
+                var generic = ((MethodInfo)method).GetGenericMethodDefinition();
+                result.Append('<')
+                    .Append(string.Join(", ", generic.GetGenericArguments().Select(static t => t.Name)))
+                    .Append('>');
+            }
+
+            result.Append('(');
+            AppendParameterSignature(result, parameters, parameters.Count);
+            result.Append(')');
+            return result.ToString();
+        }
+
+        static void AppendParameterSignature(StringBuilder builder, IReadOnlyList<ParameterInfo> parameters, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                if (i > 0)
+                    builder.Append(", ");
+                var parameter = parameters[i];
+                var type = parameter.ParameterType;
+                if (type.IsByRef && type.HasElementType)
+                {
+                    builder.Append(parameter.IsOut ? "out " : parameter.IsIn ? "in " : "ref ");
+                    type = type.GetElementType()!;
+                }
+                builder.Append(type.GetDisplayName());
+                if (!string.IsNullOrEmpty(parameter.Name))
+                    builder.Append(' ').Append(parameter.Name);
+            }
         }
 
         /// <summary>

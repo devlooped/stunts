@@ -2,8 +2,16 @@
 Stunts.BehaviorPipeline.TryGetDirectTarget(out object? target) -> bool
 static Stunts.Ref.SkipInit<T>(out T value) -> void
 static Stunts.Ref.ThrowIfAliased<T, U>(in T first, in U second) -> void
+static Stunts.AsyncRegistry.FromCanceled(System.Type! awaitable, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> object!
 static Stunts.AsyncRegistry.FromOutcome(System.Type! awaitable, Stunts.ProceedOutcome outcome) -> object!
 static Stunts.AsyncRegistry.Start(System.Type! awaitable, System.Threading.Tasks.Task<Stunts.ProceedOutcome>! pending) -> object!
+Stunts.ProceedOutcome.CancellationToken.get -> System.Threading.CancellationToken
+Stunts.ProceedOutcome.IsCanceled.get -> bool
+static Stunts.ProceedOutcome.FromCanceled() -> Stunts.ProceedOutcome
+static Stunts.ProceedOutcome.FromCanceled(System.OperationCanceledException! exception) -> Stunts.ProceedOutcome
+static Stunts.ProceedOutcome.FromCanceled(System.OperationCanceledException! exception, System.TimeSpan elapsed) -> Stunts.ProceedOutcome
+static Stunts.ProceedOutcome.FromCanceled(System.Threading.CancellationToken cancellationToken) -> Stunts.ProceedOutcome
+static Stunts.ProceedOutcome.FromCanceled(System.Threading.CancellationToken cancellationToken, System.TimeSpan elapsed) -> Stunts.ProceedOutcome
 Stunts.MethodInvocation.MethodInvocation(object! target, System.Reflection.MethodBase! method, Stunts.InvokeHandler! implementation, Stunts.IArgumentCollection! arguments, bool hasImplementation) -> void
 *REMOVED*static Stunts.ProceedExtensions.Proceed(this Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next, Stunts.ProceedHandler! callback) -> Stunts.IMethodReturn!
 static Stunts.ProceedExtensions.Proceed(this Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next, Stunts.ProceedHandler! callback) -> Stunts.IMethodReturn!

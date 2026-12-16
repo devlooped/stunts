@@ -11,6 +11,10 @@ namespace Stunts
     /// <see cref="ObservabilityBehavior"/> logs and tags. The target still receives
     /// the original arguments.
     /// </summary>
+    /// <remarks>
+    /// The behavior creates it only when it captures arguments: with a redaction or from
+    /// <see cref="ObservabilityBehavior.WithArguments"/>.
+    /// </remarks>
     public sealed class ObservabilityArguments
     {
         readonly List<Slot> slots;
