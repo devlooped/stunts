@@ -198,6 +198,156 @@ namespace Stunts.UnitTests
             Assert.Equal((0, 0, "hello", 10, 17), directResult);
         }
 
+        [Theory(Skip = "Release review phase 3 - PreserveManagedReferences")]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_PreserveManagedReferences(bool syntaxPipeline)
+        {
+            var result = RunConsumer<(int, int, int, int)>(syntaxPipeline, """
+                public class Cell
+                {
+                    public int Data = 1;
+                    public virtual ref int Value() => ref Data;
+                    public virtual void Change(ref int x, ref int y) { x = 2; y++; }
+                    public virtual void Fail(ref int x) { x = 2; throw new InvalidOperationException(); }
+                }
+
+                public static class Runner
+                {
+                    public static (int, int, int, int) Run()
+                    {
+                        var cell = Stunt.Of<Cell>();
+                        ref var value = ref cell.Value();
+                        value = 42;
+                        var written = cell.Data;
+                        cell.Data = 7;
+                        var shared = 0;
+                        cell.Change(ref shared, ref shared);
+                        var changed = 0;
+                        try { cell.Fail(ref changed); }
+                        catch (InvalidOperationException) { }
+                        return (written, value, shared, changed);
+                    }
+                }
+                """);
+
+            Assert.Equal((42, 7, 3, 2), result);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_ForwardHeldArguments(bool syntaxPipeline)
+        {
+            var result = RunConsumer<(int, int)>(syntaxPipeline, """
+                public interface IReader
+                {
+                    int Read(in int value);
+                    int Read(ReadOnlySpan<char> text);
+                }
+
+                public class Reader : IReader
+                {
+                    public int Read(in int value) => value;
+                    public int Read(ReadOnlySpan<char> text) => text.Length;
+                }
+
+                public static class Runner
+                {
+                    public static (int, int) Run()
+                    {
+                        IReader reader = Stunt.Builder().Forward(new Reader()).Build<IReader>();
+                        var value = 7;
+                        return (reader.Read(in value), reader.Read("hello".AsSpan()));
+                    }
+                }
+                """);
+
+            Assert.Equal((7, 5), result);
+        }
+
+        [Theory(Skip = "Release review phase 3 - HonorDelegateTarget")]
+        [InlineData(false, "withBody")]
+        [InlineData(true, "withBody")]
+        [InlineData(false, "withoutBody")]
+        [InlineData(true, "withoutBody")]
+        [InlineData(false, "builder")]
+        [InlineData(true, "builder")]
+        public void GeneratedCalls_HonorDelegateTarget(bool syntaxPipeline, string setup)
+        {
+            var result = RunConsumer<int>(syntaxPipeline, $$"""
+                public static class Runner
+                {
+                    public static int Run()
+                    {
+                        Func<int> target = () => 42;
+                        Func<int> withBody = Stunt.For<Func<int>>(() => 1).AddBehavior(new TargetBehavior(target)).ToObject();
+                        Func<int> withoutBody = Stunt.For<Func<int>>().AddBehavior(new TargetBehavior(target)).ToObject();
+                        Func<int> builder = Stunt.Builder().Forward<Func<int>>(target).Build<Func<int>>();
+                        return {{setup}}();
+                    }
+                }
+                """);
+
+            Assert.Equal(42, result);
+        }
+
+        [Theory(Skip = "Release review phase 3 - SupportInitAccessors")]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_SupportInitAccessors(bool syntaxPipeline)
+        {
+            Assert.True(RunConsumer<bool>(syntaxPipeline, """
+                public interface IEntry { string Name { get; init; } }
+
+                public static class Runner
+                {
+                    public static bool Run() => Stunt.Of<IEntry>() is IStunt;
+                }
+                """));
+        }
+
+        [Theory(Skip = "Release review phase 3 - DefaultStructWithRequiredMembers")]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_DefaultStructWithRequiredMembers(bool syntaxPipeline)
+        {
+            Assert.Equal(0, RunConsumer<int>(syntaxPipeline, """
+                public struct Dto { public required int Id { get; init; } }
+                public interface IQuery { Dto Get(); }
+
+                public static class Runner
+                {
+                    public static int Run()
+                    {
+                        IQuery query = Stunt.For<IQuery>().AddBehavior<DefaultValueBehavior>().ToObject();
+                        return query.Get().Id;
+                    }
+                }
+                """));
+        }
+
+        static T RunConsumer<T>(bool syntaxPipeline, string source)
+        {
+            var options = ParseOptions();
+            var tree = CSharpSyntaxTree.ParseText("using System;\nusing Stunts;\n" + source,
+                options, path: "Consumer.cs", encoding: Encoding.UTF8);
+            var compilation = CreateCompilation("Consumer_" + Guid.NewGuid().ToString("N"), options, tree);
+            var generator = new StuntGenerator();
+            if (syntaxPipeline)
+                generator = generator.WithProcessor(new NoopProcessor());
+
+            CSharpGeneratorDriver.Create(
+                generators: new[] { generator.AsSourceGenerator() },
+                parseOptions: options,
+                optionsProvider: DefaultOptionsProvider())
+                .RunGeneratorsAndUpdateCompilation(compilation, out var updated, out var diagnostics);
+
+            Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Empty(updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            return (T)updated.Emit(false).GetType("Runner")!.GetMethod("Run")!.Invoke(null, null)!;
+        }
+
         [Fact]
         public void MetadataReader_DiscoversReferencedGenericWrapperNames()
         {
