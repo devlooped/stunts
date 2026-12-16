@@ -473,7 +473,10 @@ closed invocation metadata, annotates the exact `GetCurrentMethod` callers (skip
 `IStunt.Behaviors`), and emits typed default factories in a static constructor only for types whose
 AOT default differs from `null` (value types, arrays, `Array`, `Task<T>`, `ValueTask<T>`,
 `IEnumerable<T>`, `ValueTuple<...>`, and `IQueryable`/`IQueryable<T>`, plus `AsyncRegistry`
-adapters). Factory selection must preserve user registrations, `DefaultValueProvider.Unregister`,
+adapters). Value types emit `new T()` only when an accessible parameterless constructor exists
+without unsatisfied `required` members (`[SetsRequiredMembers]` satisfies them); otherwise they
+emit `default(T)`, and `StuntFingerprint` hashes that constructor state on referenced value types.
+Factory selection must preserve user registrations, `DefaultValueProvider.Unregister`,
 and virtual provider fallbacks. Static constructors do not count as available instance constructors
 during generation.
 
@@ -663,6 +666,9 @@ overload limit use an `ArgumentCollection` instead. Ref-struct and pointer acces
 holder path as methods. Ref-struct holders are invalidated in `finally`, including constructor
 interception; constructor output arguments already initialized by the base call must be preserved.
 Mixed holder and ordinary `ref`/`out` signatures copy pipeline outputs back to the caller.
+Init-only accessors cannot be assigned on another instance or inside an anonymous function (`CS8852`),
+so forwarding an `init` accessor throws `NotSupportedException`, while virtual base `init` overrides
+assign `base` directly in the accessor body on unconfigured calls or after the pipeline proceeds.
 `DelegateScaffold` writes the `Invoke` of a delegate stunt itself (`CSharpRewrite` skips it), with
 the same holders (`CSharpRewrite.CreateHolder`, `HolderType`), the same `ArgumentCollection` past
 the overload limit, and `ExecuteRef`/`AsRef` for a `ref` return. Its invoker lambda is attached

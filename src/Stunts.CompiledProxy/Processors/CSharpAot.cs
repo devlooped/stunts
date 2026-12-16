@@ -74,6 +74,12 @@ namespace Stunts.Processors
                         Register(argument);
                     var definition = named.OriginalDefinition.ToDisplayString();
                     var arguments = named.TypeArguments.Select(argument => argument.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).ToArray();
+                    // A struct whose implicit constructor would leave required members unset (CS9035),
+                    // or whose parameterless constructor the consumer cannot call, keeps default(T).
+                    var constructible = named.IsValueType && !named.IsTupleType &&
+                        named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T &&
+                        StuntFingerprint.CanConstructValueType(named, context.Compilation.Assembly);
+
                     if (named.SpecialType == SpecialType.System_Array)
                     {
                         needsRegistration = true;
@@ -108,11 +114,11 @@ namespace Stunts.Processors
                     else if (named.IsValueType)
                     {
                         needsRegistration = true;
-                        if (named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                        if (constructible)
                             expression = $"new {name}()";
                     }
 
-                    if (named.IsValueType && !named.IsTupleType && named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                    if (constructible)
                         fallback = $"new {name}()";
                 }
 

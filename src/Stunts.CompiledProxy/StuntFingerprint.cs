@@ -321,6 +321,8 @@ namespace Stunts
                         }
                         if (named.EnumUnderlyingType is INamedTypeSymbol underlying)
                             builder.Append("|enum ").Append((int)underlying.SpecialType);
+                        if (named.IsValueType)
+                            builder.Append("|vctor ").Append(Flag(HasRequiredMembers(named))).Append(Flag(CanConstructValueType(named, compilation.Assembly)));
                         break;
                 }
 
@@ -750,6 +752,74 @@ namespace Stunts
                     builder.Append(member.MetadataName);
                     break;
             }
+        }
+
+        internal static bool CanConstructValueType(INamedTypeSymbol type, IAssemblySymbol consumingAssembly)
+        {
+            if (!type.IsValueType || type.IsTupleType || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                return false;
+            if (type.TypeKind == TypeKind.Enum)
+                return true;
+
+            IMethodSymbol? parameterless = null;
+            var ctors = type.InstanceConstructors;
+            for (var i = 0; i < ctors.Length; i++)
+            {
+                if (!ctors[i].IsStatic && ctors[i].Parameters.Length == 0)
+                {
+                    parameterless = ctors[i];
+                    break;
+                }
+            }
+            if (parameterless == null)
+                return false;
+
+            var accessible = parameterless.DeclaredAccessibility switch
+            {
+                Accessibility.Public => true,
+                Accessibility.Internal or Accessibility.ProtectedOrInternal =>
+                    SymbolEqualityComparer.Default.Equals(parameterless.ContainingAssembly, consumingAssembly) ||
+                    parameterless.ContainingAssembly.GivesAccessTo(consumingAssembly),
+                _ => false,
+            };
+            if (!accessible)
+                return false;
+
+            if (HasRequiredMembers(type) && !HasSetsRequiredMembersAttribute(parameterless))
+                return false;
+
+            return true;
+        }
+
+        static bool HasRequiredMembers(INamedTypeSymbol type)
+        {
+            if (HasRequiredMemberAttribute(type))
+                return true;
+
+            var members = type.GetMembers();
+            for (var i = 0; i < members.Length; i++)
+            {
+                if (members[i] is IFieldSymbol { IsStatic: false, IsRequired: true } or
+                    IPropertySymbol { IsStatic: false, IsRequired: true })
+                    return true;
+            }
+
+            return false;
+        }
+
+        static bool HasSetsRequiredMembersAttribute(IMethodSymbol method)
+        {
+            var attrs = method.GetAttributes();
+            for (var i = 0; i < attrs.Length; i++)
+            {
+                if (attrs[i].AttributeClass is { Name: "SetsRequiredMembersAttribute", ContainingType: null } type &&
+                    type.ContainingNamespace is { Name: "CodeAnalysis" } ns &&
+                    ns.ContainingNamespace is { Name: "Diagnostics" } mid &&
+                    mid.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+                    return true;
+            }
+
+            return false;
         }
 
         static bool HasRequiredMemberAttribute(ISymbol symbol)

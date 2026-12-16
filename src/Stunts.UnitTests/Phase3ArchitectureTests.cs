@@ -741,7 +741,7 @@ namespace Stunts.UnitTests
             Assert.True(result);
         }
 
-        [Theory(Skip = "Release review phase 3 - SupportInitAccessors")]
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void GeneratedCalls_SupportInitAccessors(bool syntaxPipeline)
@@ -756,7 +756,295 @@ namespace Stunts.UnitTests
                 """));
         }
 
-        [Theory(Skip = "Release review phase 3 - DefaultStructWithRequiredMembers")]
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_SupportInitAccessorsAcrossShapes(bool syntaxPipeline)
+        {
+            Assert.True(RunConsumer<bool>(syntaxPipeline, """
+                using System.Reflection;
+                using System.Runtime.ExceptionServices;
+                using Xunit;
+
+                public interface IInitMembers
+                {
+                    string Name { get; init; }
+                    string WriteOnly { init; }
+                    string this[int i] { get; init; }
+                }
+
+                public class InitMembersTarget : IInitMembers
+                {
+                    readonly string[] items = new[] { "target" };
+                    public string Name { get; init; } = "target";
+                    public string WriteOnly { init => LastWriteOnly = value; }
+                    public string LastWriteOnly { get; private set; } = "target";
+                    public string this[int i]
+                    {
+                        get => items[i];
+                        init => items[i] = value;
+                    }
+                }
+
+                public interface IDefaultInit
+                {
+                    string Name { get => "default"; init { } }
+                }
+
+                public class DefaultInitTarget : IDefaultInit
+                {
+                    public string Name { get; init; } = "target";
+                }
+
+                public abstract class AbstractEntry
+                {
+                    public abstract string Name { get; init; }
+                }
+
+                public class ConcreteEntry : AbstractEntry
+                {
+                    public override string Name { get; init; } = "target";
+                }
+
+                public class BaseEntry
+                {
+                    int[] spanStorage = new[] { 0, 0 };
+                    string[] items = new[] { "", "" };
+                    string name = "";
+
+                    public BaseEntry() : this("seed", "item") { }
+
+                    public BaseEntry(string name, string item)
+                    {
+                        Name = name;
+                        this[0] = item;
+                        Numbers = new[] { 1, 2 };
+                    }
+
+                    public virtual string Name
+                    {
+                        get => name;
+                        init => name = value;
+                    }
+
+                    public virtual string this[int index]
+                    {
+                        get => items[index];
+                        init => items[index] = value;
+                    }
+
+                    public virtual Span<int> Numbers
+                    {
+                        get => spanStorage;
+                        init
+                        {
+                            spanStorage = new int[value.Length];
+                            value.CopyTo(spanStorage);
+                        }
+                    }
+
+                    public string RawName => name;
+                    public string RawItem(int index) => items[index];
+                    public int[] RawNumbers => spanStorage;
+                }
+
+                public static class Runner
+                {
+                    static void InvokeInit(MethodInfo setter, object instance, params object?[] args)
+                    {
+                        try
+                        {
+                            setter.Invoke(instance, args);
+                        }
+                        catch (TargetInvocationException ex) when (ex.InnerException != null)
+                        {
+                            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                        }
+                    }
+
+                    public static bool Run()
+                    {
+                        // 1. Interface init property (get; init; and init-only), interface init indexer,
+                        //    interface default init implementation, and abstract class init property.
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<IInitMembers>());
+                        var defaultInit = Stunt.Of<IDefaultInit>();
+                        Assert.IsAssignableFrom<IStunt>(defaultInit);
+                        Assert.Equal("default", defaultInit.Name);
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<AbstractEntry>());
+
+                        var nameSetter = typeof(IInitMembers).GetProperty(nameof(IInitMembers.Name))!.SetMethod!;
+                        var writeOnlySetter = typeof(IInitMembers).GetProperty(nameof(IInitMembers.WriteOnly))!.SetMethod!;
+                        var indexerSetter = typeof(IInitMembers).GetProperty("Item")!.SetMethod!;
+                        var defaultInitSetter = typeof(IDefaultInit).GetProperty(nameof(IDefaultInit.Name))!.SetMethod!;
+                        var abstractSetter = typeof(AbstractEntry).GetProperty(nameof(AbstractEntry.Name))!.SetMethod!;
+
+                        // Behavior sees HasImplementation == false, can handle the init call,
+                        // and call.Invoke(other) throws NotSupportedException.
+                        var initTarget = new InitMembersTarget();
+                        string? seenName = null;
+                        string? seenWriteOnly = null;
+                        (int Index, string Value)? seenIndexer = null;
+                        bool? nameHasImpl = null;
+                        bool? writeOnlyHasImpl = null;
+                        bool? indexerHasImpl = null;
+
+                        IInitMembers handledInit = Stunt.For<IInitMembers>()
+                            .AddBehavior((call, next) =>
+                            {
+                                Assert.Throws<NotSupportedException>(() => call.Invoke(initTarget));
+                                if (call.MethodBase.Name == "set_Name")
+                                {
+                                    nameHasImpl = call.HasImplementation;
+                                    seenName = (string)call.Arguments.GetValue("value")!;
+                                }
+                                else if (call.MethodBase.Name == "set_WriteOnly")
+                                {
+                                    writeOnlyHasImpl = call.HasImplementation;
+                                    seenWriteOnly = (string)call.Arguments.GetValue("value")!;
+                                }
+                                else if (call.MethodBase.Name == "set_Item")
+                                {
+                                    indexerHasImpl = call.HasImplementation;
+                                    seenIndexer = ((int)call.Arguments.GetValue("i")!, (string)call.Arguments.GetValue("value")!);
+                                }
+                                return call.CreateReturn();
+                            }, call => !call.MethodBase.IsConstructor)
+                            .ToObject();
+
+                        InvokeInit(nameSetter, handledInit, "alpha");
+                        InvokeInit(writeOnlySetter, handledInit, "beta");
+                        InvokeInit(indexerSetter, handledInit, 3, "gamma");
+                        Assert.False(nameHasImpl);
+                        Assert.False(writeOnlyHasImpl);
+                        Assert.False(indexerHasImpl);
+                        Assert.Equal("alpha", seenName);
+                        Assert.Equal("beta", seenWriteOnly);
+                        Assert.Equal((3, "gamma"), seenIndexer);
+
+                        // TargetBehavior throws NotSupportedException (both sole and intercepted) and leaves target untouched.
+                        foreach (var forwardedInit in new[]
+                        {
+                            Stunt.For<IInitMembers>().AddBehavior(new TargetBehavior(initTarget)).ToObject(),
+                            Stunt.For<IInitMembers>()
+                                .AddBehavior((call, next) => next(call))
+                                .AddBehavior(new TargetBehavior(initTarget))
+                                .ToObject(),
+                        })
+                        {
+                            Assert.Throws<NotSupportedException>(() => InvokeInit(nameSetter, forwardedInit, "x"));
+                            Assert.Throws<NotSupportedException>(() => InvokeInit(writeOnlySetter, forwardedInit, "y"));
+                            Assert.Throws<NotSupportedException>(() => InvokeInit(indexerSetter, forwardedInit, 0, "z"));
+                        }
+                        Assert.Equal("target", initTarget.Name);
+                        Assert.Equal("target", initTarget.LastWriteOnly);
+                        Assert.Equal("target", initTarget[0]);
+
+                        var defaultTarget = new DefaultInitTarget();
+                        bool? defaultInitHasImpl = null;
+                        string? seenDefaultInit = null;
+                        IDefaultInit handledDefault = Stunt.For<IDefaultInit>()
+                            .AddBehavior((call, next) =>
+                            {
+                                Assert.Throws<NotSupportedException>(() => call.Invoke(defaultTarget));
+                                defaultInitHasImpl = call.HasImplementation;
+                                seenDefaultInit = (string)call.Arguments.GetValue("value")!;
+                                return call.CreateReturn();
+                            }, call => !call.MethodBase.IsConstructor)
+                            .ToObject();
+                        InvokeInit(defaultInitSetter, handledDefault, "delta");
+                        Assert.False(defaultInitHasImpl);
+                        Assert.Equal("delta", seenDefaultInit);
+
+                        IDefaultInit forwardedDefault = Stunt.For<IDefaultInit>().AddBehavior(new TargetBehavior(defaultTarget)).ToObject();
+                        Assert.Throws<NotSupportedException>(() => InvokeInit(defaultInitSetter, forwardedDefault, "x"));
+                        Assert.Equal("target", defaultTarget.Name);
+
+                        var concreteTarget = new ConcreteEntry();
+                        bool? abstractHasImpl = null;
+                        string? seenAbstract = null;
+                        AbstractEntry handledAbstract = Stunt.For<AbstractEntry>()
+                            .AddBehavior((call, next) =>
+                            {
+                                Assert.Throws<NotSupportedException>(() => call.Invoke(concreteTarget));
+                                abstractHasImpl = call.HasImplementation;
+                                seenAbstract = (string)call.Arguments.GetValue("value")!;
+                                return call.CreateReturn();
+                            }, call => !call.MethodBase.IsConstructor)
+                            .ToObject();
+                        InvokeInit(abstractSetter, handledAbstract, "epsilon");
+                        Assert.False(abstractHasImpl);
+                        Assert.Equal("epsilon", seenAbstract);
+
+                        AbstractEntry forwardedAbstract = Stunt.For<AbstractEntry>().AddBehavior(new TargetBehavior(concreteTarget)).ToObject();
+                        Assert.Throws<NotSupportedException>(() => InvokeInit(abstractSetter, forwardedAbstract, "x"));
+                        Assert.Equal("target", concreteTarget.Name);
+
+                        // 2. Virtual base class init property, init indexer, and Span<int> init property.
+                        var direct = Stunt.Of<BaseEntry>();
+                        Assert.Equal("seed", direct.RawName);
+                        Assert.Equal("item", direct.RawItem(0));
+                        Assert.Equal(new[] { 1, 2 }, direct.RawNumbers);
+
+                        bool? baseNameHasImpl = null;
+                        bool? baseItemHasImpl = null;
+                        bool? baseSpanHasImpl = null;
+                        SpanRef<int>? capturedSpan = null;
+                        BaseEntry edited = Stunt.For<BaseEntry>()
+                            .AddBehavior((call, next) =>
+                            {
+                                if (call.MethodBase.Name == "set_Name")
+                                {
+                                    baseNameHasImpl = call.HasImplementation;
+                                    call.Arguments.SetValue("value", "edited");
+                                }
+                                else if (call.MethodBase.Name == "set_Item")
+                                {
+                                    baseItemHasImpl = call.HasImplementation;
+                                    call.Arguments.SetValue("index", 1);
+                                    call.Arguments.SetValue("value", "edited-item");
+                                }
+                                else if (call.MethodBase.Name == "set_Numbers")
+                                {
+                                    baseSpanHasImpl = call.HasImplementation;
+                                    capturedSpan = (SpanRef<int>)call.Arguments.GetValue("value")!;
+                                    capturedSpan.Value[0] = 9;
+                                }
+                                return next(call);
+                            }, call => !call.MethodBase.IsConstructor)
+                            .ToObject();
+
+                        Assert.True(baseNameHasImpl);
+                        Assert.True(baseItemHasImpl);
+                        Assert.True(baseSpanHasImpl);
+                        Assert.Equal("edited", edited.RawName);
+                        Assert.Equal("", edited.RawItem(0));
+                        Assert.Equal("edited-item", edited.RawItem(1));
+                        Assert.Equal(new[] { 9, 2 }, edited.RawNumbers);
+                        Assert.Throws<InvalidOperationException>(() => { _ = capturedSpan!.Value.Length; });
+
+                        // Short-circuiting behavior skips base init assignments.
+                        BaseEntry skipped = Stunt.For<BaseEntry>()
+                            .AddBehavior((call, next) => call.CreateReturn(),
+                                call => !call.MethodBase.IsConstructor && call.MethodBase.Name.StartsWith("set_", StringComparison.Ordinal))
+                            .ToObject();
+                        Assert.Equal("", skipped.RawName);
+                        Assert.Equal("", skipped.RawItem(0));
+                        Assert.Equal(new[] { 0, 0 }, skipped.RawNumbers);
+
+                        // Forwarding to another BaseEntry throws NotSupportedException and leaves 'other' unmodified.
+                        var other = new BaseEntry("other", "other-item");
+                        Assert.Throws<NotSupportedException>(() => Stunt.Builder().Forward(other).Build<BaseEntry>());
+                        Assert.Equal("other", other.RawName);
+                        Assert.Equal("other-item", other.RawItem(0));
+                        Assert.Equal(new[] { 1, 2 }, other.RawNumbers);
+
+                        return true;
+                    }
+                }
+                """));
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void GeneratedCalls_DefaultStructWithRequiredMembers(bool syntaxPipeline)
@@ -776,7 +1064,169 @@ namespace Stunts.UnitTests
                 """));
         }
 
-        static T RunConsumer<T>(bool syntaxPipeline, string source)
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_DefaultStructWithRequiredMembersAcrossShapes(bool syntaxPipeline)
+        {
+            Assert.True(RunConsumer<bool>(syntaxPipeline, """
+                using System.Diagnostics.CodeAnalysis;
+                using System.Threading.Tasks;
+                using Xunit;
+
+                public struct RequiredPropDto
+                {
+                    public required int Id { get; init; }
+                }
+
+                public struct RequiredFieldDto
+                {
+                    public required int Id;
+                }
+
+                public struct UnmarkedDto
+                {
+                    public required int Id { get; init; }
+                    public UnmarkedDto() { Id = 5; }
+                }
+
+                public struct MarkedDto
+                {
+                    public required int Id { get; init; }
+                    [SetsRequiredMembers]
+                    public MarkedDto() { Id = 99; }
+                }
+
+                public struct CustomDto
+                {
+                    public int Id { get; init; }
+                    public CustomDto() { Id = 77; }
+                }
+
+                public interface IShapes<T> where T : struct
+                {
+                    T Get();
+                    T Current { get; }
+                    bool TryGet(out T value);
+                    Task<T> GetTask();
+                    ValueTask<T> GetValueTask();
+                    T? GetNullable();
+                    T[] GetArray();
+                    (T, int) GetTuple();
+                }
+
+                public static class Runner
+                {
+                    static void VerifyShapes<T>(IShapes<T> shapes, Func<T> func, Func<T, int> getId, int expectedId)
+                        where T : struct
+                    {
+                        Assert.Equal(expectedId, getId(shapes.Get()));
+                        Assert.Equal(expectedId, getId(shapes.Current));
+                        Assert.False(shapes.TryGet(out var outValue));
+                        Assert.Equal(expectedId, getId(outValue));
+                        Assert.Equal(expectedId, getId(shapes.GetTask().GetAwaiter().GetResult()));
+                        Assert.Equal(expectedId, getId(shapes.GetValueTask().GetAwaiter().GetResult()));
+                        Assert.Null(shapes.GetNullable());
+                        Assert.Empty(shapes.GetArray());
+                        var (tupleDto, tupleInt) = shapes.GetTuple();
+                        Assert.Equal(expectedId, getId(tupleDto));
+                        Assert.Equal(0, tupleInt);
+                        Assert.Equal(expectedId, getId(func()));
+                    }
+
+                    public static bool Run()
+                    {
+                        // Without DefaultValueBehavior: compilation and materialization succeed for every shape.
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<IShapes<RequiredPropDto>>());
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<IShapes<RequiredFieldDto>>());
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<IShapes<UnmarkedDto>>());
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<IShapes<MarkedDto>>());
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<IShapes<CustomDto>>());
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<Func<RequiredPropDto>>().Target);
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<Func<RequiredFieldDto>>().Target);
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<Func<UnmarkedDto>>().Target);
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<Func<MarkedDto>>().Target);
+                        Assert.IsAssignableFrom<IStunt>(Stunt.Of<Func<CustomDto>>().Target);
+
+                        // With DefaultValueBehavior: verify runtime default values across all shapes.
+                        VerifyShapes(
+                            Stunt.For<IShapes<RequiredPropDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            Stunt.For<Func<RequiredPropDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            x => x.Id,
+                            0);
+                        VerifyShapes(
+                            Stunt.For<IShapes<RequiredFieldDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            Stunt.For<Func<RequiredFieldDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            x => x.Id,
+                            0);
+                        VerifyShapes(
+                            Stunt.For<IShapes<UnmarkedDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            Stunt.For<Func<UnmarkedDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            x => x.Id,
+                            System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? 5 : 0);
+                        VerifyShapes(
+                            Stunt.For<IShapes<MarkedDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            Stunt.For<Func<MarkedDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            x => x.Id,
+                            99);
+                        VerifyShapes(
+                            Stunt.For<IShapes<CustomDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            Stunt.For<Func<CustomDto>>().AddBehavior<DefaultValueBehavior>().ToObject(),
+                            x => x.Id,
+                            77);
+
+                        // DefaultValueProvider.Register / Unregister fallback behavior.
+                        var provider = new DefaultValueProvider();
+                        provider.Register<RequiredPropDto>(() => new RequiredPropDto { Id = 123 });
+                        provider.Register<UnmarkedDto>(() => new UnmarkedDto { Id = 123 });
+                        provider.Register<MarkedDto>(() => new MarkedDto { Id = 123 });
+                        provider.Register<CustomDto>(() => new CustomDto { Id = 123 });
+
+                        IShapes<RequiredPropDto> reqShapes = Stunt.For<IShapes<RequiredPropDto>>().AddBehavior(new DefaultValueBehavior(provider)).ToObject();
+                        IShapes<UnmarkedDto> unmarkedShapes = Stunt.For<IShapes<UnmarkedDto>>().AddBehavior(new DefaultValueBehavior(provider)).ToObject();
+                        IShapes<MarkedDto> markedShapes = Stunt.For<IShapes<MarkedDto>>().AddBehavior(new DefaultValueBehavior(provider)).ToObject();
+                        IShapes<CustomDto> customShapes = Stunt.For<IShapes<CustomDto>>().AddBehavior(new DefaultValueBehavior(provider)).ToObject();
+
+                        Assert.Equal(123, reqShapes.Get().Id);
+                        Assert.Equal(123, unmarkedShapes.Get().Id);
+                        Assert.Equal(123, markedShapes.Get().Id);
+                        Assert.Equal(123, customShapes.Get().Id);
+
+                        Assert.True(provider.Unregister<RequiredPropDto>());
+                        Assert.True(provider.Unregister<UnmarkedDto>());
+                        Assert.True(provider.Unregister<MarkedDto>());
+                        Assert.True(provider.Unregister<CustomDto>());
+
+                        Assert.Equal(0, reqShapes.Get().Id);
+                        Assert.Equal(System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? 5 : 0, unmarkedShapes.Get().Id);
+                        Assert.Equal(99, markedShapes.Get().Id);
+                        Assert.Equal(77, customShapes.Get().Id);
+
+                        Assert.True(provider.Unregister(typeof(Array)));
+                        Assert.Null(markedShapes.GetArray());
+                        Assert.True(provider.Unregister(typeof(Task<>)));
+                        Assert.Null(markedShapes.GetTask());
+                        Assert.True(provider.Unregister(typeof(ValueTuple<,>)));
+                        var (unregisteredTupleDto, unregisteredTupleInt) = markedShapes.GetTuple();
+                        Assert.Equal(0, unregisteredTupleDto.Id);
+                        Assert.Equal(0, unregisteredTupleInt);
+
+                        return true;
+                    }
+                }
+                """,
+                updated =>
+                {
+                    var generated = string.Join("\n", updated.SyntaxTrees.Select(t => t.ToString()));
+                    Assert.Contains("RegisterGenerated<global::RequiredPropDto>(provider => default(global::RequiredPropDto), () => default(global::RequiredPropDto))", generated);
+                    Assert.Contains("RegisterGenerated<global::RequiredFieldDto>(provider => default(global::RequiredFieldDto), () => default(global::RequiredFieldDto))", generated);
+                    Assert.Contains("RegisterGenerated<global::UnmarkedDto>(provider => default(global::UnmarkedDto), () => default(global::UnmarkedDto))", generated);
+                    Assert.Contains("RegisterGenerated<global::MarkedDto>(provider => new global::MarkedDto(), () => new global::MarkedDto())", generated);
+                    Assert.Contains("RegisterGenerated<global::CustomDto>(provider => new global::CustomDto(), () => new global::CustomDto())", generated);
+                }));
+        }
+
+        static T RunConsumer<T>(bool syntaxPipeline, string source, Action<Compilation>? inspect = null)
         {
             var options = ParseOptions();
             var tree = CSharpSyntaxTree.ParseText("using System;\nusing Stunts;\n" + source,
@@ -794,6 +1244,7 @@ namespace Stunts.UnitTests
 
             Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
             Assert.Empty(updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            inspect?.Invoke(updated);
             return (T)updated.Emit(false).GetType("Runner")!.GetMethod("Run")!.Invoke(null, null)!;
         }
 

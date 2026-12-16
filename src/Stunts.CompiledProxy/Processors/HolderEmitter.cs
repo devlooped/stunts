@@ -317,7 +317,7 @@ namespace Stunts.Processors
                     if (call == null)
                         return ForwardingEmitter.ThrowNotImplemented();
                     if (ForwardingEmitter.IsUnsupported(call))
-                        return ForwardingEmitter.ThrowUnsupported();
+                        return ForwardingEmitter.ThrowUnsupported(call);
                     if (returnIsStruct)
                         return ExpressionStatement(AssignmentExpression(MemberAccessExpression(IdentifierName(returnedRef), "Value"), call));
                     if (returnType.IsVoid())
