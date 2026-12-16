@@ -69,7 +69,7 @@ namespace Stunts.UnitTests
 
             behavior.Execute(
                 MethodInvocation.Create(target, method),
-                (m, n) =>
+                m =>
                 {
                     nextCalled = true;
                     return m.CreateReturn();

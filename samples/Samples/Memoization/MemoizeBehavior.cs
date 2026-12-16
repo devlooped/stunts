@@ -30,13 +30,13 @@ namespace Samples.Memoization
         public bool AppliesTo(IMethodInvocation invocation)
             => applies.GetOrAdd(invocation.MethodBase, IsMemoizable);
 
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             var key = new CallKey(invocation.MethodBase, invocation.Arguments.Select(x => x.RawValue).ToArray());
             // ExecutionAndPublication makes concurrent callers for one key wait for a single
             // execution of the rest of the pipeline and share its result.
             var entry = entries.GetOrAdd(key, _ => new Lazy<IMethodReturn>(
-                () => next.Invoke(invocation, next), LazyThreadSafetyMode.ExecutionAndPublication));
+                () => next(invocation), LazyThreadSafetyMode.ExecutionAndPublication));
 
             IMethodReturn result;
             try

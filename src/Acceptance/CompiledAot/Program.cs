@@ -41,7 +41,7 @@ Stunt.Get(sample).AddBehavior(recording);
 var reference = Stunt.For<Greeter>();
 reference.AddBehavior((invocation, next) => invocation.MethodBase.Name == nameof(Greeter.Name)
     ? invocation.CreateValueReturn("intercepted")
-    : next(invocation, next));
+    : next(invocation));
 var greeter = reference.ToObject();
 Check(greeter.Seen == "intercepted", "Constructor interception");
 // Nullable is enabled and warnings are errors: a null constructor argument must not warn (CS8625).

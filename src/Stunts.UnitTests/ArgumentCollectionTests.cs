@@ -41,12 +41,11 @@ namespace Stunts.UnitTests
             => Assert.Throws<ArgumentOutOfRangeException>(() => ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5).SetValue(42, 42));
 
         [Fact]
-        public void ThrowsIfIndexerSetNameNotFound()
+        public void TypedSetRejectsUnknownName()
         {
             var arguments = ArgumentCollection.Create(valueTypeMethod.GetParameters(), 5);
-            var argument = arguments[0];
 
-            Assert.Throws<KeyNotFoundException>(() => arguments["foo"] = argument);
+            Assert.Throws<KeyNotFoundException>(() => arguments.Set("foo", 10));
             Assert.Equal(valueTypeMethod.GetParameters().Length, arguments.Count);
             Assert.Single(arguments);
             Assert.False(arguments.Contains("foo"));

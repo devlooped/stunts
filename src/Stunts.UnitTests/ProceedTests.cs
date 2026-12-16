@@ -12,7 +12,7 @@ namespace Stunts.UnitTests
         [Fact]
         public void SynchronousValuePassesThrough()
         {
-            var result = Proceed(nameof(ISample.Read), (invocation, next) => invocation.CreateValueReturn(3), (outcome, again) =>
+            var result = Proceed(nameof(ISample.Read), invocation => invocation.CreateValueReturn(3), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(outcome));
 
             Assert.Equal(3, result.ReturnValue);
@@ -22,7 +22,7 @@ namespace Stunts.UnitTests
         [Fact]
         public void SynchronousCallbackCanReplaceTheValue()
         {
-            var result = Proceed(nameof(ISample.Read), (invocation, next) => invocation.CreateValueReturn(2), (outcome, again) =>
+            var result = Proceed(nameof(ISample.Read), invocation => invocation.CreateValueReturn(2), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(ProceedOutcome.FromValue((int)outcome.Value! + 1, outcome.Elapsed)));
 
             Assert.Equal(3, result.ReturnValue);
@@ -34,7 +34,7 @@ namespace Stunts.UnitTests
             var thrown = new InvalidOperationException("x");
             var seen = default(Exception);
 
-            var result = Proceed(nameof(ISample.Read), (invocation, next) => throw thrown, (outcome, again) =>
+            var result = Proceed(nameof(ISample.Read), invocation => throw thrown, (outcome, again) =>
             {
                 seen = outcome.Exception;
                 return new ValueTask<ProceedOutcome>(outcome);
@@ -47,7 +47,7 @@ namespace Stunts.UnitTests
         [Fact]
         public void SynchronousCallbackCanRecoverAnException()
         {
-            var result = Proceed(nameof(ISample.Read), (invocation, next) => throw new InvalidOperationException(), (outcome, again) =>
+            var result = Proceed(nameof(ISample.Read), invocation => throw new InvalidOperationException(), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(ProceedOutcome.FromValue(4, outcome.Elapsed)));
 
             Assert.Null(result.Exception);
@@ -59,7 +59,7 @@ namespace Stunts.UnitTests
         {
             var calls = 0;
 
-            var result = Proceed(nameof(ISample.Read), (invocation, next) => invocation.CreateValueReturn(calls++), async (outcome, again) =>
+            var result = Proceed(nameof(ISample.Read), invocation => invocation.CreateValueReturn(calls++), async (outcome, again) =>
             {
                 while ((int)outcome.Value! < 2)
                     outcome = await again();
@@ -75,7 +75,7 @@ namespace Stunts.UnitTests
         {
             var pending = new TaskCompletionSource<ProceedOutcome>();
             var exception = Assert.Throws<InvalidOperationException>(() =>
-                Proceed(nameof(ISample.Read), (invocation, next) => invocation.CreateValueReturn(1), (outcome, again) =>
+                Proceed(nameof(ISample.Read), invocation => invocation.CreateValueReturn(1), (outcome, again) =>
                     new ValueTask<ProceedOutcome>(pending.Task)));
 
             Assert.Contains(nameof(ISample.Read), exception.Message);
@@ -91,7 +91,7 @@ namespace Stunts.UnitTests
                 return invocation.CreateValueReturn(null, invocation.Arguments.SetValue("value", value + 1));
             }, 1);
 
-            var result = invocation.Proceed((call, next) => call.CreateInvokeReturn(), (outcome, again) =>
+            var result = invocation.Proceed(call => call.CreateInvokeReturn(), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(outcome));
 
             Assert.Equal(2, result.Outputs.GetValue("value"));
@@ -100,7 +100,7 @@ namespace Stunts.UnitTests
         [Fact]
         public async Task TaskResultIsUnwrappedAndCanBeReplaced()
         {
-            var result = Proceed(nameof(ISample.GetAsync), (invocation, next) => invocation.CreateValueReturn(Task.FromResult(3)), (outcome, again) =>
+            var result = Proceed(nameof(ISample.GetAsync), invocation => invocation.CreateValueReturn(Task.FromResult(3)), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(ProceedOutcome.FromValue((int)outcome.Value! + 1, outcome.Elapsed)));
 
             var task = Assert.IsType<Task<int>>(result.ReturnValue);
@@ -112,7 +112,7 @@ namespace Stunts.UnitTests
         public async Task FaultedTaskKeepsTheOriginalException()
         {
             var original = new InvalidOperationException("boom");
-            var result = Proceed(nameof(ISample.GetAsync), (invocation, next) => invocation.CreateValueReturn(Task.FromException<int>(original)), (outcome, again) =>
+            var result = Proceed(nameof(ISample.GetAsync), invocation => invocation.CreateValueReturn(Task.FromException<int>(original)), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(outcome));
 
             var task = Assert.IsType<Task<int>>(result.ReturnValue);
@@ -126,7 +126,7 @@ namespace Stunts.UnitTests
         {
             using var source = new CancellationTokenSource();
             source.Cancel();
-            var result = Proceed(nameof(ISample.GetAsync), (invocation, next) =>
+            var result = Proceed(nameof(ISample.GetAsync), invocation =>
                 invocation.CreateValueReturn(Task.FromCanceled<int>(source.Token)), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(outcome));
 
@@ -140,7 +140,7 @@ namespace Stunts.UnitTests
         public async Task NullTaskIsASynchronousFailure()
         {
             Task<int>? missing = null;
-            var result = Proceed(nameof(ISample.GetAsync), (invocation, next) => invocation.CreateValueReturn(missing), (outcome, again) =>
+            var result = Proceed(nameof(ISample.GetAsync), invocation => invocation.CreateValueReturn(missing), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(outcome));
 
             var exception = Assert.IsType<InvalidOperationException>(result.Exception);
@@ -150,7 +150,7 @@ namespace Stunts.UnitTests
         [Fact]
         public async Task SynchronousFailureOnATaskMethodCanBeRecovered()
         {
-            var result = Proceed(nameof(ISample.GetAsync), (invocation, next) => throw new InvalidOperationException("x"), (outcome, again) =>
+            var result = Proceed(nameof(ISample.GetAsync), invocation => throw new InvalidOperationException("x"), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(ProceedOutcome.FromValue(4, outcome.Elapsed)));
 
             var task = Assert.IsType<Task<int>>(result.ReturnValue);
@@ -161,7 +161,7 @@ namespace Stunts.UnitTests
         public async Task RetryWaitsForTheAttempt()
         {
             var calls = 0;
-            var result = Proceed(nameof(ISample.GetAsync), (invocation, next) =>
+            var result = Proceed(nameof(ISample.GetAsync), invocation =>
             {
                 calls++;
                 return calls < 3
@@ -183,7 +183,7 @@ namespace Stunts.UnitTests
         {
             var gate = new TaskCompletionSource<int>();
             TimeSpan? elapsed = null;
-            var result = Proceed(nameof(ISample.GetAsync), (invocation, next) => invocation.CreateValueReturn(gate.Task), async (outcome, again) =>
+            var result = Proceed(nameof(ISample.GetAsync), invocation => invocation.CreateValueReturn(gate.Task), async (outcome, again) =>
             {
                 elapsed = outcome.Elapsed;
                 return outcome;
@@ -202,7 +202,7 @@ namespace Stunts.UnitTests
         [Fact]
         public async Task NonGenericTaskCompletes()
         {
-            var result = Proceed(nameof(ISample.RunAsync), (invocation, next) => invocation.CreateValueReturn(Task.CompletedTask), (outcome, again) =>
+            var result = Proceed(nameof(ISample.RunAsync), invocation => invocation.CreateValueReturn(Task.CompletedTask), (outcome, again) =>
             {
                 Assert.Null(outcome.Exception);
                 Assert.Null(outcome.Value);
@@ -234,7 +234,7 @@ namespace Stunts.UnitTests
             AsyncRegistry.Register<Guid>();
             var id = Guid.NewGuid();
             var invocation = MethodInvocation.Create(new object(), Sample(nameof(ISample.IdAsync)));
-            var result = invocation.Proceed((call, next) => call.CreateValueReturn(new ValueTask<Guid>(id)), (outcome, again) =>
+            var result = invocation.Proceed(call => call.CreateValueReturn(new ValueTask<Guid>(id)), (outcome, again) =>
                 new ValueTask<ProceedOutcome>(outcome));
 
             Assert.Equal(id, await Assert.IsType<ValueTask<Guid>>(result.ReturnValue));
@@ -246,7 +246,7 @@ namespace Stunts.UnitTests
             var method = Sample(nameof(ISample.Echo));
             var invocation = new MethodInvocation(new object(), method, new ArgumentCollection(method.GetParameters()));
             var exception = Assert.Throws<NotSupportedException>(() =>
-                invocation.Proceed((call, next) => call.CreateValueReturn(Task.FromResult(1)), (outcome, again) =>
+                invocation.Proceed(call => call.CreateValueReturn(Task.FromResult(1)), (outcome, again) =>
                     new ValueTask<ProceedOutcome>(outcome)));
 
             Assert.Contains("AsyncRegistry.Register<", exception.Message);
@@ -257,10 +257,10 @@ namespace Stunts.UnitTests
         {
             var invocation = MethodInvocation.Create(new object(), Sample(nameof(ISample.Read)));
 
-            Assert.Throws<ArgumentNullException>(() => invocation.Proceed((call, next) => call.CreateValueReturn(1), null!));
+            Assert.Throws<ArgumentNullException>(() => invocation.Proceed(call => call.CreateValueReturn(1), null!));
         }
 
-        static IMethodReturn Proceed(string name, ExecuteHandler next, ProceedHandler callback)
+        static IMethodReturn Proceed(string name, NextHandler next, ProceedHandler callback)
         {
             var invocation = MethodInvocation.Create(new object(), Sample(name));
             return invocation.Proceed(next, callback);

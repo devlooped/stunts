@@ -42,7 +42,7 @@ namespace Stunts.UnitTests.Castle
             stunt.AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == nameof(Counter.Next)
                     ? invocation.CreateValueReturn(40)
-                    : next(invocation, next));
+                    : next(invocation));
 
             Assert.Equal(40, counter.Next());
         }
@@ -60,7 +60,7 @@ namespace Stunts.UnitTests.Castle
             Counter stunt = Stunt.For<Counter>().AddBehavior((invocation, next) =>
             {
                 calls++;
-                return next(invocation, next);
+                return next(invocation);
             }, invocation => !invocation.MethodBase.IsConstructor).ToObject();
 
             Assert.Equal(7, stunt.Fixed());
@@ -72,7 +72,7 @@ namespace Stunts.UnitTests.Castle
             Counter stunt = Stunt.For<Counter>().AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == nameof(Counter.Next)
                     ? invocation.CreateValueReturn(9)
-                    : next(invocation, next)).ToObject();
+                    : next(invocation)).ToObject();
 
             Assert.Equal(9, stunt.ThroughSelf());
         }
@@ -91,7 +91,7 @@ namespace Stunts.UnitTests.Castle
 
         public void ProceedOnAbstractMemberThrows()
         {
-            AbstractCounter stunt = Stunt.For<AbstractCounter>().AddBehavior((invocation, next) => next(invocation, next)).ToObject();
+            AbstractCounter stunt = Stunt.For<AbstractCounter>().AddBehavior((invocation, next) => next(invocation)).ToObject();
 
             Assert.Throws<NotImplementedException>(() => stunt.Next());
         }
@@ -101,7 +101,7 @@ namespace Stunts.UnitTests.Castle
             Counter stunt = Stunt.For<Counter>().AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == "Secret"
                     ? invocation.CreateValueReturn(11)
-                    : next(invocation, next)).ToObject();
+                    : next(invocation)).ToObject();
 
             Assert.Equal(11, stunt.CallSecret());
         }
@@ -158,7 +158,7 @@ namespace Stunts.UnitTests.Castle
             var stunt = Stunt.For<CtorCaller>().AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == nameof(CtorCaller.Name)
                     ? invocation.CreateValueReturn("proxy")
-                    : next(invocation, next));
+                    : next(invocation));
 
             CtorCaller created = stunt.ToObject();
 
@@ -192,7 +192,7 @@ namespace Stunts.UnitTests.Castle
             stunt.AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == "Secret"
                     ? invocation.CreateValueReturn(9)
-                    : next(invocation, next));
+                    : next(invocation));
 
             Assert.Equal(9, gate.CallSecret());
             Assert.Equal(1, gate.Next());
@@ -221,10 +221,10 @@ namespace Stunts.UnitTests.Castle
             {
                 public bool AppliesTo(IMethodInvocation invocation) => true;
 
-                public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+                public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                     => invocation.MethodBase.Name == nameof(CtorCaller.Name)
                         ? invocation.CreateValueReturn("proxy")
-                        : next(invocation, next);
+                        : next(invocation);
             }
         }
 
@@ -343,7 +343,7 @@ namespace Stunts.UnitTests.Castle
             stunt.AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == "Secret"
                     ? invocation.CreateValueReturn(9)
-                    : next(invocation, next));
+                    : next(invocation));
 
             Assert.Equal(9, hidden.CallSecret());
         }

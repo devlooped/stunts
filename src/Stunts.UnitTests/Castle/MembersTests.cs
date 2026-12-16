@@ -125,7 +125,7 @@ namespace Stunts.UnitTests.Castle
             Levels stunt = Stunt.For<Levels>().AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == "set_Name"
                     ? invocation.CreateReturn()
-                    : next(invocation, next)).ToObject();
+                    : next(invocation)).ToObject();
 
             stunt.Rename("Ada");
 

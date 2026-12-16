@@ -392,7 +392,7 @@ namespace Stunts.UnitTests
                             .AddBehavior((invocation, next) =>
                             {
                                 hasImpl = invocation.HasImplementation;
-                                return next(invocation, next);
+                                return next(invocation);
                             }, invocation => invocation.MethodBase.Name == nameof(IHeldApi.Scale))
                             .AddBehavior(new TargetBehavior(impl))
                             .ToObject();

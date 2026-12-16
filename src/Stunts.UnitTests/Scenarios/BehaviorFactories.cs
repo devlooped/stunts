@@ -17,10 +17,10 @@ namespace Stunts.Scenarios.Factories
 
         public bool AppliesTo(IMethodInvocation invocation) => true;
 
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             Calls++;
-            return next(invocation, next);
+            return next(invocation);
         }
     }
 
@@ -33,8 +33,8 @@ namespace Stunts.Scenarios.Factories
     {
         public bool AppliesTo(IMethodInvocation invocation) => true;
 
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
-            => next(invocation, next);
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
+            => next(invocation);
 
         public object Clone() => new object();
     }

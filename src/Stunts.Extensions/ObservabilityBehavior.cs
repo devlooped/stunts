@@ -79,7 +79,7 @@ namespace Stunts
         /// Redacts arguments, starts an activity named for the member, and calls <paramref name="next"/> once through <c>Proceed</c>.
         /// A synchronous exception is recorded and then propagates. An awaitable is returned immediately and observed when it settles.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             var projection = new ObservabilityArguments(invocation);
             redact?.Invoke(invocation, projection);

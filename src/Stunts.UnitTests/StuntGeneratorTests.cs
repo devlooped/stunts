@@ -867,14 +867,14 @@ public static class Test
                     public static SpanConstructor Generate() => Stunt.Of<SpanConstructor>();
                     public BehaviorPipeline CreatePipeline<TStunt>() => new BehaviorPipeline(this);
                     public bool AppliesTo(IMethodInvocation invocation) => invocation.MethodBase.IsConstructor;
-                    public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+                    public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                     {
                         captured = (SpanRef<int>)invocation.Arguments.GetValue("data");
                         if (captured.Value[0] != 7)
                             throw new Exception("Constructor argument was not preserved.");
                         if (fail)
                             throw new InvalidOperationException();
-                        return next(invocation, next);
+                        return next(invocation);
                     }
                     public static bool Run(bool fail)
                     {

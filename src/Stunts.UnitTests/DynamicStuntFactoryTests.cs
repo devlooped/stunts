@@ -186,7 +186,7 @@ namespace Stunts.UnitTests
             behaviors.Add(new AnonymousBehavior((invocation, next) =>
             {
                 last = invocation;
-                return next(invocation, next);
+                return next(invocation);
             }));
             behaviors.Add(new DefaultValueBehavior());
 

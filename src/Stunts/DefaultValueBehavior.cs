@@ -44,7 +44,7 @@ namespace Stunts
         /// Fills in the ref, out and return values with the defaults determined 
         /// by the <see cref="DefaultValueProvider"/> utility class.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             var returnValue = invocation.MethodBase is MethodInfo info && info.ReturnType != typeof(void)
                 ? Provider.GetDefault(info.ReturnType)

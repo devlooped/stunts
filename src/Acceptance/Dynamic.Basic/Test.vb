@@ -26,6 +26,19 @@ Namespace Sample
         End Sub
 
         <Fact>
+        Public Sub ContinuationForwardsEditedArgument()
+            Dim reference = Stunt.[For](Of ICalculator)()
+            Dim calculator As ICalculator = reference.ToObject()
+            reference.AddBehavior(Function(invocation, proceed)
+                                      invocation.Arguments.SetValue(0, 42)
+                                      Return proceed(invocation)
+                                  End Function)
+            reference.AddBehavior(Function(invocation, proceed) invocation.CreateValueReturn(invocation.Arguments.GetValue(0)))
+
+            Assert.Equal(42, calculator.Add(5, 10))
+        End Sub
+
+        <Fact>
         Public Sub BuilderBehaviorsReachTheStunt()
             Dim calculator = New StuntBuilder().AddBehavior(New DefaultValueBehavior()).Build(Of ICalculator)()
 

@@ -61,7 +61,7 @@ Behaviors can also dynamically determine whether they apply to a given invocatio
 public interface IStuntBehavior
 {
     bool AppliesTo(IMethodInvocation invocation);
-    IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next);
+    IMethodReturn Execute(IMethodInvocation invocation, NextHandler next);
 }
 ```
 
@@ -301,7 +301,7 @@ public class Greeter
 Greeter greeter = Stunt.Builder()
     .AddBehavior((invocation, next) => invocation.MethodBase.Name == nameof(Greeter.Name)
         ? invocation.CreateValueReturn("proxy")
-        : next(invocation, next))
+        : next(invocation))
     .Build<Greeter>();
 
 // greeter.Seen == "proxy"
@@ -497,7 +497,7 @@ Pass a delegate implementation to `Stunt.For` and call `next` to forward to it. 
 var add = Stunt.For<Func<int, int, int>>((x, y) => x + y).AddBehavior((call, next) =>
 {
     call.Arguments.Set(0, 10);
-    return next(call, next);
+    return next(call);
 }).ToObject();
 
 add(1, 2); // 12

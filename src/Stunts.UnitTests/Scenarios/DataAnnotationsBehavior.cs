@@ -179,7 +179,7 @@ namespace Stunts.UnitTests
 
             public string Name { get; private set; }
 
-            public IMethodReturn Remember(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Remember(IMethodInvocation invocation, NextHandler next)
             {
                 var name = invocation.MethodBase.Name;
                 if (name.StartsWith("set_", System.StringComparison.Ordinal))

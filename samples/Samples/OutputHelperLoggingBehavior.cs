@@ -12,9 +12,9 @@ namespace Samples
 
         public bool AppliesTo(IMethodInvocation invocation) => true;
 
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
-            var result = next.Invoke(invocation, next);
+            var result = next(invocation);
             output.WriteLine(result.ToString());
             return result;
         }

@@ -30,7 +30,7 @@ var stunt = Stunt.For<ICalculator>()
     .AddBehavior(new RecordingBehavior())
     .AddBehavior(new DefaultValueBehavior());
 
-stunt.InsertBehavior(0, (call, next) => next(call, next), name: "first");
+stunt.InsertBehavior(0, (call, next) => next(call), name: "first");
 ```
 
 The constructor is an invocation too. A behavior added before the stunt is constructed (before the
@@ -64,7 +64,7 @@ Implement `IStuntBehavior` for a behavior you reuse or that keeps state:
 public interface IStuntBehavior
 {
     bool AppliesTo(IMethodInvocation invocation);
-    IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next);
+    IMethodReturn Execute(IMethodInvocation invocation, NextHandler next);
 }
 ```
 
@@ -73,15 +73,19 @@ public class TraceBehavior : IStuntBehavior
 {
     public bool AppliesTo(IMethodInvocation invocation) => true;
 
-    public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+    public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
     {
         Console.WriteLine($"-> {invocation}");
-        var result = next(invocation, next);
+        var result = next(invocation);
         Console.WriteLine($"<- {result}");
         return result;
     }
 }
 ```
+
+The `next` parameter is a `NextHandler`. Call `next(invocation)` to run the rest of the pipeline.
+You can pass a different invocation or call it more than once. Each call starts with the same
+remaining behaviors, even if another behavior edits the pipeline.
 
 ## The invocation
 
@@ -89,12 +93,15 @@ public class TraceBehavior : IStuntBehavior
 | Member | What it is |
 | --- | --- |
 | `MethodBase` | The member called: a method, a property or event accessor, or a constructor. |
-| `Arguments` | The arguments, by name or position: `Get<T>`, `GetNullable<T>`, `Set`. |
+| `Arguments` | Read values by name or position with `Get<T>` or `GetNullable<T>`. Change them with `Set` or `SetValue`. |
 | `Target` | The stunt that received the call. |
 | `Context` | A dictionary the behaviors of one call share. |
 | `SkipBehaviors` | Behavior types to skip for this call (`invocation.SkipBehavior<T>()`). |
 | `HasImplementation` | Whether the member has a body to run at the end of the pipeline: `false` for an abstract member, an interface member without a default implementation and a delegate stunt without an implementation. |
 | `Invoke(target)` | Runs the member on another instance, or its body on the stunt (`NotImplementedException` when it has none). |
+
+Parameter definitions are read-only. To copy a value while keeping both parameter names and
+output positions, use `args.SetValue("a", args.GetValue("b"))`.
 
 ## Ending a call
 
@@ -105,7 +112,7 @@ public class TraceBehavior : IStuntBehavior
 | `invocation.CreateReturn(...)` | No return value (`void`), with the `out` and `ref` values. |
 | `invocation.CreateExceptionReturn(exception)` | An exception, thrown to the caller. |
 | `invocation.CreateInvokeReturn()` | The member's own body, run now. |
-| `next(invocation, next)` | Whatever the rest of the pipeline returns. |
+| `next(invocation)` | Whatever the rest of the pipeline returns. |
 
 ```csharp
 // bool TryAdd(ref int x, ref int y, out int z)
@@ -126,7 +133,7 @@ public class RetryOnceBehavior : IStuntBehavior
 {
     public bool AppliesTo(IMethodInvocation invocation) => true;
 
-    public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+    public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         => invocation.Proceed(next, async (outcome, again) =>
             outcome.Exception is TimeoutException ? await again() : outcome);
 }

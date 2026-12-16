@@ -29,9 +29,9 @@ namespace Stunts
         /// Invokes the next behavior in the pipeline and records 
         /// the invocation and the result.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
-            var result = next.Invoke(invocation, next);
+            var result = next(invocation);
             invocations.Add(new RecordedInvocation(invocation, result));
             return result;
         }

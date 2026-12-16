@@ -49,7 +49,7 @@ namespace Stunts.UnitTests.Castle
             Store stunt = Stunt.For<Store>().AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == nameof(Store.Read)
                     ? invocation.CreateValueReturn(target.Read())
-                    : next(invocation, next)).ToObject();
+                    : next(invocation)).ToObject();
 
             Assert.Equal(7, stunt.Read());
             Assert.Equal(0, stunt.ReadFixed());

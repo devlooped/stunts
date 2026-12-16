@@ -6,4 +6,12 @@ Stunts.CacheBehavior.CacheBehavior(Microsoft.Extensions.Caching.Memory.IMemoryCa
 Stunts.CacheBehavior.CacheBehavior(System.Func<Stunts.IMethodInvocation!, object?>! keySelector) -> void
 Stunts.CacheBehavior.CacheBehavior(System.Func<Stunts.IMethodInvocation!, object?>? keySelector, System.Func<System.Exception!, bool>? cacheException) -> void
 Stunts.CacheBehavior.Clone() -> Stunts.CacheBehavior!
-Stunts.CacheBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.CacheBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.DataAnnotationsBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.DataAnnotationsBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.GuardBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.GuardBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.ObservabilityBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.ObservabilityBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+*REMOVED*Stunts.SynchronizedBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.ExecuteHandler! next) -> Stunts.IMethodReturn!
+Stunts.SynchronizedBehavior.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!

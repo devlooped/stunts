@@ -315,7 +315,7 @@ namespace Stunts.UnitTests
                     || name == nameof(IWorker.WorkValueAsync);
             }
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             {
                 var call = Interlocked.Increment(ref entered);
                 (call == 1 ? FirstEntered : SecondEntered).TrySetResult();
@@ -337,7 +337,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                 => execute(invocation);
         }
     }

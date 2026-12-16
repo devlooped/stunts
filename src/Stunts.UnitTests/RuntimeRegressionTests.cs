@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using Stunts.UnitTests.RuntimeRegressions;
 using Xunit;
 
@@ -7,23 +9,29 @@ namespace Stunts.UnitTests
 {
     public class RuntimeRegressionTests
     {
-        [Fact(Skip = "Release review phase 2 - parameter identity")]
+        [Fact]
         public void ChangingTheParametersOfOneCallDoesNotChangeLaterCalls()
         {
             var method = typeof(MetadataProbe).GetMethod(nameof(MetadataProbe.Take))!;
             var foreign = typeof(MetadataProbe).GetMethod(nameof(MetadataProbe.Name))!.GetParameters()[0];
             var first = MethodInvocation.Create(new MetadataProbe(), method, 1);
 
-            ((ArgumentCollection)first.Arguments).Parameters[0] = foreign;
+            var parameters = ((ArgumentCollection)first.Arguments).Parameters;
+            Assert.False(parameters is ParameterInfo[]);
+            if (parameters is ICollection collection)
+                Assert.False(collection.SyncRoot is ParameterInfo[]);
+            if (parameters is IList<ParameterInfo> list)
+                Assert.Throws<NotSupportedException>(() => list[0] = foreign);
 
             var second = MethodInvocation.Create(new MetadataProbe(), method, 2);
 
-            Assert.Equal(typeof(int), ((ArgumentCollection)first.Arguments).Parameters[0].ParameterType);
+            Assert.Same(parameters, ((ArgumentCollection)second.Arguments).Parameters);
+            Assert.Equal(typeof(int), parameters[0].ParameterType);
             Assert.Equal(typeof(int), ((ArgumentCollection)second.Arguments).Parameters[0].ParameterType);
             Assert.Equal(2, second.Arguments.Get<int>("value"));
         }
 
-        [Fact(Skip = "Release review phase 2 - parameter identity")]
+        [Fact]
         public void ChangingTheCallersParameterArrayDoesNotChangeTheCollection()
         {
             var parameters = typeof(MetadataProbe).GetMethod(nameof(MetadataProbe.Give))!.GetParameters();
@@ -39,15 +47,16 @@ namespace Stunts.UnitTests
             Assert.Equal(1, initialized.Get<int>("value"));
         }
 
-        [Fact(Skip = "Release review phase 2 - parameter identity")]
+        [Fact]
         public void AnArgumentCannotTakeTheIdentityOfAnotherParameter()
         {
             var method = typeof(MetadataProbe).GetMethod(nameof(MetadataProbe.Swap))!;
             IArgumentCollection args = ArgumentCollection.Create(method.GetParameters(), 1, 2);
 
-            args["a"] = args["b"];
+            args.SetValue("a", args.GetValue("b"));
             var result = new MethodInvocation(new MetadataProbe(), method, args).CreateReturn();
 
+            Assert.Equal(2, result.Outputs.GetValue("a"));
             Assert.Equal("a", result.Outputs["a"].Parameter.Name);
             Assert.Equal("b", result.Outputs["b"].Parameter.Name);
         }

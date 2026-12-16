@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using Sample;
@@ -60,7 +60,7 @@ namespace Stunts.Scenarios.DefaultInterfaceImplementation
             IDefault stunt = Stunt.For<IDefault>().AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == "get_Value"
                     ? invocation.CreateValueReturn(42)
-                    : next(invocation, next)).ToObject();
+                    : next(invocation)).ToObject();
 
             Assert.Equal(42, stunt.Value);
             Assert.Equal("Hello Ada", stunt.Greet("Ada"));
@@ -70,7 +70,7 @@ namespace Stunts.Scenarios.DefaultInterfaceImplementation
         {
             IDefault stunt = Stunt.For<IDefault>().AddBehavior((invocation, next) =>
             {
-                var result = next(invocation, next);
+                var result = next(invocation);
                 return invocation.MethodBase.Name == nameof(IDefault.Greet)
                     ? invocation.CreateValueReturn(result.ReturnValue + "!")
                     : result;
@@ -87,7 +87,7 @@ namespace Stunts.Scenarios.DefaultInterfaceImplementation
             {
                 if (invocation.MethodBase.Name == "add_Changed")
                     added++;
-                return next(invocation, next);
+                return next(invocation);
             }).ToObject();
 
             stunt.Changed += (sender, args) => { };
@@ -125,7 +125,7 @@ namespace Stunts.Scenarios.DefaultInterfaceImplementation
             stunt.AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == "get_Value"
                     ? invocation.CreateValueReturn(42)
-                    : next(invocation, next));
+                    : next(invocation));
 
             Assert.Equal(42, ((IDefault)impl).Value);
         }

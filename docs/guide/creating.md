@@ -59,7 +59,7 @@ public class Greeter
 Greeter greeter = Stunt.For<Greeter>()
     .AddBehavior((call, next) => call.MethodBase.Name == nameof(Greeter.Name)
         ? call.CreateValueReturn("stunt")
-        : next(call, next))
+        : next(call))
     .ToObject();
 
 // greeter.Seen == "stunt"
@@ -97,7 +97,7 @@ var add = Stunt.For<Func<int, int, int>>((x, y) => x + y)
     .AddBehavior((call, next) =>
     {
         call.Arguments.Set(0, 10);
-        return next(call, next);
+        return next(call);
     })
     .ToObject();
 

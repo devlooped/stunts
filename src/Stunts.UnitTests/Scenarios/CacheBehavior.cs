@@ -171,7 +171,7 @@ namespace Stunts.Scenarios.Caching
         {
             public bool AppliesTo(IMethodInvocation invocation) => invocation.MethodBase is MethodInfo;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                 => invocation.Proceed(next, async (outcome, again) =>
                 {
                     while (outcome.Exception is IOException)

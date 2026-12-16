@@ -79,13 +79,13 @@ namespace Stunts.UnitTests
             var invocation = MethodInvocation.Create(new object(), Add, Invoker, 2, 3);
             var calls = 0;
 
-            behavior.Execute(invocation, (call, next) =>
+            behavior.Execute(invocation, call =>
             {
                 calls++;
                 Assert.Same(invocation, call);
                 return call.CreateReturn();
             });
-            behavior.Execute(invocation, (call, next) =>
+            behavior.Execute(invocation, call =>
             {
                 calls++;
                 return call.CreateReturn();
@@ -120,7 +120,7 @@ namespace Stunts.UnitTests
             Assert.Equal(2, runs);
         }
 
-        static IMethodReturn NextFails(IMethodInvocation invocation, ExecuteHandler next)
+        static IMethodReturn NextFails(IMethodInvocation invocation)
             => throw new InvalidOperationException("next");
 
         public class Calculator

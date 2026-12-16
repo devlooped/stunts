@@ -38,8 +38,8 @@ namespace Stunts
         IArgumentCollection SetValue(int index, object? value);
 
         /// <summary>
-        /// Gets or sets the argument with the given name.
+        /// Gets the argument with the given name.
         /// </summary>
-        Argument this[string name] { get; set; }
+        Argument this[string name] { get; }
     }
 }

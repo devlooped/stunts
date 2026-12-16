@@ -39,7 +39,7 @@ namespace Stunts.UnitTests.Castle
             stunt.AddBehavior((invocation, next) =>
                 invocation.MethodBase.Name == nameof(Person.Greet)
                     ? invocation.CreateValueReturn("hi")
-                    : next(invocation, next));
+                    : next(invocation));
 
             Assert.Equal("hi", person.Greet());
             Assert.Equal("Ada", person.Name);

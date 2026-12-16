@@ -123,7 +123,7 @@ namespace Stunts.Scenarios.Builders
             var builder = Stunt.Builder()
                 .AddBehavior((invocation, next) => invocation.MethodBase.Name == nameof(Greeter.Name)
                     ? invocation.CreateValueReturn("proxy")
-                    : next(invocation, next));
+                    : next(invocation));
 
             Greeter greeter = builder.Build<Greeter>();
 

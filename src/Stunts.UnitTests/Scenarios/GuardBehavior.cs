@@ -84,7 +84,7 @@ namespace Stunts.Scenarios.Guards
             public bool AppliesTo(IMethodInvocation invocation)
                 => invocation.MethodBase is not System.Reflection.ConstructorInfo;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             {
                 Calls++;
                 return invocation.MethodBase.Name == nameof(IOrders.TrackAsync)

@@ -33,7 +33,7 @@ namespace Stunts.UnitTests
             var invocation = Call(nameof(IStore.Read), (_, c) => c.CreateValueReturn("a"), "k");
 
             Assert.False(behavior.AppliesTo(null!));
-            Assert.Throws<ArgumentNullException>("invocation", () => behavior.Execute(null!, (_, _) => invocation.CreateValueReturn("a")));
+            Assert.Throws<ArgumentNullException>("invocation", () => behavior.Execute(null!, _ => invocation.CreateValueReturn("a")));
             Assert.Throws<ArgumentNullException>("next", () => behavior.Execute(invocation, null!));
         }
 
@@ -864,7 +864,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
                 => invocation.Proceed(next, async (outcome, again) =>
                 {
                     while (outcome.Exception is IOException)

@@ -35,8 +35,8 @@ namespace Stunts.UnitTests
             var targetCalled = false;
 
             var pipeline = new BehaviorPipeline(
-                new ExecuteHandler((m, n) => { firstCalled = true; return n.Invoke(m, n); }),
-                new ExecuteHandler((m, n) => { secondCalled = true; return n.Invoke(m, n); }));
+                new ExecuteHandler((m, n) => { firstCalled = true; return n(m); }),
+                new ExecuteHandler((m, n) => { secondCalled = true; return n(m); }));
 
             Action a = WhenInvokingPipeline_ThenInvokesAllBehaviorsAndTarget;
 
@@ -56,8 +56,8 @@ namespace Stunts.UnitTests
             var targetCalled = false;
 
             var pipeline = new BehaviorPipeline(
-                new AnonymousBehavior((m, n) => { firstCalled = true; return n.Invoke(m, n); }, m => false),
-                new AnonymousBehavior((m, n) => { secondCalled = true; return n.Invoke(m, n); }, m => false));
+                new AnonymousBehavior((m, n) => { firstCalled = true; return n(m); }, m => false),
+                new AnonymousBehavior((m, n) => { secondCalled = true; return n(m); }, m => false));
 
             Action a = WhenInvokingPipelineWithNoApplicableBehaviors_ThenInvokesTarget;
 
@@ -77,8 +77,8 @@ namespace Stunts.UnitTests
             var targetCalled = false;
 
             var pipeline = new BehaviorPipeline(
-                new AnonymousBehavior((m, n) => { firstCalled = true; return n.Invoke(m, n); }),
-                new AnonymousBehavior((m, n) => { secondCalled = true; return n.Invoke(m, n); }, m => false));
+                new AnonymousBehavior((m, n) => { firstCalled = true; return n(m); }),
+                new AnonymousBehavior((m, n) => { secondCalled = true; return n(m); }, m => false));
 
             Action a = WhenInvokingPipeline_ThenInvokesAllBehaviorsAndTarget;
 
@@ -99,7 +99,7 @@ namespace Stunts.UnitTests
 
             var pipeline = new BehaviorPipeline(
                 new ExecuteHandler((m, n) => { firstCalled = true; return m.CreateReturn(); }),
-                new ExecuteHandler((m, n) => { secondCalled = true; return n.Invoke(m, n); }));
+                new ExecuteHandler((m, n) => { secondCalled = true; return n(m); }));
 
             Action a = WhenInvokingPipeline_ThenBehaviorCanShortcircuitInvocation;
 
@@ -118,8 +118,8 @@ namespace Stunts.UnitTests
             var actual = Guid.Empty;
 
             var pipeline = new BehaviorPipeline(
-                new ExecuteHandler((m, n) => { m.Context["guid"] = expected; return n.Invoke(m, n); }),
-                new ExecuteHandler((m, n) => { actual = (Guid)m.Context["guid"]; return n.Invoke(m, n); }));
+                new ExecuteHandler((m, n) => { m.Context["guid"] = expected; return n(m); }),
+                new ExecuteHandler((m, n) => { actual = (Guid)m.Context["guid"]; return n(m); }));
 
             Action a = WhenInvokingPipeline_ThenBehaviorsCanPassDataWithContext;
 
@@ -398,6 +398,31 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public void NextAcceptsASubstituteInvocationAndKeepsTheOriginalSnapshot()
+        {
+            var method = typeof(object).GetMethod(nameof(ToString))!;
+            var original = new MethodInvocation(this, method);
+            var replacement = new MethodInvocation(new object(), method);
+            var calls = 0;
+            var pipeline = new BehaviorPipeline();
+            pipeline.Behaviors.Add(new AnonymousBehavior((call, next) =>
+            {
+                pipeline.Behaviors.Clear();
+                next(call);
+                return next(replacement);
+            }));
+            pipeline.Behaviors.Add(new AnonymousBehavior((call, next) =>
+            {
+                Assert.Same(calls++ == 0 ? original : replacement, call);
+                return call.CreateValueReturn("done");
+            }));
+
+            Assert.Equal("done", pipeline.Invoke(original).ReturnValue);
+            Assert.Equal(2, calls);
+            Assert.Empty(pipeline.Behaviors);
+        }
+
+        [Fact]
         public void WhenBehaviorRetriesWithNext_ThenDownstreamBehaviorsRunEachTime()
         {
             var downstreamCalls = 0;
@@ -406,13 +431,13 @@ namespace Stunts.UnitTests
             var pipeline = new BehaviorPipeline(
                 new ExecuteHandler((m, n) =>
                 {
-                    var first = n(m, n);
-                    return first.Exception != null ? n(m, n) : first;
+                    var first = n(m);
+                    return first.Exception != null ? n(m) : first;
                 }),
                 new ExecuteHandler((m, n) =>
                 {
                     downstreamCalls++;
-                    return n(m, n);
+                    return n(m);
                 }));
 
             Action a = WhenBehaviorRetriesWithNext_ThenDownstreamBehaviorsRunEachTime;
@@ -532,7 +557,7 @@ namespace Stunts.UnitTests
         {
             public bool AppliesTo(IMethodInvocation invocation) => true;
 
-            public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             {
                 return invocation.CreateValueReturn(new object());
             }

@@ -17,7 +17,7 @@ namespace Stunts
     {
         const int DictionaryThreshold = 8;
 
-        internal static readonly ArgumentCollection Empty = new(Array.Empty<ParameterInfo>(), Array.Empty<Argument?>());
+        internal static readonly ArgumentCollection Empty = new(new ParameterList(Array.Empty<ParameterInfo>()), Array.Empty<Argument?>());
 
         readonly Argument?[] values;
         Dictionary<string, int>? nameIndex;
@@ -29,7 +29,7 @@ namespace Stunts
         {
             if (arguments == null || arguments.Length == 0)
             {
-                Parameters = Array.Empty<ParameterInfo>();
+                Parameters = Empty.Parameters;
                 values = Array.Empty<Argument?>();
                 return;
             }
@@ -43,7 +43,7 @@ namespace Stunts
                 items[i] = arg;
             }
 
-            Parameters = parameters;
+            Parameters = new ParameterList(parameters);
             values = items;
         }
 
@@ -68,19 +68,22 @@ namespace Stunts
         /// </example>
         [EditorBrowsable(EditorBrowsableState.Never)]
         public ArgumentCollection(ParameterInfo[] parameters)
-            : this(parameters, parameters.Length == 0 ? Array.Empty<Argument?>() : new Argument?[parameters.Length])
+            : this(CopyParameters(parameters), parameters.Length == 0 ? Array.Empty<Argument?>() : new Argument?[parameters.Length])
         { }
 
-        internal ArgumentCollection(ParameterInfo[] parameters, Argument?[] values)
+        static ParameterList CopyParameters(ParameterInfo[] parameters)
+            => new ParameterList((ParameterInfo[])parameters.Clone());
+
+        internal ArgumentCollection(ParameterList parameters, Argument?[] values)
             => (Parameters, this.values) = (parameters, values);
 
         /// <summary>
-        /// The <see cref="ParameterInfo"/> definitions for all arguments in the collection.
+        /// The fixed parameter definitions for the collection. Use SetValue to edit argument values.
         /// </summary>
-        public ParameterInfo[] Parameters { get; }
+        public IReadOnlyList<ParameterInfo> Parameters { get; }
 
         /// <inheritdoc />
-        public int Count => Parameters.Length;
+        public int Count => Parameters.Count;
 
         /// <inheritdoc />
         public bool Contains(string name)
@@ -90,29 +93,14 @@ namespace Stunts
         }
 
         /// <inheritdoc />
-        public Argument this[int index] => index >= 0 && index < Parameters.Length
+        public Argument this[int index] => index >= 0 && index < Parameters.Count
             ? values[index] ?? throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(Parameters[index].Name))
             : throw new ArgumentOutOfRangeException(nameof(index), index, ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
         /// <inheritdoc />
-        public Argument this[string name]
-        {
-            get
-            {
-                if (TryGetArgument(name, out var argument))
-                    return argument!;
-
-                throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
-            }
-            set
-            {
-                var index = IndexOf(name);
-                if (index < 0)
-                    throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
-
-                values[index] = value;
-            }
-        }
+        public Argument this[string name] => TryGetArgument(name, out var argument)
+            ? argument!
+            : throw new KeyNotFoundException(ThisAssembly.Strings.ArgumentNotFound(name));
 
         /// <summary>
         /// Gets the value of the argument with the given name.
@@ -166,7 +154,7 @@ namespace Stunts
         /// <exception cref="ArgumentOutOfRangeException">The index is outside of the bounds of <see cref="Parameters"/>.</exception>
         public IArgumentCollection SetValue(int index, object? value)
         {
-            if (index < 0 || index >= Parameters.Length)
+            if (index < 0 || index >= Parameters.Count)
                 throw new ArgumentOutOfRangeException(nameof(index), index, ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
             var argument = values[index];
@@ -227,7 +215,7 @@ namespace Stunts
         [EditorBrowsable(EditorBrowsableState.Never)]
         public void Add<T>(int index, T? value)
         {
-            if (index < 0 || index >= Parameters.Length)
+            if (index < 0 || index >= Parameters.Count)
                 throw new ArgumentOutOfRangeException(nameof(index), index, ThisAssembly.Strings.ArgumentIndexNotFound(index));
 
             var argument = values[index];
@@ -303,9 +291,9 @@ namespace Stunts
                 return -1;
 
             var parameters = Parameters;
-            if (parameters.Length <= DictionaryThreshold)
+            if (parameters.Count <= DictionaryThreshold)
             {
-                for (var i = 0; i < parameters.Length; i++)
+                for (var i = 0; i < parameters.Count; i++)
                 {
                     if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
                         return i;
@@ -317,8 +305,8 @@ namespace Stunts
             var map = nameIndex;
             if (map == null)
             {
-                map = new Dictionary<string, int>(parameters.Length, StringComparer.Ordinal);
-                for (var i = 0; i < parameters.Length; i++)
+                map = new Dictionary<string, int>(parameters.Count, StringComparer.Ordinal);
+                for (var i = 0; i < parameters.Count; i++)
                 {
                     if (parameters[i].Name is string paramName)
                         map[paramName] = i;

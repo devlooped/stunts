@@ -31,7 +31,7 @@ namespace Stunts
         /// <summary>
         /// Executes the provided <see cref="ExecuteHandler"/> provided in the constructor.
         /// </summary>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next) => behavior(invocation, next);
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next) => behavior(invocation, next);
 
         /// <summary>
         /// Gets a friendly representation of the object.

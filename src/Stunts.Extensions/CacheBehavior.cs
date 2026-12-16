@@ -169,14 +169,14 @@ namespace Stunts
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="invocation"/> or <paramref name="next"/> is <see langword="null"/>.</exception>
         /// <exception cref="InvalidOperationException">The current thread synchronously re-entered the same cache key it is computing.</exception>
-        public IMethodReturn Execute(IMethodInvocation invocation, ExecuteHandler next)
+        public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
             ArgumentNullException.ThrowIfNull(invocation);
             ArgumentNullException.ThrowIfNull(next);
 
             var key = keySelector != null ? keySelector(invocation) : CreateDefaultKey(invocation);
             if (key == null)
-                return next(invocation, next);
+                return next(invocation);
 
             var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
             ConcurrentDictionary<object, object?>? memoEntries;
@@ -215,7 +215,7 @@ namespace Stunts
 
         IMethodReturn ExecuteLeader(
             IMethodInvocation invocation,
-            ExecuteHandler next,
+            NextHandler next,
             ConcurrentDictionary<object, object?>? memoEntries,
             ConcurrentDictionary<object, InFlight> inFlight,
             object key,
