@@ -18,6 +18,8 @@ namespace Stunts
         readonly object? instance;
         readonly Lazy<object?>? factory;
 
+        internal object? Target => instance ?? factory!.Value;
+
         /// <summary>
         /// Forwards to <paramref name="target"/>.
         /// </summary>
@@ -48,7 +50,7 @@ namespace Stunts
         /// </summary>
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
-            var target = instance ?? factory!.Value;
+            var target = Target;
             return target == null ? next(invocation) : invocation.Invoke(target);
         }
     }

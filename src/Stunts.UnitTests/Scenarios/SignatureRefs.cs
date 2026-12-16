@@ -104,6 +104,7 @@ namespace Stunts.Scenarios.SignatureRefs
 
             var amount = 3;
             counter.Add(in amount);
+            Assert.Equal(10, current);
             Assert.Equal(10, counter.Current());
 
             var type = counter.GetType();
@@ -318,16 +319,36 @@ namespace Stunts.Scenarios.SignatureRefs
 
         static void DelegateRefReturnWithASpanArgumentForwards()
         {
-            At implementation = (data, index) => ref data[index];
-            At at = Stunt.For<At>(implementation).AddBehavior((invocation, next) =>
+            var values = new[] { 4, 5, 6 };
+            var called = false;
+            At implementation = (data, index) =>
+            {
+                called = true;
+                return ref data[index];
+            };
+
+            At native = Stunt.Of<At>(implementation);
+            ref int value = ref native(values, 1);
+
+            Assert.True(called);
+            Assert.Equal(5, value);
+            value = 50;
+            Assert.Equal(50, values[1]);
+            values[1] = 51;
+            Assert.Equal(51, value);
+
+            called = false;
+            At intercepted = Stunt.For<At>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("index", 2);
                 return next(invocation);
             }).ToObject();
 
-            ref int value = ref at(new[] { 4, 5, 6 }, 1);
-
-            Assert.Equal(6, value);
+            Assert.Throws<NotSupportedException>(() =>
+            {
+                _ = intercepted(values, 1);
+            });
+            Assert.False(called);
         }
 
         static void FrameworkDelegatesClosedOverASpanForward()

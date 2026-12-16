@@ -36,6 +36,18 @@ for it: see [Diagnostics](diagnostics.md).
 Internal interface members are supported when the stunt is in the same assembly, or in a friend
 assembly through `InternalsVisibleTo`.
 
+### Preserving references
+
+With no behaviors or just a `TargetBehavior`, generated members call the implementation directly
+for `ref` returns and writable by-reference parameters. Writes through a returned reference reach
+the original storage. Passing the same variable twice and writing to a parameter before throwing
+have the same effect as a direct C# call.
+
+A behavior can supply storage for a `ref` return by returning a `Ref<T>` from
+`call.CreateValueReturn(storage)`. Forwarding a managed reference through the object pipeline
+throws `NotSupportedException` before the implementation runs. The same applies when interception
+would split aliased ordinary `ref`, `out` or `in` arguments into independent writable values.
+
 ## The generation cache
 
 Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard

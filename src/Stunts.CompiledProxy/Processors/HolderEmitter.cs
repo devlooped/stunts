@@ -275,6 +275,9 @@ namespace Stunts.Processors
             if (baseCall == null && forwarded == null)
                 return null;
 
+            if (returnType is RefTypeSyntax)
+                return ForwardingEmitter.RefReturnLambda(targetName, invocationName);
+
             var body = new List<StatementSyntax>();
             foreach (var parameter in signature.Where(parameter => CapturedByRef(parameter) && !parameter.HasAnnotation(Annotations.StructRef)))
             {

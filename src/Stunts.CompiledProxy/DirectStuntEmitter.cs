@@ -2016,8 +2016,89 @@ namespace Stunts
                         case RefKind.In:
                         case RefKind.RefReadOnlyParameter: sb.Append("in "); break;
                     }
+                    if (parameters[i].RefKind == RefKind.None && parameters[i].Type.TypeKind == TypeKind.Dynamic)
+                        sb.Append("(object)");
                     sb.Append(EscapeIdentifier(parameters[i].Name));
                 }
+            }
+
+            // Invoke the actual member before initializing out parameters or making pipeline
+            // copies. Only a native call can preserve aliases and writes on exceptional exits.
+            static void EmitReferenceDispatch(StringBuilder sb, string indent, IMethodSymbol method,
+                string? receiver, string? forwardType, string prefix)
+            {
+                var direct = prefix + prefix + "direct";
+                var byRef = method.ReturnsByRef || method.ReturnsByRefReadonly;
+                var parameters = method.Parameters;
+                if (!byRef && !parameters.Any(WritesBack))
+                    return;
+
+                void Call(string instance)
+                {
+                    sb.Append("{ ");
+                    if (!method.ReturnsVoid)
+                        sb.Append(byRef ? "return ref " : "return ");
+                    sb.Append(instance);
+                    if (method.AssociatedSymbol is IPropertySymbol property)
+                    {
+                        if (property.IsIndexer)
+                        {
+                            sb.Append('[');
+                            EmitForwardArguments(sb, parameters);
+                            sb.Append(']');
+                        }
+                        else
+                            sb.Append('.').Append(EscapeIdentifier(property.Name));
+                    }
+                    else
+                    {
+                        sb.Append('.').Append(EscapeIdentifier(method.Name));
+                        if (method.TypeParameters.Length > 0)
+                            sb.Append('<').Append(string.Join(", ", method.TypeParameters.Select(t => EscapeIdentifier(t.Name)))).Append('>');
+                        sb.Append('(');
+                        EmitForwardArguments(sb, parameters);
+                        sb.Append(')');
+                    }
+                    sb.Append(method.ReturnsVoid ? "; return; }\n" : "; }\n");
+                }
+
+                if (receiver != null || forwardType != null)
+                {
+                    sb.Append(indent).Append("if (this.pipeline.TryGetDirectTarget(out var ").Append(direct).Append("))\n")
+                        .Append(indent).Append("{\n");
+                    if (forwardType != null)
+                    {
+                        sb.Append(indent).Append("    if (").Append(direct).Append(" != null && !object.ReferenceEquals(")
+                            .Append(direct).Append(", this)) ");
+                        if (forwardType == UnsupportedForwardSentinel)
+                            sb.Append("throw new global::System.NotSupportedException(\"Cannot forward a protected member.\");\n");
+                        else
+                            Call("((" + forwardType + ")" + direct + ")");
+                    }
+                    if (receiver != null)
+                    {
+                        sb.Append(indent).Append("    if (").Append(direct).Append(" == null || object.ReferenceEquals(")
+                            .Append(direct).Append(", this)) ");
+                        if (method.MethodKind == MethodKind.DelegateInvoke)
+                            sb.Append("if (this.implementation != null) ");
+                        Call(receiver);
+                    }
+                    sb.Append(indent).Append("}\n");
+                }
+
+                if (parameters.Length < 2)
+                    return;
+                var slots = parameters.Where(p => CapturedByRef(p) && GetHolder(p.Type) == HolderKind.None && p.Type.TypeKind != TypeKind.Dynamic).ToArray();
+                if (slots.Length < 2 || !slots.Any(WritesBack))
+                    return;
+                foreach (var slot in slots)
+                    if (slot.RefKind == RefKind.Out)
+                        sb.Append(indent).Append("global::Stunts.Ref.SkipInit(out ").Append(EscapeIdentifier(slot.Name)).Append(");\n");
+                for (var i = 0; i < slots.Length; i++)
+                    for (var j = i + 1; j < slots.Length; j++)
+                        if (WritesBack(slots[i]) || WritesBack(slots[j]))
+                            sb.Append(indent).Append("global::Stunts.Ref.ThrowIfAliased(in ").Append(EscapeIdentifier(slots[i].Name))
+                                .Append(", in ").Append(EscapeIdentifier(slots[j].Name)).Append(");\n");
             }
 
             void EmitMember(StringBuilder sb, string indent, ISymbol member, bool isOverride, INamedTypeSymbol? explicitInterface, string? defaultInstance)
@@ -2101,6 +2182,7 @@ namespace Stunts
                 var invocationName = prefix + prefix + "invocation";
                 var receiver = defaultInstance ?? (isOverride && !method.IsAbstract ? "base" : null);
                 var inaccessible = explicitInterface == null && IsProtectedOrPrivate(method.DeclaredAccessibility);
+                var directForward = forwardType == null ? null : inaccessible ? UnsupportedForwardSentinel : forwardType;
 
                 if (needsHold)
                 {
@@ -2111,7 +2193,8 @@ namespace Stunts
                     sb.Append('\n');
                     EmitHoldBody(sb, indent, method.Parameters, returnType, returnsByRef, method.TypeParameters,
                         baseCall, forwarded, prefix, targetName, invocationName,
-                        overrideTargetLambda: null, initializeOutputs: true, isAccessor: false);
+                        overrideTargetLambda: null, initializeOutputs: true, isAccessor: false,
+                        method: method, receiver: receiver, forwardType: directForward);
                 }
                 else if (hasRefOut)
                 {
@@ -2119,7 +2202,8 @@ namespace Stunts
                     var forwarded = forwardType == null ? null
                         : inaccessible ? UnsupportedForwardSentinel
                         : FormatMethodCall("((" + forwardType + ")" + targetName + ")", method, invocationName, prefix, forHold: false, forRefOut: true);
-                    sb.Append('\n');
+                    sb.Append('\n').Append(indent).Append("{\n");
+                    EmitReferenceDispatch(sb, indent + "    ", method, receiver, directForward, prefix);
                     EmitRefOutMethodBody(sb, indent, method, returnType, returnsByRef, baseCall, forwarded, prefix, targetName, invocationName);
                 }
                 else
@@ -2129,13 +2213,19 @@ namespace Stunts
                         : inaccessible ? UnsupportedForwardSentinel
                         : FormatMethodCall("((" + forwardType + ")" + targetName + ")", method, invocationName, prefix, forHold: false, forRefOut: false);
 
-                    sb.Append(" => ");
                     if (returnsByRef)
-                        sb.Append("ref ");
+                    {
+                        sb.Append('\n').Append(indent).Append("{\n");
+                        EmitReferenceDispatch(sb, indent + "    ", method, receiver, directForward, prefix);
+                        sb.Append(indent).Append("    return ref ");
+                    }
+                    else
+                        sb.Append(" => ");
                     EmitExecuteExpression(sb, returnType, returnsByRef, method.Parameters, baseCall, forwarded, method.TypeParameters, targetName, invocationName);
                     if (returnsByRef)
-                        sb.Append(".Value");
-                    sb.Append(";\n");
+                        sb.Append(".Value;\n").Append(indent).Append("}\n");
+                    else
+                        sb.Append(";\n");
                 }
             }
 
@@ -2257,7 +2347,12 @@ namespace Stunts
                 var hasImplementation = true;
                 if (baseCall != null || forwarded != null)
                 {
-                    if (forwarded == null)
+                    if (returnsByRef)
+                    {
+                        hasImplementation = baseCall != null;
+                        targetLambda = ForwardingEmitter.RefReturnInvoker(targetName, invocationName);
+                    }
+                    else if (forwarded == null)
                     {
                         if (returnType != null)
                         {
@@ -2449,7 +2544,6 @@ namespace Stunts
                 var methodVar = prefix + prefix + "method";
                 var resultVar = prefix + prefix + "result";
 
-                sb.Append(indent).Append("{\n");
                 sb.Append(sIndent).Append("var ").Append(methodVar).Append(" = ").Append(CurrentMethodExpr(method.TypeParameters, out _)).Append(";\n");
 
                 foreach (var p in method.Parameters)
@@ -2462,6 +2556,12 @@ namespace Stunts
                 if (baseCall == null && forwarded == null)
                 {
                     EmitCreateInvocation(sb, method.Parameters, null, null, method.TypeParameters, methodVar, hasImplementation: true);
+                }
+                else if (returnsByRef)
+                {
+                    EmitCreateInvocation(sb, method.Parameters, null, ForwardingEmitter.RefReturnInvoker(targetName, invocationName),
+                        method.TypeParameters, methodVar, hasImplementation: baseCall != null);
+                    sb.Append(", true");
                 }
                 else
                 {
@@ -2566,10 +2666,15 @@ namespace Stunts
                 bool initializeOutputs,
                 bool isAccessor,
                 string? accessorParamName = null,
-                ITypeSymbol? accessorParamType = null)
+                ITypeSymbol? accessorParamType = null,
+                IMethodSymbol? method = null,
+                string? receiver = null,
+                string? forwardType = null)
             {
                 var sIndent = indent + "    ";
                 sb.Append(indent).Append("{\n");
+                if (method != null)
+                    EmitReferenceDispatch(sb, sIndent, method, receiver, forwardType, prefix);
 
                 var finallyList = new List<string>();
                 if (initializeOutputs)
@@ -2630,9 +2735,10 @@ namespace Stunts
                 if (targetLambda == null && (baseCall != null || forwarded != null))
                 {
                     hasImplementation = baseCall != null;
-                    targetLambda = BuildHoldTargetLambda(
-                        baseCall, forwarded, returnType, returnIsStruct, returnIsPointer, returnedRef,
-                        parameters, prefix, targetName, invocationName, isAccessor, accessorParamName, accessorParamType);
+                    targetLambda = returnsByRef
+                        ? ForwardingEmitter.RefReturnInvoker(targetName, invocationName)
+                        : BuildHoldTargetLambda(baseCall, forwarded, returnType, returnIsStruct, returnIsPointer, returnedRef,
+                            parameters, prefix, targetName, invocationName, isAccessor, accessorParamName, accessorParamType);
                 }
 
                 var createSb = new StringBuilder();
@@ -2983,7 +3089,7 @@ namespace Stunts
 
                 // Get-only without AOT attribute & without getter attributes can be expression-bodied.
                 var getterHasAttrs = getter != null && HasReplicatedAttributes(getter, AttributeTargets.Method, assembly, !isOverride);
-                if (getter != null && setter == null && !getterHasAttrs && !canAnnotateAot &&
+                if (getter != null && !returnsByRef && setter == null && !getterHasAttrs && !canAnnotateAot &&
                     (property.ContainingType.TypeKind == TypeKind.Interface || getter.DeclaredAccessibility == property.DeclaredAccessibility))
                 {
                     var baseCall = receiver == null ? null : (property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName);
@@ -2992,9 +3098,7 @@ namespace Stunts
                         : inaccessible ? UnsupportedForwardSentinel
                         : (property.IsIndexer ? FormatIndexerAccess("((" + forwardType + ")" + targetName + ")") : "((" + forwardType + ")" + targetName + ")." + propName);
                     sb.Append(" => ");
-                    if (returnsByRef) sb.Append("ref ");
-                    EmitExecuteExpression(sb, property.Type, returnsByRef, property.Parameters, baseCall, forwarded, default, targetName, invocationName);
-                    if (returnsByRef) sb.Append(".Value");
+                    EmitExecuteExpression(sb, property.Type, false, property.Parameters, baseCall, forwarded, default, targetName, invocationName);
                     sb.Append(";\n");
                     return;
                 }
@@ -3015,11 +3119,20 @@ namespace Stunts
                     sb.Append(accIndent);
                     if (property.ContainingType.TypeKind != TypeKind.Interface)
                         EmitNarrowedModifiers(sb, property, getter, assembly);
-                    sb.Append("get => ");
-                    if (returnsByRef) sb.Append("ref ");
+                    if (returnsByRef)
+                    {
+                        var directForward = forwardType == null ? null : inaccessible ? UnsupportedForwardSentinel : forwardType;
+                        sb.Append("get\n").Append(accIndent).Append("{\n");
+                        EmitReferenceDispatch(sb, accIndent + "    ", getter, receiver, directForward, prefix);
+                        sb.Append(accIndent).Append("    return ref ");
+                    }
+                    else
+                        sb.Append("get => ");
                     EmitExecuteExpression(sb, property.Type, returnsByRef, property.Parameters, baseCall, forwarded, default, targetName, invocationName);
-                    if (returnsByRef) sb.Append(".Value");
-                    sb.Append(";\n");
+                    if (returnsByRef)
+                        sb.Append(".Value;\n").Append(accIndent).Append("}\n");
+                    else
+                        sb.Append(";\n");
                 }
                 if (setter != null)
                 {
@@ -3220,6 +3333,7 @@ namespace Stunts
                 sb.Append(")\n").Append(indent).Append("{\n");
 
                 var sIndent = indent + "    ";
+                EmitReferenceDispatch(sb, sIndent, invoke, "this.implementation", delegateType.FmtBase(), prefix);
                 var methodVar = prefix + "method";
                 sb.Append(sIndent).Append("var ").Append(methodVar).Append(" = (").Append(methodField).Append(" ??= MethodBase.GetCurrentMethod());\n");
 
@@ -3356,6 +3470,9 @@ namespace Stunts
 
             static string BuildDelegateLambda(IMethodSymbol invoke, string methodVar, string prefix)
             {
+                if (invoke.ReturnsByRef || invoke.ReturnsByRefReadonly)
+                    return ForwardingEmitter.RefReturnInvoker(prefix + "target", prefix + "invocation");
+
                 var lsb = new StringBuilder();
                 var parameters = invoke.Parameters;
                 var writesBack = parameters.Any(WritesBack);

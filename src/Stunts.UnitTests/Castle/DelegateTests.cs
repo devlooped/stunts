@@ -187,6 +187,10 @@ namespace Stunts.UnitTests.Castle
             ref int value = ref action();
 
             Assert.Equal(5, value);
+            value = 9;
+            Assert.Equal(9, values[0]);
+            values[0] = 11;
+            Assert.Equal(11, value);
         }
 
         public void RefReturnIsTheRefTheBehaviorReturns()
@@ -199,23 +203,46 @@ namespace Stunts.UnitTests.Castle
             value = 9;
 
             Assert.Equal(9, held.Value);
+            held.Value = 12;
+            Assert.Equal(12, value);
         }
 
         public void RefReturnWithRefArgumentIsWrittenBack()
         {
             var values = new[] { 1, 2, 3 };
-            Pick implementation = (ref int index) => ref values[index++];
-            Pick action = Stunt.For<Pick>(implementation).AddBehavior((invocation, next) =>
+            var called = false;
+            Pick implementation = (ref int index) =>
+            {
+                called = true;
+                return ref values[index++];
+            };
+
+            Pick native = Stunt.Of<Pick>(implementation);
+            var index = 1;
+            ref int value = ref native(ref index);
+
+            Assert.True(called);
+            Assert.Equal(2, value);
+            Assert.Equal(2, index);
+            value = 20;
+            Assert.Equal(20, values[1]);
+            values[1] = 21;
+            Assert.Equal(21, value);
+
+            called = false;
+            Pick intercepted = Stunt.For<Pick>(implementation).AddBehavior((invocation, next) =>
             {
                 invocation.Arguments.SetValue("index", 1);
                 return next(invocation);
             }).ToObject();
 
-            var index = 0;
-            ref int value = ref action(ref index);
-
-            Assert.Equal(2, value);
-            Assert.Equal(2, index);
+            var interceptedIndex = 0;
+            Assert.Throws<NotSupportedException>(() =>
+            {
+                _ = intercepted(ref interceptedIndex);
+            });
+            Assert.False(called);
+            Assert.Equal(0, interceptedIndex);
         }
 
         public void RefReadonlyReturnForwards()
@@ -227,6 +254,8 @@ namespace Stunts.UnitTests.Castle
             ref readonly string value = ref action();
 
             Assert.Equal("first", value);
+            values[0] = "second";
+            Assert.Equal("second", value);
         }
 
         public void NullableReturnWithRefArgumentForwards()

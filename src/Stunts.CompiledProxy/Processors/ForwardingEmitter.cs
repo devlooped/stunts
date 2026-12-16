@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -15,6 +16,14 @@ namespace Stunts.Processors
     static class ForwardingEmitter
     {
         const string UnsupportedForwardKind = "Stunts.UnsupportedForward";
+
+        // A generated invoker would box the value and silently detach it from its storage.
+        // Reject the operation before calling the target. Behaviors may supply their own Ref<T>.
+        public static string RefReturnInvoker(string target, string invocation)
+            => $"({target}, {invocation}) => throw new global::System.NotSupportedException(\"Cannot forward a by-reference return through the object pipeline. Return a Ref<T> or use a direct call or a single TargetBehavior.\")";
+
+        public static LambdaExpressionSyntax RefReturnLambda(string target, string invocation)
+            => (LambdaExpressionSyntax)ParseExpression(RefReturnInvoker(target, invocation));
 
         public static LambdaExpressionSyntax Branch(TypeSyntax? returnType, ExpressionSyntax? stuntCall, ExpressionSyntax targetCall, string targetName, string invocationName)
         {
@@ -228,5 +237,164 @@ namespace Stunts.Processors
         static bool IsByValue(ParameterSyntax parameter)
             => !parameter.IsRefOut() && !parameter.Modifiers.Any(SyntaxKind.InKeyword) && !parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)
                 && !parameter.HasAnnotation(Annotations.StructRef) && !parameter.HasAnnotation(Annotations.PointerRef);
+
+        // A ref or out parameter the member can write. An in or ref readonly one cannot.
+        static bool IsWritable(ParameterSyntax parameter)
+            => parameter.IsRefOut() && !parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
+
+        static bool IsByRef(ParameterSyntax parameter)
+            => parameter.IsRefOut() || parameter.Modifiers.Any(SyntaxKind.InKeyword);
+
+        static bool IsHeld(ParameterSyntax parameter)
+            => parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef);
+
+        // The object pipeline copies a by-ref value: a returned reference or a written argument would
+        // reach a copy. Such a member first runs natively when the pipeline only targets an instance.
+        public static bool NeedsDirectDispatch(TypeSyntax? returnType, SeparatedSyntaxList<ParameterSyntax> parameters)
+            => returnType is RefTypeSyntax || parameters.Any(IsWritable);
+
+        // The arguments of a native call: the caller's own variables, so a by-ref argument stays the
+        // caller's storage. A dynamic value is passed as object, or the call would be dynamically
+        // dispatched (CS1971 on a base call, and no ref return).
+        public static ArgumentSyntax NativeArgument(ParameterSyntax parameter)
+        {
+            var name = IdentifierName(parameter.Identifier);
+            if (parameter.IsOut())
+                return Argument(name).WithRefKindKeyword(Token(SyntaxKind.OutKeyword));
+            if (IsWritable(parameter))
+                return Argument(name).WithRefKindKeyword(Token(SyntaxKind.RefKeyword));
+            if (IsByRef(parameter))
+                return Argument(name).WithRefKindKeyword(Token(SyntaxKind.InKeyword));
+
+            return Argument(IsDynamic(parameter.Type)
+                ? CastExpression(PredefinedType(Token(SyntaxKind.ObjectKeyword)), name)
+                : (ExpressionSyntax)name);
+        }
+
+        public static SeparatedSyntaxList<ArgumentSyntax> NativeArguments(SeparatedSyntaxList<ParameterSyntax> parameters)
+            => SeparatedList(parameters.Select(NativeArgument));
+
+        // => receiver.Method<T>(arguments)
+        public static InvocationExpressionSyntax NativeMethod(MethodDeclarationSyntax method, ExpressionSyntax receiver)
+        {
+            SimpleNameSyntax name = method.TypeParameterList == null || method.TypeParameterList.Parameters.Count == 0
+                ? IdentifierName(method.Identifier)
+                : SyntaxFactory.GenericName(method.Identifier).WithTypeArgumentList(TypeArgumentList(SeparatedList<TypeSyntax>(
+                    method.TypeParameterList.Parameters.Select(parameter => IdentifierName(parameter.Identifier)))));
+
+            return InvocationExpression(MemberAccessExpression(receiver, name), ArgumentList(NativeArguments(method.ParameterList.Parameters)));
+        }
+
+        // The base or default implementation call of the scaffold, with the native arguments.
+        public static InvocationExpressionSyntax NativeCall(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters)
+            => call.WithArgumentList(ArgumentList(NativeArguments(parameters)));
+
+        public static ElementAccessExpressionSyntax NativeElement(ExpressionSyntax receiver, SeparatedSyntaxList<ParameterSyntax> parameters)
+            => ElementAccessExpression(receiver, BracketedArgumentList(NativeArguments(parameters)));
+
+        public static ElementAccessExpressionSyntax NativeElement(ElementAccessExpressionSyntax access, SeparatedSyntaxList<ParameterSyntax> parameters)
+            => access.WithArgumentList(BracketedArgumentList(NativeArguments(parameters)));
+
+        // When the pipeline only targets an instance (no behaviors, or a sole TargetBehavior), the member
+        // runs natively, so a by-ref argument or a returned reference is the target's own storage:
+        //
+        // if (this.pipeline.TryGetDirectTarget(out var __direct))
+        // {
+        //     if (__direct != null && !object.ReferenceEquals(__direct, this))
+        //         return ((T)__direct).Member(arguments);
+        //     else
+        //         return base.Member(arguments);
+        // }
+        //
+        // Without a body, a null target or the stunt itself falls through to the pipeline, which
+        // reports the missing implementation. A body that may be missing at run time (the
+        // implementation of a delegate stunt) runs only when selfCondition holds, and falls
+        // through otherwise. Returns null when there is nothing to run natively.
+        public static StatementSyntax? DirectDispatch(TypeSyntax? returnType, string directName,
+            ExpressionSyntax? self, ExpressionSyntax? target, bool inaccessible = false, ExpressionSyntax? selfCondition = null)
+        {
+            if (self == null && target == null)
+                return null;
+
+            var isTarget = BinaryExpression(SyntaxKind.LogicalAndExpression,
+                BinaryExpression(SyntaxKind.NotEqualsExpression, IdentifierName(directName), NullLiteralExpression),
+                PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, IsStuntTarget(directName)));
+
+            StatementSyntax Self()
+                => selfCondition == null ? Returning(returnType, self!) : IfStatement(selfCondition, Returning(returnType, self!));
+
+            StatementSyntax dispatch;
+            if (target == null)
+            {
+                ExpressionSyntax condition = PrefixUnaryExpression(SyntaxKind.LogicalNotExpression, ParenthesizedExpression(isTarget));
+                if (selfCondition != null)
+                    condition = BinaryExpression(SyntaxKind.LogicalAndExpression, condition, selfCondition);
+                dispatch = IfStatement(condition, Returning(returnType, self!));
+            }
+            else
+            {
+                var forwarded = inaccessible ? ThrowUnsupported() : Returning(returnType, target);
+                dispatch = self == null
+                    ? IfStatement(isTarget, forwarded)
+                    : IfStatement(isTarget, forwarded, ElseClause(Self()));
+            }
+
+            return IfStatement(
+                InvocationExpression(
+                    MemberAccessExpression(
+                        MemberAccessExpression(ThisExpression(), IdentifierName("pipeline")),
+                        IdentifierName("TryGetDirectTarget")),
+                    ArgumentList(SingletonSeparatedList(
+                        Argument(DeclarationExpression(IdentifierName("var"), SingleVariableDesignation(Identifier(directName))))
+                            .WithRefKindKeyword(Token(SyntaxKind.OutKeyword))))),
+                Block(dispatch));
+        }
+
+        static StatementSyntax Returning(TypeSyntax? returnType, ExpressionSyntax call)
+        {
+            if (returnType.IsVoid())
+                return Block(ExpressionStatement(call), ReturnStatement());
+
+            return ReturnStatement(returnType is RefTypeSyntax ? RefExpression(call) : call);
+        }
+
+        // The pipeline gives each by-ref argument its own storage, so two arguments that alias one
+        // variable would not see each other's writes. Reject the call before anything runs:
+        //
+        // global::Stunts.Ref.SkipInit(out y);
+        // global::Stunts.Ref.ThrowIfAliased(in x, in y);
+        //
+        // A pair is checked when one of its parameters is ref or out. Ref struct and pointer
+        // parameters go through holders, and a dynamic one would dispatch the check dynamically.
+        public static IEnumerable<StatementSyntax> AliasGuard(IReadOnlyList<ParameterSyntax> parameters)
+        {
+            var candidates = parameters.Where(parameter => IsByRef(parameter) && !IsHeld(parameter) && !IsDynamic(parameter.Type)).ToArray();
+            var pairs = new List<(ParameterSyntax First, ParameterSyntax Second)>();
+            for (var i = 0; i < candidates.Length; i++)
+                for (var j = i + 1; j < candidates.Length; j++)
+                    if (IsWritable(candidates[i]) || IsWritable(candidates[j]))
+                        pairs.Add((candidates[i], candidates[j]));
+
+            if (pairs.Count == 0)
+                return Array.Empty<StatementSyntax>();
+
+            var reference = ParseName("global::Stunts.Ref");
+            ArgumentSyntax In(ParameterSyntax parameter)
+                => Argument(IdentifierName(parameter.Identifier)).WithRefKindKeyword(Token(SyntaxKind.InKeyword));
+
+            // An out parameter is unassigned on entry and cannot be read until the check assigns it.
+            var outputs = candidates.Where(parameter => parameter.IsOut() &&
+                pairs.Any(pair => pair.First == parameter || pair.Second == parameter));
+
+            return outputs
+                .Select(parameter => (StatementSyntax)ExpressionStatement(InvocationExpression(
+                    MemberAccessExpression(reference, IdentifierName("SkipInit")),
+                    ArgumentList(SingletonSeparatedList(Argument(IdentifierName(parameter.Identifier))
+                        .WithRefKindKeyword(Token(SyntaxKind.OutKeyword)))))))
+                .Concat(pairs.Select(pair => ExpressionStatement(InvocationExpression(
+                    MemberAccessExpression(reference, IdentifierName("ThrowIfAliased")),
+                    ArgumentList(SeparatedList(new[] { In(pair.First), In(pair.Second) }))))))
+                .ToArray();
+        }
     }
 }

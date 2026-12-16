@@ -426,6 +426,10 @@ using `TypedReference`, `ArgIterator`, or `RuntimeArgumentHandle`, and those ret
 struct or pointer by reference (`ref Span<int>`). Internal interface members remain supported
 when accessible through the same assembly or `InternalsVisibleTo`.
 
+Generated members preserve `ref` returns and aliased arguments on direct calls and with a single
+`TargetBehavior`. Other behaviors can supply their own `Ref<T>` storage. See
+[preserving references](docs/guide/generation.md#preserving-references) for interception limits.
+
 <!-- #manual -->
 > NOTE: even though generated proxies are the main usage for Stunts, the API was designed so that you can also consume the behavior pipeline easily from hand-coded proxies too.
 <!-- #manual -->

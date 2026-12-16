@@ -180,4 +180,7 @@
   <data name="CloneableBehaviorWrongType" xml:space="preserve">
     <value>ICloneable behavior '{behavior}' cloned into a non-IStuntBehavior value.</value>
   </data>
+  <data name="AliasedArguments" xml:space="preserve">
+    <value>Interception cannot preserve aliased by-reference arguments. Use separate variables, a direct call or a single TargetBehavior.</value>
+  </data>
 </root>
