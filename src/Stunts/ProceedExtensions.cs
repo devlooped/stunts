@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Stunts
@@ -14,38 +16,91 @@ namespace Stunts
         /// <paramref name="value"/> is the result, not the awaitable.
         /// </summary>
         public static ProceedOutcome FromValue(object? value, TimeSpan elapsed = default)
-            => new(value, null, elapsed, null);
+            => new(value, null, false, default, elapsed, null);
 
         /// <summary>
-        /// Creates a failed attempt. Returning it from the callback fails the invocation.
+        /// Creates a failed attempt. Returning it from the callback faults the invocation (including when
+        /// <paramref name="exception"/> is an <see cref="OperationCanceledException"/>).
         /// </summary>
         public static ProceedOutcome FromException(Exception exception, TimeSpan elapsed = default)
         {
             if (exception == null)
                 throw new ArgumentNullException(nameof(exception));
 
-            return new ProceedOutcome(null, exception, elapsed, null);
+            return new ProceedOutcome(null, exception, false, default, elapsed, null);
+        }
+
+        /// <summary>
+        /// Creates a canceled attempt. Returning it from the callback cancels an awaitable invocation
+        /// (or throws an <see cref="OperationCanceledException"/> for a synchronous invocation).
+        /// </summary>
+        public static ProceedOutcome FromCanceled()
+            => FromCanceled(default(CancellationToken), default);
+
+        /// <summary>
+        /// Creates a canceled attempt associated with <paramref name="cancellationToken"/>.
+        /// </summary>
+        public static ProceedOutcome FromCanceled(CancellationToken cancellationToken)
+            => FromCanceled(cancellationToken, default);
+
+        /// <summary>
+        /// Creates a canceled attempt associated with <paramref name="cancellationToken"/> and <paramref name="elapsed"/>.
+        /// </summary>
+        public static ProceedOutcome FromCanceled(CancellationToken cancellationToken, TimeSpan elapsed)
+            => new(null, CreateCanceledException(cancellationToken), true, cancellationToken, elapsed, null);
+
+        /// <summary>
+        /// Creates a canceled attempt preserving <paramref name="exception"/> and its <see cref="OperationCanceledException.CancellationToken"/>.
+        /// </summary>
+        public static ProceedOutcome FromCanceled(OperationCanceledException exception)
+            => FromCanceled(exception, default);
+
+        /// <summary>
+        /// Creates a canceled attempt preserving <paramref name="exception"/> and its <see cref="OperationCanceledException.CancellationToken"/>.
+        /// </summary>
+        public static ProceedOutcome FromCanceled(OperationCanceledException exception, TimeSpan elapsed)
+        {
+            if (exception == null)
+                throw new ArgumentNullException(nameof(exception));
+
+            return new ProceedOutcome(null, exception, true, exception.CancellationToken, elapsed, null);
         }
 
         internal static ProceedOutcome Success(object? value, TimeSpan elapsed, IArgumentCollection arguments)
-            => new(value, null, elapsed, arguments);
+            => new(value, null, false, default, elapsed, arguments);
 
         internal static ProceedOutcome Failure(Exception exception, TimeSpan elapsed, IArgumentCollection arguments)
-            => new(null, exception, elapsed, arguments);
+            => new(null, exception, false, default, elapsed, arguments);
 
-        ProceedOutcome(object? value, Exception? exception, TimeSpan elapsed, IArgumentCollection? arguments)
+        internal static ProceedOutcome Canceled(Exception exception, CancellationToken cancellationToken, TimeSpan elapsed, IArgumentCollection arguments)
+            => new(null, exception, true, cancellationToken, elapsed, arguments);
+
+        static OperationCanceledException CreateCanceledException(CancellationToken cancellationToken)
+            => cancellationToken.IsCancellationRequested
+                ? new TaskCanceledException(Task.FromCanceled(cancellationToken))
+                : new TaskCanceledException();
+
+        ProceedOutcome(object? value, Exception? exception, bool isCanceled, CancellationToken cancellationToken, TimeSpan elapsed, IArgumentCollection? arguments)
         {
             Value = value;
             Exception = exception;
+            IsCanceled = isCanceled;
+            CancellationToken = cancellationToken;
             Elapsed = elapsed;
             Arguments = arguments;
         }
 
-        /// <summary>The attempt's return value when <see cref="Exception"/> is <see langword="null"/>.</summary>
+        /// <summary>The attempt's return value when <see cref="Exception"/> is <see langword="null"/> and <see cref="IsCanceled"/> is <see langword="false"/>.</summary>
         public object? Value { get; }
 
-        /// <summary>The attempt's failure, or <see langword="null"/> when it succeeded.</summary>
+        /// <summary>The attempt's failure or cancellation exception, or <see langword="null"/> when it succeeded.</summary>
         public Exception? Exception { get; }
+
+        /// <summary>Whether the attempt settled in the canceled state rather than faulting.</summary>
+        public bool IsCanceled { get; }
+
+        /// <summary>The cancellation token associated with a canceled attempt, or <see cref="CancellationToken.None"/>.</summary>
+        public CancellationToken CancellationToken { get; }
 
         /// <summary>How long the attempt ran, including the time spent awaiting its task.</summary>
         public TimeSpan Elapsed { get; }
@@ -94,38 +149,41 @@ namespace Stunts
             readonly IMethodInvocation invocation;
             readonly NextHandler next;
             readonly ProceedHandler callback;
-            IArgumentCollection arguments;
+            readonly IArgumentCollection initialArguments;
+            IArgumentCollection lastArguments;
 
             public ProceedCall(IMethodInvocation invocation, NextHandler next, ProceedHandler callback)
             {
                 this.invocation = invocation;
                 this.next = next;
                 this.callback = callback;
-                arguments = invocation.Arguments;
+                initialArguments = CloneArguments(invocation.Arguments);
+                lastArguments = initialArguments;
             }
 
             public IMethodReturn Execute()
             {
                 var started = Stopwatch.GetTimestamp();
-                var result = InvokeNext();
-                arguments = ArgumentsOf(result);
+                var result = InvokeNext(restoreInputs: false);
+                var firstArguments = ArgumentsOf(result);
+                lastArguments = firstArguments;
                 var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
 
                 if (result.Exception != null || (awaitable != null && result.ReturnValue is null))
                 {
                     var error = result.Exception ?? new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name));
-                    return Decide(ProceedOutcome.Failure(error, Elapsed(started), arguments), awaitable, synchronousFailure: true);
+                    return Decide(ProceedOutcome.Failure(error, Elapsed(started), firstArguments), awaitable, synchronousFailure: true, firstArguments);
                 }
 
                 if (awaitable == null)
-                    return Decide(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), arguments), null, synchronousFailure: true);
+                    return Decide(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), firstArguments), null, synchronousFailure: true, firstArguments);
 
                 return invocation.CreateValueReturn(
-                    AsyncRegistry.Start(awaitable, FinishAsync(result, started, awaitable)),
-                    invocation.Arguments);
+                    AsyncRegistry.Start(awaitable, FinishAsync(result, started, awaitable, firstArguments)),
+                    firstArguments);
             }
 
-            IMethodReturn Decide(ProceedOutcome outcome, Type? awaitable, bool synchronousFailure)
+            IMethodReturn Decide(ProceedOutcome outcome, Type? awaitable, bool synchronousFailure, IArgumentCollection firstArguments)
             {
                 var pending = callback(outcome, Again);
                 if (!pending.IsCompleted)
@@ -136,30 +194,28 @@ namespace Stunts
                         throw new InvalidOperationException(ThisAssembly.Strings.ProceedCallbackMustNotAwait(invocation.MethodBase.Name));
                     }
 
-                    return invocation.CreateValueReturn(AsyncRegistry.Start(awaitable, Decision(pending)), invocation.Arguments);
+                    return invocation.CreateValueReturn(AsyncRegistry.Start(awaitable, Decision(pending)), firstArguments);
                 }
 
                 var decided = pending.GetAwaiter().GetResult();
-                var used = decided.Arguments ?? arguments;
-                if (decided.Exception != null && (synchronousFailure || awaitable == null))
-                    return invocation.CreateExceptionReturn(decided.Exception);
+                var used = decided.Arguments ?? lastArguments;
+                if ((decided.IsCanceled || decided.Exception != null) && (synchronousFailure || awaitable == null))
+                    return invocation.CreateExceptionReturn(decided.Exception ?? new TaskCanceledException());
                 if (awaitable == null)
                     return invocation.CreateValueReturn(decided.Value, used);
 
-                return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), invocation.Arguments);
+                return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), firstArguments);
             }
 
-            async Task<ProceedOutcome> FinishAsync(IMethodReturn result, long started, Type awaitable)
+            async Task<ProceedOutcome> FinishAsync(IMethodReturn result, long started, Type awaitable, IArgumentCollection attemptArguments)
             {
-                var (value, error) = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
-                var outcome = error != null
-                    ? ProceedOutcome.Failure(error, Elapsed(started), arguments)
-                    : ProceedOutcome.Success(value, Elapsed(started), arguments);
+                var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
+                var outcome = ToOutcome(unwrapped, Elapsed(started), attemptArguments);
                 try
                 {
                     var decided = await callback(outcome, Again).ConfigureAwait(false);
                     if (decided.Arguments != null)
-                        arguments = decided.Arguments;
+                        lastArguments = decided.Arguments;
                     return decided;
                 }
                 catch (Exception exception)
@@ -171,9 +227,9 @@ namespace Stunts
             ValueTask<ProceedOutcome> Again()
             {
                 var started = Stopwatch.GetTimestamp();
-                var result = InvokeNext();
+                var result = InvokeNext(restoreInputs: true);
                 var used = ArgumentsOf(result);
-                arguments = used;
+                lastArguments = used;
                 var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
                 if (result.Exception != null)
                     return new ValueTask<ProceedOutcome>(ProceedOutcome.Failure(result.Exception, Elapsed(started), used));
@@ -190,14 +246,27 @@ namespace Stunts
 
             async ValueTask<ProceedOutcome> AgainAsync(IMethodReturn result, long started, Type awaitable, IArgumentCollection used)
             {
-                var (value, error) = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
-                return error != null
-                    ? ProceedOutcome.Failure(error, Elapsed(started), used)
-                    : ProceedOutcome.Success(value, Elapsed(started), used);
+                var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
+                return ToOutcome(unwrapped, Elapsed(started), used);
             }
 
-            IMethodReturn InvokeNext()
+            static ProceedOutcome ToOutcome(UnwrappedOutcome unwrapped, TimeSpan elapsed, IArgumentCollection arguments)
             {
+                if (unwrapped.IsCanceled)
+                    return ProceedOutcome.Canceled(unwrapped.Error ?? new TaskCanceledException(), unwrapped.CancellationToken, elapsed, arguments);
+                if (unwrapped.Error != null)
+                    return ProceedOutcome.Failure(unwrapped.Error, elapsed, arguments);
+                return ProceedOutcome.Success(unwrapped.Value, elapsed, arguments);
+            }
+
+            IMethodReturn InvokeNext(bool restoreInputs)
+            {
+                if (restoreInputs && initialArguments.Count > 0)
+                {
+                    for (var i = 0; i < initialArguments.Count; i++)
+                        invocation.Arguments.SetValue(i, initialArguments.GetValue(i));
+                }
+
                 try
                 {
                     return next(invocation);
@@ -210,10 +279,22 @@ namespace Stunts
 
             IArgumentCollection ArgumentsOf(IMethodReturn result)
             {
-                var merged = invocation.Arguments;
+                if (invocation.Arguments.Count == 0 && result.Outputs.Count == 0)
+                    return invocation.Arguments;
+
+                var merged = CloneArguments(invocation.Arguments);
                 foreach (Argument output in result.Outputs)
-                    merged = merged.SetValue(output.Name, output.RawValue);
+                    merged.SetValue(output.Name, output.RawValue);
                 return merged;
+            }
+
+            static IArgumentCollection CloneArguments(IArgumentCollection source)
+            {
+                if (source.Count == 0)
+                    return ArgumentCollection.Empty;
+                if (source is ArgumentCollection concrete)
+                    return concrete.Clone();
+                return new ArgumentCollection(source.ToArray());
             }
         }
 

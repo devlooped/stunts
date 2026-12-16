@@ -32,27 +32,50 @@ follows:
 | Signal | Name | Unit | Tags |
 | --- | --- | --- | --- |
 | Histogram | `stunts.invocation.duration` | seconds (`s`) | `stunts.type`, `stunts.member`, and `error.type` when the call fails or is canceled |
-| Activity | the member name, from the `Stunts` `ActivitySource` (`ObservabilityBehavior.Source`) | | `stunts.type`, `stunts.member`, `stunts.argument.<name>` for each argument, and `error.type` when the call fails |
-| Log event | `ObservabilityBehavior.StuntInvocation` | milliseconds, in the message | the outcome (`ok`, `error` or `canceled`) and the arguments |
+| Activity | the member name, from the `Stunts` `ActivitySource` (`ObservabilityBehavior.Source`) | | `stunts.type`, `stunts.member`, `stunts.argument.<name>` for each captured argument, and `error.type` when the call fails |
+| Log event | `ObservabilityBehavior.StuntInvocation` | milliseconds, in the message | the outcome (`ok`, `error` or `canceled`) and the captured arguments |
 
 `stunts.type` is the full name of the stunt type, `stunts.member` the name of the member and
 `error.type` the full name of the exception type. A failed call sets the activity status to
-`Error`, a successful one to `Ok`, and a canceled one leaves it unset. Successful calls log at
-`Information`, cancellations at `Warning` and failures at `Error`.
+`Error`, a successful one to `Ok`, and a canceled one leaves it unset. A `Task` or `ValueTask` that
+ends canceled is a cancellation; a faulted one is a failure, even when its exception is an
+`OperationCanceledException`. Successful calls log at `Information`, cancellations at `Warning` and
+failures at `Error`, with the exception.
 
-Arguments are logged and tagged. A redaction drops or replaces them before that; the target still
-receives the originals:
+Argument values, constructor arguments included, are not captured by default: the behavior logs
+and tags the member, the duration and the outcome. `WithArguments()` logs and tags every argument
+as passed:
+
+```csharp
+var behavior = new ObservabilityBehavior(logger, meter).WithArguments();
+```
+
+A redactor, passed to the constructor or to `WithRedaction(...)`, captures the arguments and drops
+or replaces them before they are logged or tagged; the target still receives the originals. It runs
+on every call, the constructor included, so check that an argument exists before dropping or
+replacing it:
 
 ```csharp
 var behavior = new ObservabilityBehavior(logger, meter, (call, arguments) =>
 {
-    arguments.Drop("password");
-    arguments.Replace("card", "****");
+    if (call.Arguments.Contains("password"))
+        arguments.Drop("password");
+    if (call.Arguments.Contains("card"))
+        arguments.Replace("card", "****");
 });
 ```
 
+Dropping or replacing a name the call doesn't have throws `ArgumentOutOfRangeException`. An
+exception from the redactor reaches the caller before the target runs.
+
+The errors Stunts raises, such as the `NotImplementedException` of a member without an
+implementation, name the member and its signature, never argument values. Exceptions thrown by
+target implementations and other behaviors are logged as thrown, and their messages may contain any
+text, argument values included.
+
 Add this behavior first: one activity and one duration then cover every behavior after it. A failing
-logger or listener never changes the outcome of the call.
+logger or listener never changes the outcome of the call: when a listener throws as the activity
+starts, the call runs without an activity and is still logged and measured.
 
 ## Synchronization
 
@@ -114,7 +137,9 @@ to skip caching a call.
 - `Task<T>` and `ValueTask<T>` methods store the unwrapped result. Concurrent callers await the
   in-flight execution without blocking, and cache hits return a completed awaitable of the declared
   kind via `AsyncRegistry` (keeping the behavior valid for Native AOT).
-- Failures stay uncached unless `cacheException` returns `true` for the exception. Place
+- Failures stay uncached unless `cacheException` returns `true` for the exception. A canceled call
+  is cached only when it returns `true` for its `OperationCanceledException`, and replays as
+  canceled. Place
   `CacheBehavior` inside retry attempts so a failed attempt is not cached and a later retry
   success is stored.
 

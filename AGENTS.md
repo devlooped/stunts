@@ -203,10 +203,13 @@ pipeline return shape.
 names are part of the 1.0 API. The histogram `stunts.invocation.duration` records seconds (unit `s`)
 with the tags `stunts.type`, `stunts.member` and, when the call fails or is canceled, `error.type`
 (the full name of the exception type). The activity, named for the member, has `stunts.type`,
-`stunts.member`, `stunts.argument.<name>` for each argument the redaction keeps and, on failure,
-`error.type`; a canceled call leaves its status unset and has no `error.type`. The log event
+`stunts.member`, `stunts.argument.<name>` for each captured argument the redaction keeps and, on failure,
+`error.type`; a canceled call (`ProceedOutcome.IsCanceled`) leaves its status unset and has no `error.type`
+(whereas a faulted `OperationCanceledException` task records `error`). The log event
 (`StuntInvocation`) keeps its message, with the outcome (`ok`, `error`, `canceled`) and the duration in
-milliseconds, and logs argument values by default. `docs/guide/extensions.md` lists the same names.
+milliseconds. Argument capture is opt-in: default constructors omit argument values; `.WithArguments()`
+captures all arguments, and passing a redactor or `.WithRedaction(...)` captures projected arguments.
+Library `NotImplementedException` messages format member signatures without argument values. `docs/guide/extensions.md` lists the same names.
 
 ## Runtime API shape
 

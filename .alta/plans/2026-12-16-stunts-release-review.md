@@ -145,7 +145,7 @@ canceled task with no signaled token becomes faulted.
   - [x] Honor the selected delegate target.
   - [x] Handle init-only accessors.
   - [x] Emit valid defaults for structs with required members and test cache invalidation.
-- [ ] 4. Fix completion state, attempt outputs, redaction and observer isolation. Cover `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` with completed and delayed success, faults and cancellation.
+- [x] 4. Fix completion state, attempt outputs, redaction and observer isolation. Cover `Task`, `Task<T>`, `ValueTask` and `ValueTask<T>` with completed and delayed success, faults and cancellation.
 - [ ] 5. Fix construction scope, hand-written stunts, invocation context, recording, array defaults and mixed outputs. Extend the corresponding scenario and dynamic proxy tests.
 - [ ] 6. Update `AGENTS.md`, `readme.md`, `docs/guide/` and the RC migration notes. Prepare a new candidate for downstream validation before freezing the shipped baselines.
 

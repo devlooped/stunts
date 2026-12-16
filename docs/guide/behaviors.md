@@ -139,9 +139,12 @@ public class RetryOnceBehavior : IStuntBehavior
 }
 ```
 
-`ProceedOutcome` has the `Value`, the `Exception` and the `Elapsed` time of the attempt. A
-synchronous member runs the callback before `Proceed` returns, so its callback must complete
-synchronously. A faulted task stays faulted, with its original exception. The built-in exception
+`ProceedOutcome` has the `Value`, the `Exception` and the `Elapsed` time of the attempt, and
+`IsCanceled` (with its `CancellationToken`) when a `Task` or `ValueTask` ended canceled.
+`ProceedOutcome.FromCanceled` creates a canceled outcome, while `FromException` always creates a
+faulted one, even for an `OperationCanceledException`. A synchronous member runs the callback before
+`Proceed` returns, so its callback must complete synchronously. A faulted task stays faulted, with
+its original exception, and a canceled one stays canceled. The built-in exception
 mapping, observability and synchronization behaviors are written this way.
 
 ## Debugging

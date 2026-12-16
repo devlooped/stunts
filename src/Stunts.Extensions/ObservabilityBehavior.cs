@@ -19,19 +19,26 @@ namespace Stunts
     /// (the full name of the exception type).
     /// </para>
     /// <para>
-    /// The activity is tagged with <c>stunts.type</c>, <c>stunts.member</c>, <c>stunts.argument.&lt;name&gt;</c>
-    /// for each argument the redaction does not drop and, when the call fails, <c>error.type</c>. Its status is
-    /// <see cref="ActivityStatusCode.Ok"/> or <see cref="ActivityStatusCode.Error"/>, and stays unset when the call is canceled.
+    /// The activity is tagged with <c>stunts.type</c>, <c>stunts.member</c> and, when the call fails, <c>error.type</c>.
+    /// Its status is <see cref="ActivityStatusCode.Ok"/> or <see cref="ActivityStatusCode.Error"/>, and stays unset
+    /// when the call is canceled.
     /// </para>
     /// <para>
-    /// The log event (<see cref="StuntInvocation"/>) states the outcome (<c>ok</c>, <c>error</c> or <c>canceled</c>),
-    /// the duration in milliseconds and the arguments.
+    /// The log event (<see cref="StuntInvocation"/>) states the outcome (<c>ok</c>, <c>error</c> or <c>canceled</c>)
+    /// and the duration in milliseconds. A failed call logs its exception as thrown.
+    /// </para>
+    /// <para>
+    /// Argument values, constructor arguments included, are not captured unless <paramref name="redact"/> is given,
+    /// or the behavior comes from <see cref="WithArguments"/> or <see cref="WithRedaction"/>. Captured arguments are
+    /// logged and tagged as <c>stunts.argument.&lt;name&gt;</c>, except those the redaction drops.
     /// </para>
     /// </remarks>
     /// <param name="logger">Receives one event per settled call.</param>
     /// <param name="duration">Duration histogram, in seconds. Create it with unit <c>s</c>.</param>
     /// <param name="activities">Activity source. <see cref="Source"/> is used when this is <see langword="null"/>.</param>
-    /// <param name="redact">Optional projection of arguments before they are logged or tagged.</param>
+    /// <param name="redact">
+    /// Optional projection of arguments before they are logged or tagged. When <see langword="null"/>, arguments are not captured.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="logger"/> or <paramref name="duration"/> is <see langword="null"/>.</exception>
     public sealed class ObservabilityBehavior(ILogger logger, Histogram<double> duration, ActivitySource? activities = null, ObservabilityRedaction? redact = null) : IStuntBehavior
     {
@@ -44,6 +51,12 @@ namespace Stunts
         readonly ILogger log = logger ?? throw new ArgumentNullException(nameof(logger));
         readonly Histogram<double> histogram = duration ?? throw new ArgumentNullException(nameof(duration));
         readonly ActivitySource source = activities ?? Source;
+        readonly ObservabilityRedaction? redaction = redact;
+        readonly bool capture = redact != null;
+
+        ObservabilityBehavior(ILogger logger, Histogram<double> duration, ActivitySource activities, ObservabilityRedaction? redact, bool capture)
+            : this(logger, duration, activities, redact)
+            => this.capture = capture;
 
         /// <summary>
         /// Observes every call with <paramref name="logger"/> and a histogram named
@@ -52,7 +65,9 @@ namespace Stunts
         /// </summary>
         /// <param name="logger">Receives one event per settled call.</param>
         /// <param name="meter">Owns the duration histogram.</param>
-        /// <param name="redact">Optional projection of arguments before they are logged or tagged.</param>
+        /// <param name="redact">
+        /// Optional projection of arguments before they are logged or tagged. When <see langword="null"/>, arguments are not captured.
+        /// </param>
         /// <exception cref="ArgumentNullException"><paramref name="logger"/> or <paramref name="meter"/> is <see langword="null"/>.</exception>
         public ObservabilityBehavior(ILogger logger, Meter meter, ObservabilityRedaction? redact = null)
             : this(logger, CreateDuration(meter), Source, redact)
@@ -60,9 +75,19 @@ namespace Stunts
         }
 
         /// <summary>
-        /// Returns a behavior that uses this instance's logger, histogram, and activity source with <paramref name="redact"/>.
+        /// Returns a behavior that uses this instance's logger, histogram, and activity source, and logs and tags
+        /// every argument without redaction.
         /// </summary>
-        /// <param name="redact">Projection of arguments before they are logged or tagged.</param>
+        public ObservabilityBehavior WithArguments() => new(log, histogram, source, null, capture: true);
+
+        /// <summary>
+        /// Returns a behavior that uses this instance's logger, histogram, and activity source, and logs and tags
+        /// the arguments as <paramref name="redact"/> projects them.
+        /// </summary>
+        /// <param name="redact">
+        /// Projection of arguments before they are logged or tagged. It runs before the call, constructors included,
+        /// and an exception it throws propagates to the caller before the target runs.
+        /// </param>
         /// <exception cref="ArgumentNullException"><paramref name="redact"/> is <see langword="null"/>.</exception>
         public ObservabilityBehavior WithRedaction(ObservabilityRedaction redact)
         {
@@ -76,34 +101,24 @@ namespace Stunts
         public bool AppliesTo(IMethodInvocation invocation) => true;
 
         /// <summary>
-        /// Redacts arguments, starts an activity named for the member, and calls <paramref name="next"/> once through <c>Proceed</c>.
-        /// A synchronous exception is recorded and then propagates. An awaitable is returned immediately and observed when it settles.
+        /// Captures and redacts arguments when configured, starts an activity named for the member, and calls
+        /// <paramref name="next"/> once through <c>Proceed</c>. A synchronous exception is recorded and then propagates.
+        /// An awaitable is returned immediately and observed when it settles.
         /// </summary>
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
-            var projection = new ObservabilityArguments(invocation);
-            redact?.Invoke(invocation, projection);
+            ObservabilityArguments? projection = null;
+            if (capture)
+            {
+                // Redaction fails closed: it runs before the activity starts and before the target.
+                projection = new ObservabilityArguments(invocation);
+                redaction?.Invoke(invocation, projection);
+            }
 
             var member = invocation.MethodBase.Name;
             var stuntType = StuntType(invocation.Target);
             var previous = Activity.Current;
-            var activity = source.StartActivity(member, ActivityKind.Internal);
-            if (activity != null)
-            {
-                try
-                {
-                    activity.SetTag("stunts.type", stuntType);
-                    activity.SetTag("stunts.member", member);
-                    projection.Tag(activity);
-                }
-                catch
-                {
-                    try { activity.Dispose(); } catch { }
-                    if (Activity.Current == activity)
-                        Activity.Current = previous;
-                    throw;
-                }
-            }
+            var activity = StartActivity(stuntType, member, projection, previous);
 
             try
             {
@@ -129,15 +144,44 @@ namespace Stunts
             }
         }
 
-        void Observe(ProceedOutcome outcome, Activity? activity, string stuntType, string member, ObservabilityArguments projection)
+        Activity? StartActivity(string stuntType, string member, ObservabilityArguments? projection, Activity? previous)
         {
-            var errorType = outcome.Exception?.GetType().FullName;
+            Activity? activity = null;
             try
             {
-                if (activity != null && outcome.Exception is not OperationCanceledException)
+                activity = source.StartActivity(member, ActivityKind.Internal);
+                if (activity != null)
                 {
-                    activity.SetStatus(outcome.Exception == null ? ActivityStatusCode.Ok : ActivityStatusCode.Error);
-                    if (errorType != null)
+                    activity.SetTag("stunts.type", stuntType);
+                    activity.SetTag("stunts.member", member);
+                    projection?.Tag(activity);
+                }
+
+                return activity;
+            }
+            catch
+            {
+                // A listener failure must not prevent the call. StartActivity makes the new activity current
+                // before notifying listeners, so restore the caller's activity even when none was returned.
+                try { activity?.Dispose(); } catch { }
+                Activity.Current = previous;
+                return null;
+            }
+        }
+
+        void Observe(ProceedOutcome outcome, Activity? activity, string stuntType, string member, ObservabilityArguments? projection)
+        {
+            var canceled = outcome.IsCanceled;
+            var failure = canceled ? null : outcome.Exception;
+            var errorType = canceled
+                ? outcome.Exception?.GetType().FullName ?? typeof(OperationCanceledException).FullName
+                : failure?.GetType().FullName;
+            try
+            {
+                if (activity != null && !canceled)
+                {
+                    activity.SetStatus(failure == null ? ActivityStatusCode.Ok : ActivityStatusCode.Error);
+                    if (failure != null)
                         activity.SetTag("error.type", errorType);
                 }
             }
@@ -165,24 +209,19 @@ namespace Stunts
 
             try
             {
-                var level = outcome.Exception switch
-                {
-                    null => LogLevel.Information,
-                    OperationCanceledException => LogLevel.Warning,
-                    _ => LogLevel.Error
-                };
+                var level = canceled ? LogLevel.Warning : failure == null ? LogLevel.Information : LogLevel.Error;
                 if (log.IsEnabled(level))
                 {
                     log.Log(
                         level,
                         StuntInvocation,
-                        outcome.Exception is OperationCanceledException ? null : outcome.Exception,
+                        failure,
                         "{StuntType}.{Member} {Status} in {DurationMilliseconds} ms {Arguments}",
                         stuntType,
                         member,
-                        Status(outcome),
+                        canceled ? "canceled" : failure == null ? "ok" : "error",
                         outcome.Elapsed.TotalMilliseconds,
-                        projection.Format());
+                        projection?.Format() ?? string.Empty);
                 }
             }
             catch
@@ -213,14 +252,6 @@ namespace Stunts
             var type = target.GetType();
             return type.FullName ?? type.Name;
         }
-
-        static string Status(ProceedOutcome outcome)
-            => outcome.Exception switch
-            {
-                null => "ok",
-                OperationCanceledException => "canceled",
-                _ => "error"
-            };
     }
 
     /// <summary>
