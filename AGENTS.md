@@ -162,9 +162,10 @@ pointer signatures. The default key is `(MethodBase, argument values)` excluding
 Concurrent callers coalesce on a per-key `TaskCompletionSource<ProceedOutcome>` (sync callers block
 with same-thread re-entrancy detection; async callers join non-blockingly via
 `AsyncRegistry.Start`). `Task<T>` and `ValueTask<T>` cache the unwrapped value and materialize
-completed awaitables via `AsyncRegistry.FromOutcome`. Failures stay uncached unless
-`cacheException` returns `true`, storing a private `CachedException` wrapper so normal values
-(including `null` and `Exception` return values) stay raw in `IMemoryCache`.
+completed awaitables via `AsyncRegistry.FromOutcome`. Failures and cancellations stay uncached unless
+`cacheException` returns `true`, storing a private `CachedException` wrapper (a cached cancellation
+replays as canceled) so normal values (including `null` and `Exception` return values) stay raw in
+`IMemoryCache`.
 `CacheBehaviorTests` covers the pipeline and concurrency matrix; `Scenarios/CacheBehavior.cs`
 covers generated stunts end to end.
 
@@ -245,8 +246,15 @@ that does not match the method throws `TargetParameterCountException` (`MethodIn
 with substituted arguments shares `Context`, `SkipBehaviors`, `implementation`, and
 `HasImplementation` without mutating the original arguments. `RecordingBehavior` records synchronously
 thrown downstream exceptions once before rethrowing unchanged, and `DefaultValueProvider` resolves
-exact array type registrations before the `Array` family fallback. `Proceed` reports a null awaitable
-as an `InvalidOperationException`, and so does `StructRef` for a holder used after it was invalidated.
+exact array type registrations before the `Array` family fallback. `StructRef` throws
+`InvalidOperationException` for a holder used after it was invalidated.
+
+`Proceed` hands its callback one `ProceedOutcome` per attempt: a value, a failure, or a cancellation
+(`IsCanceled`, with its `CancellationToken`), so a canceled awaitable is not confused with a faulted
+`OperationCanceledException`. A null awaitable is a failure (`InvalidOperationException`). `again`
+restores the input arguments before calling `next` once more, and the caller gets the outputs of the
+attempt the callback returns. `AsyncRegistry.FromOutcome` recreates the declared awaitable as
+completed, faulted or canceled, and `ProceedOutcome.FromCanceled` builds a cancellation.
 
 ## Test usage pattern
 

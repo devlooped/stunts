@@ -139,7 +139,7 @@ services.GetService(typeof(string));    // null
   </a>
   <a class="stunts-card" href="{{site.basepath}}/guide/extensions/">
     <span class="stunts-card-title"><i class="bi bi-plug" aria-hidden="true"></i>Production behaviors</span>
-    <span class="stunts-card-note">Logging, metrics and tracing, synchronization, data annotations and guards, in Stunts.Extensions.</span>
+    <span class="stunts-card-note">Logging, metrics and tracing, caching, synchronization, data annotations and guards, in Stunts.Extensions.</span>
   </a>
   <a class="stunts-card" href="{{site.basepath}}/guide/factories/">
     <span class="stunts-card-title"><i class="bi bi-tools" aria-hidden="true"></i>Your own API</span>
@@ -168,7 +168,7 @@ services.GetService(typeof(string));    // null
   <a class="stunts-card" href="https://www.nuget.org/packages/Stunts.Extensions">
     <span class="stunts-card-title"><i class="bi bi-plug" aria-hidden="true"></i>Stunts.Extensions</span>
     <span class="stunts-card-package">dotnet add package Stunts.Extensions</span>
-    <span class="stunts-card-note">Observability, synchronization, data annotation and guard behaviors.</span>
+    <span class="stunts-card-note">Observability, caching, synchronization, data annotation and guard behaviors.</span>
   </a>
   <a class="stunts-card" href="https://www.nuget.org/packages/Stunts.DynamicProxy">
     <span class="stunts-card-title"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Stunts.DynamicProxy</span>
