@@ -91,6 +91,7 @@ namespace Stunts.Scenarios.SignatureRefs
             DelegateRefStructByReferenceRoundTrips();
             DelegatePointersRoundTrip();
             DelegateRefReturnWithASpanArgumentForwards();
+            DelegateSpanForwardsThroughTargetBehavior();
             FrameworkDelegatesClosedOverASpanForward();
         }
 
@@ -349,6 +350,88 @@ namespace Stunts.Scenarios.SignatureRefs
                 _ = intercepted(values, 1);
             });
             Assert.False(called);
+        }
+
+        static void DelegateSpanForwardsThroughTargetBehavior()
+        {
+            var implCalled = false;
+            Sum unusedSum = _ =>
+            {
+                implCalled = true;
+                return -1;
+            };
+            Sum targetSum = data =>
+            {
+                var total = 0;
+                foreach (var item in data)
+                    total += item;
+                return total;
+            };
+
+            foreach (var withBody in new[] { true, false })
+            {
+                SpanRef<int>? holder = null;
+                bool? hasImpl = null;
+                var sumRef = withBody ? Stunt.For<Sum>(unusedSum) : Stunt.For<Sum>();
+                Sum sum = sumRef
+                    .AddBehavior((invocation, next) =>
+                    {
+                        hasImpl = invocation.HasImplementation;
+                        holder = (SpanRef<int>)invocation.Arguments.GetValue("data")!;
+                        holder.Value[0] = 10;
+                        return next(invocation);
+                    }, invocation => !invocation.MethodBase.IsConstructor)
+                    .AddBehavior(new TargetBehavior(targetSum))
+                    .ToObject();
+
+                Assert.Equal(15, sum(new[] { 1, 2, 3 }));
+                Assert.Equal(withBody, hasImpl);
+                Assert.Throws<InvalidOperationException>(() =>
+                {
+                    _ = holder!.Value.Length;
+                });
+            }
+
+            Slice unusedSlice = (_, _) =>
+            {
+                implCalled = true;
+                return Span<int>.Empty;
+            };
+            Slice targetSlice = (data, start) => data[start..];
+
+            foreach (var withBody in new[] { true, false })
+            {
+                SpanRef<int>? argHolder = null;
+                SpanRef<int>? retHolder = null;
+                var sliceRef = withBody ? Stunt.For<Slice>(unusedSlice) : Stunt.For<Slice>();
+                Slice slice = sliceRef
+                    .AddBehavior((invocation, next) =>
+                    {
+                        argHolder = (SpanRef<int>)invocation.Arguments.GetValue("data")!;
+                        invocation.Arguments.SetValue("start", 2);
+                        var ret = next(invocation);
+                        retHolder = (SpanRef<int>)ret.ReturnValue!;
+                        Assert.Equal(1, retHolder.Value.Length);
+                        Assert.Equal(6, retHolder.Value[0]);
+                        return ret;
+                    }, invocation => !invocation.MethodBase.IsConstructor)
+                    .AddBehavior(new TargetBehavior(targetSlice))
+                    .ToObject();
+
+                var rest = slice(new[] { 4, 5, 6 }, 1);
+                Assert.Equal(1, rest.Length);
+                Assert.Equal(6, rest[0]);
+                Assert.Throws<InvalidOperationException>(() =>
+                {
+                    _ = argHolder!.Value.Length;
+                });
+                Assert.Throws<InvalidOperationException>(() =>
+                {
+                    _ = retHolder!.Value.Length;
+                });
+            }
+
+            Assert.False(implCalled);
         }
 
         static void FrameworkDelegatesClosedOverASpanForward()

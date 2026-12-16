@@ -3368,32 +3368,20 @@ namespace Stunts
                 if (invalidate.Count > 0)
                     sb.Append(sIndent).Append("try\n").Append(sIndent).Append("{\n");
 
+                var invokerVar = prefix + "invoker";
+                sb.Append(bodyIndent).Append("global::Stunts.InvokeHandler ").Append(invokerVar).Append(" = ")
+                    .Append(BuildDelegateLambda(delegateType, invoke, methodVar, prefix)).Append(";\n");
+
+                var values = new string[parameters.Length];
+                for (var i = 0; i < parameters.Length; i++)
+                    values[i] = GetHolder(parameters[i].Type) == HolderKind.None
+                        ? EscapeIdentifier(parameters[i].Name)
+                        : prefix + "h" + i;
+
                 string CreateDelegateInvocation(bool withImpl)
                 {
                     var csb = new StringBuilder();
-                    var values = new string[parameters.Length];
-                    for (var i = 0; i < parameters.Length; i++)
-                        values[i] = GetHolder(parameters[i].Type) == HolderKind.None
-                            ? EscapeIdentifier(parameters[i].Name)
-                            : prefix + "h" + i;
-
-                    if (parameters.Length > 16)
-                    {
-                        csb.Append("new MethodInvocation(this, ").Append(methodVar);
-                        if (withImpl)
-                            csb.Append(", ").Append(BuildDelegateLambda(invoke, methodVar, prefix));
-                        csb.Append(", ");
-                        EmitArgumentCollectionInit(csb, parameters, methodVar, idx => values[idx]);
-                        csb.Append(')');
-                        return csb.ToString();
-                    }
-
-                    csb.Append("MethodInvocation.Create(this, ").Append(methodVar);
-                    if (withImpl)
-                        csb.Append(", ").Append(BuildDelegateLambda(invoke, methodVar, prefix));
-                    for (var i = 0; i < parameters.Length; i++)
-                        csb.Append(", ").Append(values[i]);
-                    csb.Append(')');
+                    EmitCreateInvocation(csb, parameters, values, invokerVar, default, methodVar, hasImplementation: withImpl);
                     return csb.ToString();
                 }
 
@@ -3452,8 +3440,9 @@ namespace Stunts
                     }
                     else if (!invoke.ReturnsVoid)
                     {
+                        var runtimeType = invoke.ReturnType.TypeKind == TypeKind.Dynamic ? "object" : invoke.ReturnType.FmtRuntime();
                         sb.Append(bodyIndent).Append("return (").Append(invoke.ReturnType.FmtType()).Append(')')
-                            .Append(resultVar).Append(".GetReturnValue(typeof(").Append(invoke.ReturnType.FmtRuntime()).Append("));\n");
+                            .Append(resultVar).Append(".GetReturnValue(typeof(").Append(runtimeType).Append("));\n");
                     }
                 }
 
@@ -3468,24 +3457,31 @@ namespace Stunts
                 sb.Append(indent).Append("}\n");
             }
 
-            static string BuildDelegateLambda(IMethodSymbol invoke, string methodVar, string prefix)
+            static string BuildDelegateLambda(INamedTypeSymbol delegateType, IMethodSymbol invoke, string methodVar, string prefix)
             {
+                var targetName = prefix + "target";
+                var invocationName = prefix + "invocation";
                 if (invoke.ReturnsByRef || invoke.ReturnsByRefReadonly)
-                    return ForwardingEmitter.RefReturnInvoker(prefix + "target", prefix + "invocation");
+                    return ForwardingEmitter.RefReturnInvoker(targetName, invocationName);
 
                 var lsb = new StringBuilder();
                 var parameters = invoke.Parameters;
                 var writesBack = parameters.Any(WritesBack);
                 var copyBack = new List<string>();
                 var args = new List<string>(parameters.Length);
+                var targetDelegate = prefix + "delegate";
 
-                lsb.Append("(target, invocation) => { ");
+                lsb.Append('(').Append(targetName).Append(", ").Append(invocationName).Append(") => { ");
+                lsb.Append("var ").Append(targetDelegate).Append(" = object.ReferenceEquals(").Append(targetName)
+                    .Append(", this) ? (this.implementation ?? throw new global::System.NotImplementedException()) : ((")
+                    .Append(delegateType.FmtBase()).Append(')').Append(targetName).Append("); ");
+
                 for (var i = 0; i < parameters.Length; i++)
                 {
                     var p = parameters[i];
                     var local = prefix + "p" + i;
                     var carried = DelegateCarriedType(p.Type);
-                    lsb.Append(carried).Append(' ').Append(local).Append(" = invocation.Arguments.")
+                    lsb.Append(carried).Append(' ').Append(local).Append(" = ").Append(invocationName).Append(".Arguments.")
                         .Append(IsNullableValueType(p.Type) ? "GetNullable" : "Get").Append('<').Append(carried).Append(">(")
                         .Append(SymbolDisplay.FormatLiteral(p.Name, true)).Append("); ");
 
@@ -3518,7 +3514,7 @@ namespace Stunts
                     args.Add(refPrefix + expr);
                 }
 
-                var call = "this.implementation(" + string.Join(", ", args) + ")";
+                var call = targetDelegate + "(" + string.Join(", ", args) + ")";
                 var returnHolder = GetHolder(invoke.ReturnType);
                 if (invoke.ReturnsVoid)
                 {
@@ -3538,6 +3534,8 @@ namespace Stunts
                         lsb.Append("var ").Append(prefix).Append("returned = ").Append(call).Append("; ");
                         call = prefix + "returned";
                     }
+                    if (invoke.ReturnType.TypeKind == TypeKind.Dynamic)
+                        call = "(object)(" + call + ")";
                 }
 
                 for (var i = 0; i < copyBack.Count; i++)
@@ -3545,15 +3543,15 @@ namespace Stunts
 
                 if (invoke.ReturnsVoid && !writesBack)
                 {
-                    lsb.Append("return invocation.CreateReturn();");
+                    lsb.Append("return ").Append(invocationName).Append(".CreateReturn();");
                 }
                 else if (!writesBack)
                 {
-                    lsb.Append("return invocation.CreateValueReturn(").Append(call).Append(", invocation.Arguments);");
+                    lsb.Append("return ").Append(invocationName).Append(".CreateValueReturn(").Append(call).Append(", ").Append(invocationName).Append(".Arguments);");
                 }
                 else
                 {
-                    lsb.Append("return invocation.CreateValueReturn(").Append(invoke.ReturnsVoid ? "null" : call).Append(", ");
+                    lsb.Append("return ").Append(invocationName).Append(".CreateValueReturn(").Append(invoke.ReturnsVoid ? "null" : call).Append(", ");
                     EmitArgumentCollectionInit(lsb, parameters, methodVar, idx => prefix + "p" + idx);
                     lsb.Append(");");
                 }
@@ -3565,6 +3563,8 @@ namespace Stunts
             {
                 if (GetHolder(type) != HolderKind.None)
                     return HolderTypeName(type);
+                if (type.TypeKind == TypeKind.Dynamic)
+                    return "object";
                 return IsNullableValueType(type)
                     ? type.FmtType()
                     : type.FmtRuntime();

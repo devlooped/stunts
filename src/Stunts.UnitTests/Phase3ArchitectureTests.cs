@@ -393,7 +393,7 @@ namespace Stunts.UnitTests
             Assert.Equal((7, 5), result);
         }
 
-        [Theory(Skip = "Release review phase 3 - HonorDelegateTarget")]
+        [Theory]
         [InlineData(false, "withBody")]
         [InlineData(true, "withBody")]
         [InlineData(false, "withoutBody")]
@@ -417,6 +417,328 @@ namespace Stunts.UnitTests
                 """);
 
             Assert.Equal(42, result);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_HonorDelegateTargetAcrossPipelinesAndSignatures(bool syntaxPipeline)
+        {
+            var result = RunConsumer<bool>(syntaxPipeline, """
+                using Xunit;
+
+                public delegate int Transform(int seed, ref int factor, out int total);
+                public delegate int ReadIn(in int value);
+                public delegate int MeasureText(ReadOnlySpan<char> text);
+                public delegate Span<int> SliceSpan(Span<int> data, int start);
+                public delegate int Many(int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8,
+                    int a9, int a10, int a11, int a12, int a13, int a14, int a15, int a16, int a17);
+                public delegate int CollidingNames(int target, int invocation);
+                public delegate dynamic DynEcho(dynamic value);
+                public delegate dynamic DynTransform(dynamic seed, ref dynamic state);
+
+                public static class Runner
+                {
+                    public static bool Run()
+                    {
+                        // 1. Sole TargetBehavior, intercepted pipelines, builder, and HasImplementation
+                        var implCalls = 0;
+                        Func<int> impl = () => { implCalls++; return 1; };
+                        Func<int> target = () => 42;
+
+                        Func<int> soleWithBody = Stunt.For<Func<int>>(impl).AddBehavior(new TargetBehavior(target)).ToObject();
+                        Func<int> soleWithoutBody = Stunt.For<Func<int>>().AddBehavior(new TargetBehavior(target)).ToObject();
+                        Func<int> builderSole = Stunt.Builder().Forward<Func<int>>(target).Build<Func<int>>();
+                        Assert.Equal(42, soleWithBody());
+                        Assert.Equal(42, soleWithoutBody());
+                        Assert.Equal(42, builderSole());
+                        Assert.Equal(0, implCalls);
+
+                        bool? seenWithBody = null;
+                        var recorderWithBody = new RecordingBehavior();
+                        Func<int> interceptedWithBody = Stunt.For<Func<int>>(impl)
+                            .AddBehavior(recorderWithBody)
+                            .AddBehavior((call, next) => { seenWithBody = call.HasImplementation; return next(call); })
+                            .AddBehavior(new TargetBehavior(target))
+                            .ToObject();
+                        Assert.Equal(42, interceptedWithBody());
+                        Assert.True(seenWithBody);
+                        Assert.Single(recorderWithBody.Invocations);
+                        Assert.Equal(0, implCalls);
+
+                        bool? seenWithoutBody = null;
+                        var recorderWithoutBody = new RecordingBehavior();
+                        Func<int> interceptedWithoutBody = Stunt.For<Func<int>>()
+                            .AddBehavior(recorderWithoutBody)
+                            .AddBehavior((call, next) => { seenWithoutBody = call.HasImplementation; return next(call); }, call => !call.MethodBase.IsConstructor)
+                            .AddBehavior(new TargetBehavior(target))
+                            .ToObject();
+                        Assert.Equal(42, interceptedWithoutBody());
+                        Assert.False(seenWithoutBody);
+                        Assert.Single(recorderWithoutBody.Invocations, i => !i.Invocation.MethodBase.IsConstructor);
+
+                        var builderRecorder = new RecordingBehavior();
+                        Func<int> builderIntercepted = Stunt.Builder()
+                            .AddBehavior(builderRecorder)
+                            .Forward<Func<int>>(target)
+                            .Build<Func<int>>();
+                        Assert.Equal(42, builderIntercepted());
+                        Assert.Single(builderRecorder.Invocations, i => !i.Invocation.MethodBase.IsConstructor);
+
+                        // 2. Argument edits and ref/out write-backs to and from target delegate
+                        var transformImplCalls = 0;
+                        Transform transformImpl = (int seed, ref int factor, out int total) =>
+                        {
+                            transformImplCalls++;
+                            total = -1;
+                            return -1;
+                        };
+                        Transform transformTarget = (int seed, ref int factor, out int total) =>
+                        {
+                            total = seed * factor;
+                            factor += 10;
+                            return total + 1;
+                        };
+
+                        foreach (var proxy in new[]
+                        {
+                            Stunt.For<Transform>(transformImpl).AddBehavior(new TargetBehavior(transformTarget)).ToObject(),
+                            Stunt.For<Transform>().AddBehavior(new TargetBehavior(transformTarget)).ToObject(),
+                            Stunt.Builder().Forward<Transform>(transformTarget).Build<Transform>(),
+                        })
+                        {
+                            var factor = 5;
+                            Assert.Equal(11, proxy(2, ref factor, out var total));
+                            Assert.Equal(15, factor);
+                            Assert.Equal(10, total);
+                        }
+
+                        foreach (var proxy in new[]
+                        {
+                            Stunt.For<Transform>(transformImpl)
+                                .AddBehavior((call, next) =>
+                                {
+                                    call.Arguments.SetValue("seed", 7);
+                                    call.Arguments.SetValue("factor", 3);
+                                    return next(call);
+                                })
+                                .AddBehavior(new TargetBehavior(transformTarget))
+                                .ToObject(),
+                            Stunt.For<Transform>()
+                                .AddBehavior((call, next) =>
+                                {
+                                    call.Arguments.SetValue("seed", 7);
+                                    call.Arguments.SetValue("factor", 3);
+                                    return next(call);
+                                }, call => !call.MethodBase.IsConstructor)
+                                .AddBehavior(new TargetBehavior(transformTarget))
+                                .ToObject(),
+                        })
+                        {
+                            var factor = 2;
+                            Assert.Equal(22, proxy(1, ref factor, out var total));
+                            Assert.Equal(13, factor);
+                            Assert.Equal(21, total);
+                        }
+                        Assert.Equal(0, transformImplCalls);
+
+                        // 3. in parameters, ReadOnlySpan<char>, and returned Span<int> with StructRef invalidation
+                        var inImplCalls = 0;
+                        ReadIn inImpl = (in int value) => { inImplCalls++; return -1; };
+                        ReadIn inTarget = (in int value) => value * 3;
+                        var input = 7;
+                        Assert.Equal(21, Stunt.For<ReadIn>(inImpl).AddBehavior(new TargetBehavior(inTarget)).ToObject()(in input));
+                        Assert.Equal(21, Stunt.For<ReadIn>().AddBehavior(new TargetBehavior(inTarget)).ToObject()(in input));
+                        Assert.Equal(21, Stunt.Builder().Forward<ReadIn>(inTarget).Build<ReadIn>()(in input));
+                        Assert.Equal(24, Stunt.For<ReadIn>(inImpl)
+                            .AddBehavior((call, next) => { call.Arguments.SetValue("value", 8); return next(call); })
+                            .AddBehavior(new TargetBehavior(inTarget))
+                            .ToObject()(in input));
+                        Assert.Equal(24, Stunt.For<ReadIn>()
+                            .AddBehavior((call, next) => { call.Arguments.SetValue("value", 8); return next(call); }, call => !call.MethodBase.IsConstructor)
+                            .AddBehavior(new TargetBehavior(inTarget))
+                            .ToObject()(in input));
+                        Assert.Equal(0, inImplCalls);
+
+                        var textImplCalls = 0;
+                        MeasureText textImpl = _ => { textImplCalls++; return -1; };
+                        MeasureText textTarget = text => text.Length;
+                        Assert.Equal(5, Stunt.For<MeasureText>(textImpl).AddBehavior(new TargetBehavior(textTarget)).ToObject()("hello".AsSpan()));
+                        Assert.Equal(5, Stunt.For<MeasureText>().AddBehavior(new TargetBehavior(textTarget)).ToObject()("hello".AsSpan()));
+
+                        foreach (var withBody in new[] { true, false })
+                        {
+                            ReadOnlySpanRef<char>? textHolder = null;
+                            var measureRef = withBody ? Stunt.For<MeasureText>(textImpl) : Stunt.For<MeasureText>();
+                            MeasureText measure = measureRef
+                                .AddBehavior((call, next) =>
+                                {
+                                    textHolder = (ReadOnlySpanRef<char>)call.Arguments.GetValue("text")!;
+                                    Assert.Equal(5, textHolder.Value.Length);
+                                    return next(call);
+                                }, call => !call.MethodBase.IsConstructor)
+                                .AddBehavior(new TargetBehavior(textTarget))
+                                .ToObject();
+                            Assert.Equal(5, measure("hello".AsSpan()));
+                            Assert.Throws<InvalidOperationException>(() => { _ = textHolder!.Value.Length; });
+                        }
+                        Assert.Equal(0, textImplCalls);
+
+                        var sliceImplCalls = 0;
+                        SliceSpan sliceImpl = (_, _) => { sliceImplCalls++; return Span<int>.Empty; };
+                        SliceSpan sliceTarget = (data, start) => data[start..];
+                        var sourceData = new[] { 4, 5, 6 };
+
+                        foreach (var proxy in new[]
+                        {
+                            Stunt.For<SliceSpan>(sliceImpl).AddBehavior(new TargetBehavior(sliceTarget)).ToObject(),
+                            Stunt.For<SliceSpan>().AddBehavior(new TargetBehavior(sliceTarget)).ToObject(),
+                        })
+                        {
+                            var slice = proxy(sourceData, 1);
+                            Assert.Equal(2, slice.Length);
+                            Assert.Equal(5, slice[0]);
+                            Assert.Equal(6, slice[1]);
+                        }
+
+                        foreach (var withBody in new[] { true, false })
+                        {
+                            SpanRef<int>? argHolder = null;
+                            SpanRef<int>? retHolder = null;
+                            var sliceRef = withBody ? Stunt.For<SliceSpan>(sliceImpl) : Stunt.For<SliceSpan>();
+                            SliceSpan slice = sliceRef
+                                .AddBehavior((call, next) =>
+                                {
+                                    argHolder = (SpanRef<int>)call.Arguments.GetValue("data")!;
+                                    Assert.Equal(3, argHolder.Value.Length);
+                                    var ret = next(call);
+                                    retHolder = (SpanRef<int>)ret.ReturnValue!;
+                                    Assert.Equal(2, retHolder.Value.Length);
+                                    Assert.Equal(5, retHolder.Value[0]);
+                                    return ret;
+                                }, call => !call.MethodBase.IsConstructor)
+                                .AddBehavior(new TargetBehavior(sliceTarget))
+                                .ToObject();
+                            var resultSlice = slice(sourceData, 1);
+                            Assert.Equal(2, resultSlice.Length);
+                            Assert.Equal(5, resultSlice[0]);
+                            Assert.Equal(6, resultSlice[1]);
+                            Assert.Throws<InvalidOperationException>(() => { _ = argHolder!.Value.Length; });
+                            Assert.Throws<InvalidOperationException>(() => { _ = retHolder!.Value.Length; });
+                        }
+                        Assert.Equal(0, sliceImplCalls);
+
+                        // 4. >16 parameters forward to target delegate (with and without initial implementation)
+                        var manyImplCalls = 0;
+                        Many manyImpl = (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17) =>
+                        {
+                            manyImplCalls++;
+                            return -1;
+                        };
+                        Many manyTarget = (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17)
+                            => a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15 + a16 + a17;
+
+                        foreach (var withBody in new[] { true, false })
+                        {
+                            Many soleMany = (withBody ? Stunt.For<Many>(manyImpl) : Stunt.For<Many>())
+                                .AddBehavior(new TargetBehavior(manyTarget))
+                                .ToObject();
+                            Assert.Equal(153, soleMany(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17));
+
+                            Many interceptedMany = (withBody ? Stunt.For<Many>(manyImpl) : Stunt.For<Many>())
+                                .AddBehavior((call, next) => { call.Arguments.SetValue("a17", 100); return next(call); }, call => !call.MethodBase.IsConstructor)
+                                .AddBehavior(new TargetBehavior(manyTarget))
+                                .ToObject();
+                            Assert.Equal(236, interceptedMany(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17));
+                        }
+                        Assert.Equal(0, manyImplCalls);
+
+                        // 5. Delegate parameters named (int target, int invocation)
+                        var collidingImplCalls = 0;
+                        CollidingNames collidingImpl = (_, _) => { collidingImplCalls++; return -1; };
+                        CollidingNames collidingTarget = (targetArg, invocationArg) => targetArg * 10 + invocationArg;
+
+                        foreach (var withBody in new[] { true, false })
+                        {
+                            CollidingNames soleColliding = (withBody ? Stunt.For<CollidingNames>(collidingImpl) : Stunt.For<CollidingNames>())
+                                .AddBehavior(new TargetBehavior(collidingTarget))
+                                .ToObject();
+                            Assert.Equal(34, soleColliding(3, 4));
+
+                            CollidingNames interceptedColliding = (withBody ? Stunt.For<CollidingNames>(collidingImpl) : Stunt.For<CollidingNames>())
+                                .AddBehavior((call, next) =>
+                                {
+                                    call.Arguments.SetValue("target", 5);
+                                    call.Arguments.SetValue("invocation", 6);
+                                    return next(call);
+                                }, call => !call.MethodBase.IsConstructor)
+                                .AddBehavior(new TargetBehavior(collidingTarget))
+                                .ToObject();
+                            Assert.Equal(56, interceptedColliding(3, 4));
+                        }
+                        Assert.Equal(0, collidingImplCalls);
+
+                        // 6. TargetBehavior(() => null) falls back to implementation or throws NotImplementedException
+                        Func<int> nullTargetSoleWithBody = Stunt.For<Func<int>>(() => 7)
+                            .AddBehavior(new TargetBehavior(() => null))
+                            .ToObject();
+                        Assert.Equal(7, nullTargetSoleWithBody());
+
+                        var fallbackRecorder = new RecordingBehavior();
+                        Func<int> nullTargetInterceptedWithBody = Stunt.For<Func<int>>(() => 7)
+                            .AddBehavior(fallbackRecorder)
+                            .AddBehavior(new TargetBehavior(() => null))
+                            .ToObject();
+                        Assert.Equal(7, nullTargetInterceptedWithBody());
+                        Assert.Single(fallbackRecorder.Invocations);
+
+                        Func<int> nullTargetSoleWithoutBody = Stunt.For<Func<int>>()
+                            .AddBehavior(new TargetBehavior(() => null))
+                            .ToObject();
+                        Assert.Throws<NotImplementedException>(() => nullTargetSoleWithoutBody());
+
+                        Func<int> nullTargetInterceptedWithoutBody = Stunt.For<Func<int>>()
+                            .AddBehavior(new RecordingBehavior())
+                            .AddBehavior(new TargetBehavior(() => null))
+                            .ToObject();
+                        Assert.Throws<NotImplementedException>(() => nullTargetInterceptedWithoutBody());
+
+                        // 7. Dynamic parameter and return delegates (by-value and ref)
+                        DynEcho dynEchoTarget = value => (object)($"{value}!");
+                        DynTransform dynTransformTarget = (dynamic seed, ref dynamic state) =>
+                        {
+                            state = $"{state}:{seed}";
+                            return state;
+                        };
+                        foreach (var withBody in new[] { true, false })
+                        {
+                            DynEcho dynEcho = (withBody ? Stunt.For<DynEcho>(_ => "wrong") : Stunt.For<DynEcho>())
+                                .AddBehavior((call, next) => { call.Arguments.SetValue("value", "ok"); return next(call); }, call => !call.MethodBase.IsConstructor)
+                                .AddBehavior(new TargetBehavior(dynEchoTarget))
+                                .ToObject();
+                            Assert.Equal("ok!", (string)dynEcho("in"));
+
+                            DynTransform dynTransform = (withBody
+                                ? Stunt.For<DynTransform>((dynamic s, ref dynamic st) => "wrong")
+                                : Stunt.For<DynTransform>())
+                                .AddBehavior((call, next) =>
+                                {
+                                    call.Arguments.SetValue("seed", "next");
+                                    return next(call);
+                                }, call => !call.MethodBase.IsConstructor)
+                                .AddBehavior(new TargetBehavior(dynTransformTarget))
+                                .ToObject();
+                            dynamic dynState = "start";
+                            Assert.Equal("start:next", (string)dynTransform("in", ref dynState));
+                            Assert.Equal("start:next", (string)dynState);
+                        }
+
+                        return true;
+                    }
+                }
+                """);
+
+            Assert.True(result);
         }
 
         [Theory(Skip = "Release review phase 3 - SupportInitAccessors")]

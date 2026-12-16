@@ -124,21 +124,30 @@ namespace Stunts.Processors
                 invalidate.Add(Invalidate(slot + "Ref", slotRef));
             }
 
-            var body = new List<StatementSyntax>();
+            // The invoker runs the implementation on the stunt and the target delegate on any other
+            // target, so it goes with the invocation whether the stunt has an implementation or not.
+            // It is declared after the return slot, which it captures.
+            var invoker = prefix + "invoker";
+            var body = new List<StatementSyntax>
+            {
+                Typed(ParseTypeName("global::Stunts.InvokeHandler"), invoker, ReturnsByRef(invoke)
+                    ? ForwardingEmitter.RefReturnLambda(prefix + "target", prefix + "invocation")
+                    : ImplementationLambda(invoke, delegateType, method, prefix)),
+            };
             if (!writesBack && returned == null)
             {
                 body.Add(IfStatement(
                     ImplementationIsNull(),
-                    Block(PipelineCall(invoke, withImplementation: false, method, prefix)),
-                    ElseClause(Block(PipelineCall(invoke, withImplementation: true, method, prefix)))));
+                    Block(PipelineCall(invoke, hasImplementation: false, method, prefix, invoker)),
+                    ElseClause(Block(PipelineCall(invoke, hasImplementation: true, method, prefix, invoker)))));
             }
             else
             {
                 var result = prefix + "result";
                 body.Add(Var(result, ConditionalExpression(
                     ImplementationIsNull(),
-                    PipelineInvoke(invoke, withImplementation: false, method, prefix),
-                    PipelineInvoke(invoke, withImplementation: true, method, prefix))));
+                    PipelineInvoke(invoke, hasImplementation: false, method, prefix, invoker),
+                    PipelineInvoke(invoke, hasImplementation: true, method, prefix, invoker))));
 
                 foreach (var parameter in parameters.Where(WritesBack))
                 {
@@ -193,9 +202,9 @@ namespace Stunts.Processors
                 .WithBody(Block(statements));
         }
 
-        static StatementSyntax PipelineCall(IMethodSymbol invoke, bool withImplementation, string method, string prefix)
+        static StatementSyntax PipelineCall(IMethodSymbol invoke, bool hasImplementation, string method, string prefix, string invoker)
         {
-            var create = Argument(CreateInvocation(invoke, withImplementation, method, prefix));
+            var create = Argument(CreateInvocation(invoke, hasImplementation, method, prefix, invoker));
             var pipeline = Dot(ThisExpression(), "pipeline");
             if (invoke.ReturnsVoid)
                 return ExpressionStatement(Call(Dot(pipeline, "Execute"), create));
@@ -207,24 +216,40 @@ namespace Stunts.Processors
                 : Call(Generic(pipeline, "Execute", type), create));
         }
 
-        static ExpressionSyntax PipelineInvoke(IMethodSymbol invoke, bool withImplementation, string method, string prefix)
+        static ExpressionSyntax PipelineInvoke(IMethodSymbol invoke, bool hasImplementation, string method, string prefix, string invoker)
             => Call(
                 Dot(Dot(ThisExpression(), "pipeline"), "Invoke"),
-                Argument(CreateInvocation(invoke, withImplementation, method, prefix)),
+                Argument(CreateInvocation(invoke, hasImplementation, method, prefix, invoker)),
                 Argument(LiteralExpression(SyntaxKind.TrueLiteralExpression)));
 
-        static ExpressionSyntax CreateInvocation(IMethodSymbol invoke, bool withImplementation, string method, string prefix)
+        // Without an implementation, the invocation says so through the constructor that takes
+        // hasImplementation, which the Create overloads do not have, as in CSharpRewrite.
+        static ExpressionSyntax CreateInvocation(IMethodSymbol invoke, bool hasImplementation, string method, string prefix, string invoker)
         {
             var arguments = new List<ArgumentSyntax>
             {
                 Argument(ThisExpression()),
                 Argument(IdentifierName(method)),
+                Argument(IdentifierName(invoker)),
             };
-            if (withImplementation)
-                arguments.Add(Argument(ImplementationLambda(invoke, method, prefix)));
 
-            var values = invoke.Parameters.Select((parameter, index) =>
-                MemberScaffold.Holder(parameter.Type) == null ? Name(parameter) : IdentifierName(HolderName(prefix, index))).ToArray();
+            var values = invoke.Parameters.Select((parameter, index) => Value(parameter, index, prefix)).ToArray();
+            if (!hasImplementation)
+            {
+                // => new ArgumentCollection(), ArgumentCollection.Create(method.GetParameters(), ...),
+                // or new ArgumentCollection(method.GetParameters()) { ... } past 16 arguments.
+                arguments.Add(Argument(values.Length switch
+                {
+                    0 => ObjectCreationExpression(IdentifierName("ArgumentCollection")).WithArgumentList(ArgumentList()),
+                    > 16 => ArgumentValues(invoke, method, values),
+                    _ => Call(Dot(IdentifierName("ArgumentCollection"), "Create"),
+                        new[] { Argument(Call(Dot(IdentifierName(method), "GetParameters"))) }
+                            .Concat(values.Select(value => Argument(value))).ToArray()),
+                }));
+                arguments.Add(Argument(LiteralExpression(SyntaxKind.FalseLiteralExpression)));
+                return ObjectCreationExpression(IdentifierName("MethodInvocation"))
+                    .WithArgumentList(ArgumentList(SeparatedList(arguments)));
+            }
 
             // MethodInvocation.Create has no overload past 16 arguments, as in CSharpRewrite.
             if (values.Length > 16)
@@ -238,12 +263,40 @@ namespace Stunts.Processors
             return Call(Dot(IdentifierName("MethodInvocation"), "Create"), arguments.ToArray());
         }
 
-        static LambdaExpressionSyntax ImplementationLambda(IMethodSymbol invoke, string method, string prefix)
+        // What the invocation carries for a parameter: its holder, or its value. A dynamic value
+        // goes as object, or the call that receives it would be dynamically dispatched (CS1973).
+        static ExpressionSyntax Value(IParameterSymbol parameter, int index, string prefix)
         {
-            if (ReturnsByRef(invoke))
-                return ForwardingEmitter.RefReturnLambda(prefix + "target", prefix + "invocation");
+            if (MemberScaffold.Holder(parameter.Type) != null)
+                return IdentifierName(HolderName(prefix, index));
 
-            var statements = new List<StatementSyntax>();
+            return parameter.Type.TypeKind == TypeKind.Dynamic
+                ? CastExpression(PredefinedType(Token(SyntaxKind.ObjectKeyword)), Name(parameter))
+                : Name(parameter);
+        }
+
+        // Runs the member on the invocation target: the implementation on the stunt itself, which
+        // throws when there is none, and the target delegate on any other target.
+        // The arguments come from the invocation, where a behavior may have changed them.
+        static LambdaExpressionSyntax ImplementationLambda(IMethodSymbol invoke, TypeSyntax delegateType, string method, string prefix)
+        {
+            var target = prefix + "target";
+            var invocation = prefix + "invocation";
+            var callee = prefix + "callee";
+
+            // => var callee = object.ReferenceEquals(target, this)
+            //        ? (this.implementation ?? throw new NotImplementedException()) : (TDelegate)target;
+            var statements = new List<StatementSyntax>
+            {
+                Var(callee, ConditionalExpression(
+                    ForwardingEmitter.IsStuntTarget(target),
+                    ParenthesizedExpression(BinaryExpression(
+                        SyntaxKind.CoalesceExpression,
+                        Dot(ThisExpression(), "implementation"),
+                        ThrowExpression(ObjectCreationExpression(ParseTypeName("global::System.NotImplementedException"))
+                            .WithArgumentList(ArgumentList())))),
+                    CastExpression(delegateType, IdentifierName(target)))),
+            };
             var arguments = new List<ArgumentSyntax>();
             var copyBack = new List<StatementSyntax>();
             var writesBack = invoke.Parameters.Any(WritesBack);
@@ -251,7 +304,7 @@ namespace Stunts.Processors
             {
                 var parameter = invoke.Parameters[index];
                 var local = prefix + "p" + index;
-                statements.Add(Typed(CarriedType(parameter.Type), local, Read("invocation", "Arguments", parameter)));
+                statements.Add(Typed(CarriedType(parameter.Type), local, Read(invocation, "Arguments", parameter)));
 
                 var holder = MemberScaffold.Holder(parameter.Type);
                 ExpressionSyntax value = IdentifierName(local);
@@ -281,7 +334,11 @@ namespace Stunts.Processors
             }
 
             var returned = MemberScaffold.Holder(invoke.ReturnType);
-            ExpressionSyntax call = Call(Dot(ThisExpression(), "implementation"), arguments.ToArray());
+            ExpressionSyntax call = Call(IdentifierName(callee), arguments.ToArray());
+            // CreateValueReturn is an extension: a dynamic result cannot select it (CS1973).
+            if (invoke.ReturnType.TypeKind == TypeKind.Dynamic)
+                call = CastExpression(PredefinedType(Token(SyntaxKind.ObjectKeyword)), call);
+
             if (invoke.ReturnsVoid)
             {
                 statements.Add(ExpressionStatement(call));
@@ -307,14 +364,14 @@ namespace Stunts.Processors
 
             if (invoke.ReturnsVoid && !writesBack)
             {
-                statements.Add(ReturnStatement(Call(Dot(IdentifierName("invocation"), "CreateReturn"))));
+                statements.Add(ReturnStatement(Call(Dot(IdentifierName(invocation), "CreateReturn"))));
             }
             else if (!writesBack)
             {
                 statements.Add(ReturnStatement(Call(
-                    Dot(IdentifierName("invocation"), "CreateValueReturn"),
+                    Dot(IdentifierName(invocation), "CreateValueReturn"),
                     Argument(call),
-                    Argument(Dot(IdentifierName("invocation"), "Arguments")))));
+                    Argument(Dot(IdentifierName(invocation), "Arguments")))));
             }
             else
             {
@@ -322,7 +379,7 @@ namespace Stunts.Processors
                     ? LiteralExpression(SyntaxKind.NullLiteralExpression)
                     : call;
                 statements.Add(ReturnStatement(Call(
-                    Dot(IdentifierName("invocation"), "CreateValueReturn"),
+                    Dot(IdentifierName(invocation), "CreateValueReturn"),
                     Argument(value),
                     Argument(ArgumentValues(invoke, method, invoke.Parameters.Select((_, index) => IdentifierName(prefix + "p" + index)).ToArray())))));
             }
@@ -330,8 +387,8 @@ namespace Stunts.Processors
             return ParenthesizedLambdaExpression()
                 .WithParameterList(ParameterList(SeparatedList(new[]
                 {
-                    Parameter(Identifier("target")),
-                    Parameter(Identifier("invocation")),
+                    Parameter(Identifier(target)),
+                    Parameter(Identifier(invocation)),
                 })))
                 .WithBody(Block(statements));
         }
@@ -369,7 +426,7 @@ namespace Stunts.Processors
         static ExpressionSyntax ReturnValue(string result, ITypeSymbol type)
             => Call(
                 Dot(IdentifierName(result), nameof(MethodReturnExtensions.GetReturnValue)),
-                Argument(TypeOfExpression(MemberScaffold.TypeName(type))));
+                Argument(TypeOfExpression(ValueType(type))));
 
         // => ((Holder)result.GetReturnValue(typeof(T))!)
         static ExpressionSyntax HeldReturn(string result, ITypeSymbol type)
@@ -402,9 +459,13 @@ namespace Stunts.Processors
                 : CSharpRewrite.HolderType(MemberScaffold.TypeName(type));
 
         // A nullable value type stays as declared: a local of the underlying type cannot hold null,
-        // or go to a ref or out parameter. A nullable reference type loses its annotation.
+        // or go to a ref or out parameter. A nullable reference type loses its annotation. A dynamic
+        // value is carried as object, which converts by identity and passes to a dynamic parameter
+        // (by reference too) without dispatching the call dynamically.
         static TypeSyntax ValueType(ITypeSymbol type)
-            => MemberScaffold.TypeName(IsNullableValue(type) ? type : type.WithNullableAnnotation(NullableAnnotation.None));
+            => type.TypeKind == TypeKind.Dynamic
+                ? PredefinedType(Token(SyntaxKind.ObjectKeyword))
+                : MemberScaffold.TypeName(IsNullableValue(type) ? type : type.WithNullableAnnotation(NullableAnnotation.None));
 
         static bool IsNullableValue(ITypeSymbol type)
             => type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
