@@ -62,18 +62,21 @@ namespace Stunts
                 else
                     mixinOptions.AddDelegateTypeMixin(baseType);
                 var invoke = baseType.GetMethod("Invoke");
-                var proxy = CreatePipeline(CreateProxy(typeof(object), implementedInterfaces, Array.Empty<object>(), mixinOptions, () => new DynamicStuntInterceptor(implementation == null, invoke)));
+                var proxy = CreatePipeline(CreateProxy(typeof(object), implementedInterfaces, Array.Empty<object>(), mixinOptions, () => new DynamicStuntInterceptor(
+                    implementation == null, invoke, generator.ProxyBuilder.CreateClassProxyType(typeof(object), implementedInterfaces, mixinOptions))));
                 return Delegate.CreateDelegate(baseType, proxy, proxy.GetType().GetMethod("Invoke"));
             }
             else
             {
-                return CreatePipeline(CreateProxy(baseType, implementedInterfaces, constructorArguments!, options, () => new DynamicStuntInterceptor(notImplemented: false)));
+                return CreatePipeline(CreateProxy(baseType, implementedInterfaces, constructorArguments!, options, () => new DynamicStuntInterceptor(
+                    notImplemented: false, proxyType: generator.ProxyBuilder.CreateClassProxyType(baseType, implementedInterfaces, options))));
             }
         }
 
-        // The interceptor creates the pipeline on its first call, which the IStunt.Behaviors getter is.
-        // Calling it here creates the pipeline while the BehaviorPipelineFactory of the caller is current,
-        // as a compiled stunt does in its constructor (StuntBuilder and StuntReference set an ambient one).
+        // The default interceptor creates the pipeline before the proxy is constructed. An interceptor that
+        // a derived CreateProxy supplies creates it on its first call, which the IStunt.Behaviors getter is:
+        // calling it here does so while the BehaviorPipelineFactory of the caller is current (StuntBuilder
+        // and StuntReference set an ambient one).
         static object CreatePipeline(object proxy)
         {
             _ = ((IStunt)proxy).Behaviors;

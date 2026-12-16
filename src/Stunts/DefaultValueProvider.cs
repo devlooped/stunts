@@ -94,10 +94,13 @@ namespace Stunts
             // If type is by ref, we need to get the actual element type of the ref. 
             // i.e. Object[]& has ElementType = Object[]
             var valueType = type.IsByRef && type.HasElementType ? type.GetElementType()! : type;
-            var typeKey = valueType.IsArray ? typeof(Array) : valueType;
 
             // Try get a handler with the concrete type first.
-            if (factories.TryGetValue(typeKey, out var factory))
+            if (factories.TryGetValue(valueType, out var factory))
+                return factory.Invoke(valueType);
+
+            // Fallback to getting one for the array family, if available.
+            if (valueType.IsArray && factories.TryGetValue(typeof(Array), out factory))
                 return factory.Invoke(valueType);
 
             // Fallback to getting one for the generic type, if available

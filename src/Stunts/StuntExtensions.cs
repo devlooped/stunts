@@ -138,11 +138,11 @@ namespace Stunts
 
         static IStuntBehavior CreateBehavior<TStunt>(TStunt stunt, Func<IStuntBehavior> factory)
             where TStunt : IStunt
-            // A live pipeline gets the factory's instance right away; a stunt that has
-            // not been constructed yet registers the factory for pipeline seeding.
-            => stunt.Behaviors is BehaviorsCollection
-                ? factory() ?? throw new InvalidOperationException(ThisAssembly.Strings.BehaviorFactoryReturnedNull)
-                : new BehaviorFactory(factory);
+            // Only an explicit pending registration list defers factory execution to pipeline seeding;
+            // a live pipeline or hand-written IStunt list gets the factory's instance right away.
+            => stunt.Behaviors is BehaviorPipeline.PendingBehaviors
+                ? new BehaviorFactory(factory)
+                : factory() ?? throw new InvalidOperationException(ThisAssembly.Strings.BehaviorFactoryReturnedNull);
 
         /// <summary>
         /// Adds a behavior of the given type to a stunt, creating a new instance

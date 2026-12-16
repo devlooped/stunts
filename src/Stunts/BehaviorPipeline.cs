@@ -58,6 +58,12 @@ namespace Stunts
             => behaviors = new BehaviorsCollection();
 
         /// <summary>
+        /// Creates a pending behavior registration list for a builder or an unconstructed stunt reference.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static IList<IStuntBehavior> CreatePending() => new PendingBehaviors();
+
+        /// <summary>
         /// Materializes behavior registrations into the behavior instances for one
         /// pipeline seeding.
         /// </summary>
@@ -166,6 +172,10 @@ namespace Stunts
             return invocation.HasImplementation
                 ? invocation.CreateInvokeReturn()
                 : throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(MethodInvocation.FormatSignature(invocation.MethodBase)));
+        }
+
+        internal sealed class PendingBehaviors : List<IStuntBehavior>
+        {
         }
     }
 }

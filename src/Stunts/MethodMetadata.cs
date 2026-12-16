@@ -20,6 +20,7 @@ namespace Stunts
             Parameters = new ParameterList(parameters);
 
             var byRefCount = 0;
+            var outputCount = 0;
             var hasOut = false;
             for (var i = 0; i < parameters.Length; i++)
             {
@@ -28,6 +29,8 @@ namespace Stunts
                     hasOut = true;
                 if (p.ParameterType.IsByRef || p.IsOut)
                     byRefCount++;
+                if (p.ParameterType.IsByRef && (!p.IsIn || p.IsOut))
+                    outputCount++;
             }
 
             HasOut = hasOut;
@@ -48,6 +51,23 @@ namespace Stunts
                 }
                 ByRefOrOutIndices = indices;
             }
+
+            if (outputCount == 0)
+            {
+                OutputIndices = Array.Empty<int>();
+            }
+            else
+            {
+                var outputs = new int[outputCount];
+                var slot = 0;
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    var p = parameters[i];
+                    if (p.ParameterType.IsByRef && (!p.IsIn || p.IsOut))
+                        outputs[slot++] = i;
+                }
+                OutputIndices = outputs;
+            }
         }
 
         public ParameterList Parameters { get; }
@@ -57,6 +77,8 @@ namespace Stunts
         public bool HasOut { get; }
 
         public int[] ByRefOrOutIndices { get; }
+
+        public int[] OutputIndices { get; }
 
         public static MethodMetadata Get(MethodBase method)
             => cache.GetValue(method, static m => new MethodMetadata(m));

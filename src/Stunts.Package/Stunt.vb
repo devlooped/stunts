@@ -10,6 +10,7 @@ Imports System.Collections.Generic
 Imports System.Diagnostics.CodeAnalysis
 Imports System.Reflection
 Imports System.Runtime.CompilerServices
+Imports System.Threading
 
 Namespace Global.Stunts
 
@@ -33,7 +34,8 @@ Namespace Global.Stunts
 
         Private ReadOnly lazy As Lazy(Of T)
         ' Behaviors configured before the stunt exists. Construction copies them into the pipeline.
-        Private ReadOnly behaviorList As IList(Of IStuntBehavior) = New List(Of IStuntBehavior)()
+        Private ReadOnly behaviorList As IList(Of IStuntBehavior) = BehaviorPipeline.CreatePending()
+        Private ReadOnly interfaces As Type()
         Private stunt As IStunt
 
         ''' <summary>
@@ -43,11 +45,20 @@ Namespace Global.Stunts
         ''' <param name="value">The deferred stunt of type <typeparamref name="T"/>.</param>
         ''' <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is <see langword="Nothing"/>.</exception>
         Public Sub New(ByVal value As Lazy(Of T))
+            Me.New(value, Array.Empty(Of Type)())
+        End Sub
+
+        ''' <summary>
+        ''' Initializes a new instance of <see cref="StuntReference(Of T)"/> that constructs the stunt
+        ''' on the first <see cref="ToObject"/> call, with the additional interfaces it implements.
+        ''' </summary>
+        Friend Sub New(ByVal value As Lazy(Of T), ByVal interfaces As Type())
             If value Is Nothing Then
                 Throw New ArgumentNullException(NameOf(value))
             End If
 
             lazy = value
+            Me.interfaces = interfaces
         End Sub
 
         ''' <summary>
@@ -91,7 +102,7 @@ Namespace Global.Stunts
                 ' Capture the current factory first: the ambient scope below hides it,
                 ' and an unconfigured reference should still construct with that factory.
                 Dim fallback = BehaviorPipelineFactory.Default
-                Using BehaviorPipelineFactory.UseAmbient(New ReferencePipelineFactory(behaviorList, fallback))
+                Using BehaviorPipelineFactory.UseAmbient(New ReferencePipelineFactory(behaviorList, interfaces, fallback))
                     Dim created = lazy.Value
                     stunt = Unwrap(created)
                     Return created
@@ -154,15 +165,22 @@ Namespace Global.Stunts
             Implements IBehaviorPipelineFactory
 
             Private ReadOnly behaviors As IList(Of IStuntBehavior)
+            Private ReadOnly interfaces As Type()
             Private ReadOnly fallback As IBehaviorPipelineFactory
+            Private consumed As Integer
 
-            Public Sub New(ByVal behaviors As IList(Of IStuntBehavior), ByVal fallback As IBehaviorPipelineFactory)
+            Public Sub New(ByVal behaviors As IList(Of IStuntBehavior), ByVal interfaces As Type(), ByVal fallback As IBehaviorPipelineFactory)
                 Me.behaviors = behaviors
+                Me.interfaces = interfaces
                 Me.fallback = fallback
             End Sub
 
+            ' Seeds the requested stunt once. Any other stunt created meanwhile (by the lazy factory, a base
+            ' constructor or a behavior factory) gets its pipeline from the factory current before this one.
             Public Function CreatePipeline(Of TStunt)() As BehaviorPipeline Implements IBehaviorPipelineFactory.CreatePipeline
-                If behaviors.Count = 0 Then
+                If Not Global.Stunts.Stunt.IsRequested(GetType(TStunt), GetType(T), interfaces) OrElse
+                    Interlocked.Exchange(consumed, 1) <> 0 OrElse
+                    behaviors.Count = 0 Then
                     Return fallback.CreatePipeline(Of TStunt)()
                 End If
 
@@ -198,7 +216,7 @@ Namespace Global.Stunts
             End Get
         End Property
 
-        Private ReadOnly behaviorList As IList(Of IStuntBehavior) = New List(Of IStuntBehavior)
+        Private ReadOnly behaviorList As IList(Of IStuntBehavior) = BehaviorPipeline.CreatePending()
         Private ReadOnly forwards As List(Of ForwardRegistration) = New List(Of ForwardRegistration)()
 
         ''' <summary>
@@ -277,7 +295,10 @@ Namespace Global.Stunts
                 behaviors.Add(registration.CreateBehavior())
             End If
 
-            Using BehaviorPipelineFactory.UseAmbient(New BuilderPipelineFactory(behaviors))
+            ' Capture the current factory first: the ambient scope below hides it, and stunts other
+            ' than the requested one still get their pipeline from it.
+            Dim fallback = BehaviorPipelineFactory.Default
+            Using BehaviorPipelineFactory.UseAmbient(New BuilderPipelineFactory(behaviors, GetType(T), interfaces, fallback))
                 Return Stunt.Create(Of T)(constructorArgs, interfaces)
             End Using
         End Function
@@ -285,7 +306,7 @@ Namespace Global.Stunts
         Private Function Match(ByVal primary As Type, ByVal interfaces As Type()) As ForwardRegistration
             Dim found As ForwardRegistration = Nothing
             For Each candidate In forwards
-                If Not AssignableToAll(candidate.Type, primary, interfaces) Then
+                If Not Stunt.AssignableToAll(candidate.Type, primary, interfaces) Then
                     Continue For
                 End If
 
@@ -297,20 +318,6 @@ Namespace Global.Stunts
             Next
 
             Return found
-        End Function
-
-        Private Shared Function AssignableToAll(ByVal candidate As Type, ByVal primary As Type, ByVal interfaces As Type()) As Boolean
-            If Not primary.IsAssignableFrom(candidate) Then
-                Return False
-            End If
-
-            For Each iface In interfaces
-                If Not iface.IsAssignableFrom(candidate) Then
-                    Return False
-                End If
-            Next
-
-            Return True
         End Function
 
         ''' <summary>
@@ -450,14 +457,28 @@ Namespace Global.Stunts
             Implements IBehaviorPipelineFactory
 
             Private ReadOnly behaviors As IEnumerable(Of IStuntBehavior)
+            Private ReadOnly primary As Type
+            Private ReadOnly interfaces As Type()
+            Private ReadOnly fallback As IBehaviorPipelineFactory
+            Private consumed As Integer
 
-            Public Sub New(ByVal behaviors As IEnumerable(Of IStuntBehavior))
+            Public Sub New(ByVal behaviors As IEnumerable(Of IStuntBehavior), ByVal primary As Type, ByVal interfaces As Type(), ByVal fallback As IBehaviorPipelineFactory)
                 Me.behaviors = behaviors
+                Me.primary = primary
+                Me.interfaces = interfaces
+                Me.fallback = fallback
             End Sub
 
+            ' Seeds the requested stunt once. Any other stunt created meanwhile (by a base constructor or a
+            ' behavior factory) gets its pipeline from the factory current before this one.
             ' The pipeline copies the behaviors, so later builder changes don't affect created stunts.
             ' Behavior factories and ICloneable behaviors are materialized into per-pipeline instances.
             Public Function CreatePipeline(Of TStunt)() As BehaviorPipeline Implements IBehaviorPipelineFactory.CreatePipeline
+                If Not Stunt.IsRequested(GetType(TStunt), primary, interfaces) OrElse
+                    Interlocked.Exchange(consumed, 1) <> 0 Then
+                    Return fallback.CreatePipeline(Of TStunt)()
+                End If
+
                 Return New BehaviorPipeline(BehaviorPipeline.Materialize(behaviors))
             End Function
         End Class
@@ -475,13 +496,34 @@ Namespace Global.Stunts
             Return DirectCast(StuntFactory.GetFactory(GetType(Stunt).Assembly).CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
         End Function
 
+        ' Whether the candidate is assignable to the primary type and every additional interface.
+        Friend Shared Function AssignableToAll(ByVal candidate As Type, ByVal primary As Type, ByVal interfaces As Type()) As Boolean
+            If Not primary.IsAssignableFrom(candidate) Then
+                Return False
+            End If
+
+            For Each iface In interfaces
+                If Not iface.IsAssignableFrom(candidate) Then
+                    Return False
+                End If
+            Next
+
+            Return True
+        End Function
+
+        ' Whether a pipeline requested for the stunt type belongs to the stunt asked for. A delegate
+        ' stunt is the generated class the delegate binds, which implements none of the requested types.
+        Friend Shared Function IsRequested(ByVal candidate As Type, ByVal primary As Type, ByVal interfaces As Type()) As Boolean
+            Return GetType([Delegate]).IsAssignableFrom(primary) OrElse AssignableToAll(candidate, primary, interfaces)
+        End Function
+
 #If NET5_0_OR_GREATER Then
         <UnconditionalSuppressMessage("Trimming", "IL2091", Justification:="Lazy(Of TResult) always receives a factory and never activates TResult through its default constructor.")>
-        Private Shared Function Defer(Of TResult)(ByVal factory As Func(Of TResult)) As StuntReference(Of TResult)
+        Private Shared Function Defer(Of TResult)(ByVal factory As Func(Of TResult), ParamArray interfaces As Type()) As StuntReference(Of TResult)
 #Else
-        Private Shared Function Defer(Of TResult)(ByVal factory As Func(Of TResult)) As StuntReference(Of TResult)
+        Private Shared Function Defer(Of TResult)(ByVal factory As Func(Of TResult), ParamArray interfaces As Type()) As StuntReference(Of TResult)
 #End If
-            Return New StuntReference(Of TResult)(New Lazy(Of TResult)(factory))
+            Return New StuntReference(Of TResult)(New Lazy(Of TResult)(factory), interfaces)
         End Function
 
         ''' <summary>
@@ -646,7 +688,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1)), GetType(T1))
         End Function
 
         ''' <summary>
@@ -656,7 +698,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1, T2)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2)), GetType(T1), GetType(T2))
         End Function
 
         ''' <summary>
@@ -666,7 +708,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1, T2, T3)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3)), GetType(T1), GetType(T2), GetType(T3))
         End Function
 
         ''' <summary>
@@ -677,7 +719,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1, T2, T3, T4)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4)), GetType(T1), GetType(T2), GetType(T3), GetType(T4))
         End Function
 
         ''' <summary>
@@ -688,7 +730,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1, T2, T3, T4, T5)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5))
         End Function
 
         ''' <summary>
@@ -699,7 +741,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1, T2, T3, T4, T5, T6)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6))
         End Function
 
         ''' <summary>
@@ -711,7 +753,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1, T2, T3, T4, T5, T6, T7)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7))
         End Function
 
         ''' <summary>
@@ -723,7 +765,7 @@ Namespace Global.Stunts
         ''' </summary>
         <StuntGenerator>
         Public Shared Function [For](Of T, T1, T2, T3, T4, T5, T6, T7, T8)(ParamArray constructorArgs As Object()) As StuntReference(Of T)
-            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7), GetType(T8)))
+            Return Defer(Function() Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7), GetType(T8)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7), GetType(T8))
         End Function
     End Class
 End Namespace

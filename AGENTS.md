@@ -38,10 +38,14 @@ directly, and exposes the stunt via `ToObject()`.
 
 `Stunt.For<T>` passes a `Lazy<T>`. The stunt is constructed on the first `ToObject()` call
 (the implicit conversion calls `ToObject()` too). That call installs the behaviors configured
-so far with `BehaviorPipelineFactory.UseAmbient`, so virtual members invoked from a base
-constructor are intercepted. If none were added, the factory already current at that call is
-used. After construction, `Behaviors` forwards to the stunt's own pipeline. `Stunt.Get<T>`
-still wraps an already constructed instance and forwards `Behaviors` immediately.
+so far (stored in a pending registration list from `BehaviorPipeline.CreatePending()`, so factory
+overloads defer until seeding while live or hand-written `IStunt` lists invoke factories immediately)
+with a one-shot `BehaviorPipelineFactory.UseAmbient` scoped to the requested stunt: virtual members
+invoked on `this` from a base constructor are intercepted, while any nested stunts created during
+construction or factory materialization delegate to the previous ambient/default factory. If no
+behaviors were added, the factory already current at that call is used. After construction,
+`Behaviors` forwards to the stunt's own pipeline. `Stunt.Get<T>` still wraps an already constructed
+instance and forwards `Behaviors` immediately.
 
 An implicit conversion to `T` is also declared, but **C# does not allow user-defined
 conversions to interface types**, so it only kicks in for class and delegate stunts. Since most
@@ -114,21 +118,24 @@ and assembly registrations through the real generator.
 
 ## `StuntBuilder`
 
-`StuntBuilder` (also in `Stunt.cs`/`Stunt.vb`) implements `IStunt`, so the `AddBehavior`/
-`InsertBehavior` extension methods configure the list of behaviors *being built*, returning the
-builder itself for chaining. Its `Build<T>` overloads mirror `Stunt.Of<T>` one to one (including
-the delegate one and the `T1`..`T8` extra interfaces), but wrap the stunt creation in
-`BehaviorPipelineFactory.UseAmbient` with a factory that seeds every new pipeline from the
-builder's behaviors.
+`StuntBuilder` (also in `Stunt.cs`/`Stunt.vb`) implements `IStunt`, using
+`BehaviorPipeline.CreatePending()` so the `AddBehavior`/`InsertBehavior` extension methods
+configure deferred registrations on the builder, returning the builder itself for chaining. Its
+`Build<T>` overloads mirror `Stunt.Of<T>` one to one (including the delegate one and the `T1`..`T8`
+extra interfaces), wrapping stunt creation in a one-shot `BehaviorPipelineFactory.UseAmbient` that
+consumes the seed on the matching stunt before materializing factories and delegates any nested stunt
+creations to the previous factory.
 
-That's the key difference with `Stunt.Of`/`Stunt.For`: the behaviors are already in the pipeline
-when the stunt constructor runs, so they can intercept virtual members invoked from base class
-constructors (`ClassProxyTests.VirtualCallDuringConstructionUsesThePipelineFactory` shows the
-raw ambient-factory version of the same thing).
+That's the key difference with `Stunt.Of`: the behaviors are already in the pipeline when the stunt
+constructor runs, so they can intercept virtual members invoked from base class constructors
+(`ClassProxyTests.VirtualCallDuringConstructionUsesThePipelineFactory` shows the raw ambient-factory
+version of the same thing).
 
-A compiled stunt creates its pipeline in its constructor. A Castle proxy creates it on its first
-intercepted call, so `DynamicStuntFactory.CreateStunt` reads `IStunt.Behaviors` before returning:
-the pipeline then comes from the ambient factory of the builder or the reference too.
+A compiled stunt creates its pipeline in its field initializer before the base constructor runs.
+`DynamicStuntFactory.CreateStunt` passes the Castle proxy `Type` into `DynamicStuntInterceptor` so
+dynamic stunts initialize their pipeline eagerly before the base constructor runs too (with lazy
+`Intercept` / `IStunt.Behaviors` initialization retained as a fallback for custom `CreateProxy`
+overrides).
 
 `BehaviorPipeline`'s `IEnumerable<IStuntBehavior>` constructor copies the list, so each built
 stunt gets a snapshot of the behaviors at build time, while sharing the behavior *instances*
@@ -231,9 +238,15 @@ uses). The generator then creates the invocation with the constructor that takes
 arrays. Internal factories share the list cached by `MethodMetadata`. Both indexers are read-only.
 `Set<T>` delegates to `SetValue` so edits preserve parameter identity. Setting an unknown name throws
 `KeyNotFoundException`, and an index outside them `ArgumentOutOfRangeException`. An argument count
-that does not match the method throws `TargetParameterCountException` everywhere (`MethodInvocation`,
-`MethodReturn`, `ArgumentCollection.Create`). `Proceed` reports a null awaitable as an
-`InvalidOperationException`, and so does `StructRef` for a holder used after it was invalidated.
+that does not match the method throws `TargetParameterCountException` (`MethodInvocation`,
+`MethodReturn`, `ArgumentCollection.Create`); `MethodInvocationExtensions.CreateValueReturn` and
+`CreateReturn` accept either the full parameter count or the writable `ref`/`out` output count
+(filling input and `in` slots from `invocation.Arguments`). `MethodInvocation.CreateInvokeReturn`
+with substituted arguments shares `Context`, `SkipBehaviors`, `implementation`, and
+`HasImplementation` without mutating the original arguments. `RecordingBehavior` records synchronously
+thrown downstream exceptions once before rethrowing unchanged, and `DefaultValueProvider` resolves
+exact array type registrations before the `Array` family fallback. `Proceed` reports a null awaitable
+as an `InvalidOperationException`, and so does `StructRef` for a holder used after it was invalidated.
 
 ## Test usage pattern
 

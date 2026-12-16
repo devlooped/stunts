@@ -26,6 +26,33 @@ namespace Stunts.Scenarios.Builders
         public override string Name() => "target";
     }
 
+    public class ScopedGreeter
+    {
+        public ScopedGreeter()
+        {
+            Seen = Name();
+            Calculator = Stunt.Of<ICalculator>();
+        }
+
+        public string Seen { get; }
+
+        public ICalculator Calculator { get; }
+
+        public virtual string Name() => "base";
+    }
+
+    public class TargetScopedGreeter : ScopedGreeter
+    {
+        public override string Name() => "target";
+    }
+
+    public interface IMixedOutputs
+    {
+        bool TryGet(string key, in int seed, out int value);
+
+        void Compute(string key, in int seed, out int value);
+    }
+
     public class Calculator : ICalculator, IDisposable
     {
         public Exception? Error { get; set; }
@@ -100,6 +127,8 @@ namespace Stunts.Scenarios.Builders
             FactoryRunsOncePerStunt();
             MatchesOneRegistration();
             ClassTargetFallsBackToTheBase();
+            ConstructionScopeIsolatesInnerStunts();
+            OutputsOnlyMixedSignatures();
         }
 
         public void BehaviorsApplyToBuiltStunts()
@@ -336,6 +365,50 @@ namespace Stunts.Scenarios.Builders
             Greeter forwarded = Stunt.Builder().Forward(target).Build<Greeter>();
             Assert.Equal("target", forwarded.Seen);
             Assert.Equal("target", forwarded.Name());
+        }
+
+        public void ConstructionScopeIsolatesInnerStunts()
+        {
+            var recorder = new RecordingBehavior();
+            ScopedGreeter built = Stunt.Builder()
+                .AddBehavior(recorder)
+                .Forward(new TargetScopedGreeter())
+                .Build<ScopedGreeter>();
+
+            Assert.Equal("target", built.Seen);
+            Assert.Contains(recorder, Stunt.Get(built).Behaviors);
+            Assert.Contains(Stunt.Get(built).Behaviors, behavior => behavior is TargetBehavior);
+            Assert.Empty(Stunt.Get(built.Calculator).Behaviors);
+            Assert.Throws<NotImplementedException>(() => built.Calculator.Add(1, 2));
+
+            ScopedGreeter referenced = Stunt.For<ScopedGreeter>()
+                .AddBehavior((invocation, next) => invocation.MethodBase.Name == nameof(ScopedGreeter.Name)
+                    ? invocation.CreateValueReturn("proxy")
+                    : next(invocation))
+                .ToObject();
+
+            Assert.Equal("proxy", referenced.Seen);
+            Assert.Single(Stunt.Get(referenced).Behaviors);
+            Assert.Empty(Stunt.Get(referenced.Calculator).Behaviors);
+            Assert.Throws<NotImplementedException>(() => referenced.Calculator.Add(1, 2));
+        }
+
+        public void OutputsOnlyMixedSignatures()
+        {
+            IMixedOutputs mixed = Stunt.For<IMixedOutputs>()
+                .AddBehavior(
+                    (call, next) => call.MethodBase.Name == nameof(IMixedOutputs.TryGet)
+                        ? call.CreateValueReturn(true, 42)
+                        : call.CreateReturn(42),
+                    call => !call.MethodBase.IsConstructor)
+                .ToObject();
+
+            var seed = 7;
+            Assert.True(mixed.TryGet("k", in seed, out var tryValue));
+            Assert.Equal(42, tryValue);
+
+            mixed.Compute("k", in seed, out var computeValue);
+            Assert.Equal(42, computeValue);
         }
     }
 }

@@ -15,6 +15,7 @@ namespace Stunts
     public sealed partial class MethodInvocation : IEquatable<MethodInvocation>, IMethodInvocation
     {
         readonly InvokeHandler implementation;
+        readonly MethodInvocation? source;
         Dictionary<string, object>? context;
         HashSet<Type>? skipBehaviors;
 
@@ -96,11 +97,26 @@ namespace Stunts
             HasImplementation = hasImplementation;
         }
 
+        MethodInvocation(MethodInvocation source, IArgumentCollection arguments)
+        {
+            this.source = source.source ?? source;
+            Target = source.Target;
+            MethodBase = source.MethodBase;
+            Arguments = arguments;
+
+            var paramCount = MethodMetadata.Get(MethodBase).Parameters.Count;
+            if (paramCount != Arguments.Count)
+                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(MethodBase.Name, paramCount, Arguments.Count));
+
+            implementation = source.implementation;
+            HasImplementation = source.HasImplementation;
+        }
+
         /// <inheritdoc />
         public IArgumentCollection Arguments { get; }
 
         /// <inheritdoc />
-        public IDictionary<string, object> Context => context ??= new Dictionary<string, object>();
+        public IDictionary<string, object> Context => (source ?? this).context ??= new Dictionary<string, object>();
 
         /// <inheritdoc />
         public MethodBase MethodBase { get; }
@@ -109,9 +125,16 @@ namespace Stunts
         public object Target { get; }
 
         /// <inheritdoc />
-        public ISet<Type> SkipBehaviors => skipBehaviors ??= new HashSet<Type>();
+        public ISet<Type> SkipBehaviors => (source ?? this).skipBehaviors ??= new HashSet<Type>();
 
-        internal bool HasSkipBehaviors => skipBehaviors != null && skipBehaviors.Count > 0;
+        internal bool HasSkipBehaviors
+        {
+            get
+            {
+                var owner = source ?? this;
+                return owner.skipBehaviors != null && owner.skipBehaviors.Count > 0;
+            }
+        }
 
         /// <inheritdoc />
         public bool HasImplementation { get; }
@@ -126,7 +149,7 @@ namespace Stunts
 
         /// <inheritdoc />
         public IMethodReturn CreateInvokeReturn(IArgumentCollection? arguments = null)
-            => implementation.Invoke(Target, arguments == null ? this : new MethodInvocation(Target, MethodBase, arguments));
+            => implementation.Invoke(Target, arguments == null || ReferenceEquals(arguments, Arguments) ? this : new MethodInvocation(this, arguments));
 
         /// <inheritdoc />
         public IMethodReturn Invoke(object target)

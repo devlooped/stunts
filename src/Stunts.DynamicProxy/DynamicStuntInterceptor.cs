@@ -21,10 +21,14 @@ namespace Stunts
         readonly MethodInfo? forwardedMethod;
         BehaviorPipeline? pipeline;
 
-        internal DynamicStuntInterceptor(bool notImplemented, MethodInfo? forwardedMethod = null)
+        internal DynamicStuntInterceptor(bool notImplemented, MethodInfo? forwardedMethod = null, Type? proxyType = null)
         {
             this.notImplemented = notImplemented;
             this.forwardedMethod = forwardedMethod;
+            // The interceptor is created before the proxy, so the base constructor already runs with
+            // the pipeline of the factory current now, as a compiled stunt's constructor does.
+            if (proxyType != null)
+                pipeline = CreatePipelineFor(proxyType);
         }
 
         public IList<IStuntBehavior> Behaviors => Volatile.Read(ref pipeline)!.Behaviors;
@@ -34,14 +38,7 @@ namespace Stunts
             var current = Volatile.Read(ref pipeline);
             if (current == null)
             {
-                var created = createPipelineFactories.GetOrAdd(invocation.Proxy.GetType(), type =>
-                {
-                    var expression = (Expression<Func<BehaviorPipeline>>)expressionFactory
-                        .MakeGenericMethod(type)
-                        .Invoke(null, null);
-
-                    return expression.Compile();
-                }).Invoke();
+                var created = CreatePipelineFor(invocation.Proxy.GetType());
                 current = Interlocked.CompareExchange(ref pipeline, created, null) ?? created;
             }
 
@@ -148,6 +145,16 @@ namespace Stunts
 
             return invocation.CreateValueReturn(result, new ArgumentCollection(updated));
         }
+
+        static BehaviorPipeline CreatePipelineFor(Type proxyType)
+            => createPipelineFactories.GetOrAdd(proxyType, type =>
+            {
+                var expression = (Expression<Func<BehaviorPipeline>>)expressionFactory
+                    .MakeGenericMethod(type)
+                    .Invoke(null, null);
+
+                return expression.Compile();
+            }).Invoke();
 
         static Expression<Func<BehaviorPipeline>> CreatePipeline<TStunt>() => () => BehaviorPipelineFactory.Default.CreatePipeline<TStunt>();
     }

@@ -61,7 +61,7 @@ namespace Stunts.UnitTests
             Assert.Equal("b", result.Outputs["b"].Parameter.Name);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
         public void StuntCreatedInAReferencedConstructorDoesNotInheritItsBehaviors()
         {
             using var factory = StuntFactory.UseAmbient(new DynamicStuntFactory());
@@ -74,7 +74,7 @@ namespace Stunts.UnitTests
             Assert.DoesNotContain(marker, ((IStunt)outer.Inner).Behaviors);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
         public void StuntCreatedInABuiltConstructorDoesNotInheritItsBehaviorsOrTarget()
         {
             using var factory = StuntFactory.UseAmbient(new DynamicStuntFactory());
@@ -93,7 +93,86 @@ namespace Stunts.UnitTests
             Assert.DoesNotContain(inner, behavior => behavior is TargetBehavior);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
+        public void ConstructionScopeInterceptsOuterVirtualCallsAndIsolatesInnerStunts()
+        {
+            using var factory = StuntFactory.UseAmbient(new DynamicStuntFactory());
+
+            var refBehavior = new AnonymousBehavior((call, next) =>
+                call.MethodBase.Name == nameof(OuterWithVirtualAndInner.Name)
+                    ? call.CreateValueReturn("proxy")
+                    : next(call));
+            var reference = Stunt.For<OuterWithVirtualAndInner>().AddBehavior(refBehavior);
+            OuterWithVirtualAndInner referenced = reference.ToObject();
+
+            Assert.Equal("proxy", referenced.Seen);
+            Assert.Contains(refBehavior, ((IStunt)referenced).Behaviors);
+            Assert.DoesNotContain(refBehavior, ((IStunt)referenced.Inner!).Behaviors);
+            Assert.Equal("base", referenced.NestedOuter!.Seen);
+            Assert.DoesNotContain(refBehavior, ((IStunt)referenced.NestedOuter!).Behaviors);
+
+            var recorder = new RecordingBehavior();
+            OuterWithVirtualAndInner built = Stunt.Builder()
+                .AddBehavior(recorder)
+                .Forward(new NamedOuterWithVirtualAndInner())
+                .Build<OuterWithVirtualAndInner>();
+
+            Assert.Equal("target", built.Seen);
+            Assert.Contains(recorder, ((IStunt)built).Behaviors);
+            Assert.Contains(((IStunt)built).Behaviors, b => b is TargetBehavior);
+
+            var innerBehaviors = ((IStunt)built.Inner!).Behaviors;
+            Assert.DoesNotContain(recorder, innerBehaviors);
+            Assert.DoesNotContain(innerBehaviors, b => b is TargetBehavior);
+
+            Assert.Equal("base", built.NestedOuter!.Seen);
+            var nestedBehaviors = ((IStunt)built.NestedOuter!).Behaviors;
+            Assert.DoesNotContain(recorder, nestedBehaviors);
+            Assert.DoesNotContain(nestedBehaviors, b => b is TargetBehavior);
+        }
+
+        [Fact]
+        public void BehaviorFactoryCreatingInnerStuntDuringMaterializationDoesNotRecurseOrLeak()
+        {
+            using var factory = StuntFactory.UseAmbient(new DynamicStuntFactory());
+
+            var forFactoryCalls = 0;
+            IInner? innerFromFor = null;
+            IRegressionCalculator referenced = Stunt.For<IRegressionCalculator>()
+                .AddBehavior(() =>
+                {
+                    forFactoryCalls++;
+                    innerFromFor = Stunt.Of<IInner>();
+                    return new DefaultValueBehavior();
+                })
+                .ToObject();
+
+            Assert.Equal(1, forFactoryCalls);
+            Assert.NotNull(innerFromFor);
+            Assert.Empty(((IStunt)innerFromFor!).Behaviors);
+            Assert.Equal(0, referenced.Add(1, 2));
+
+            var builderFactoryCalls = 0;
+            IInner? innerFromBuilder = null;
+            IStuntBehavior marker = new RecordingBehavior();
+            IRegressionCalculator built = Stunt.Builder()
+                .AddBehavior(marker)
+                .AddBehavior(() =>
+                {
+                    builderFactoryCalls++;
+                    innerFromBuilder = Stunt.Of<IInner>();
+                    return new DefaultValueBehavior();
+                })
+                .Build<IRegressionCalculator>();
+
+            Assert.Equal(1, builderFactoryCalls);
+            Assert.NotNull(innerFromBuilder);
+            Assert.Empty(((IStunt)innerFromBuilder!).Behaviors);
+            Assert.Contains(marker, ((IStunt)built).Behaviors);
+            Assert.Equal(0, built.Add(1, 2));
+        }
+
+        [Fact]
         public void BehaviorFactoriesOnAHandWrittenListAreCreatedImmediately()
         {
             var stunt = new HandWrittenStunt();
@@ -113,7 +192,30 @@ namespace Stunts.UnitTests
             Assert.Equal(0, result.ReturnValue);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
+        public void NullBehaviorFactoryThrowsImmediatelyOnHandWrittenStuntAndDefersOnBuilderAndReference()
+        {
+            using var factory = StuntFactory.UseAmbient(new DynamicStuntFactory());
+
+            var handWritten = new HandWrittenStunt();
+            Assert.Throws<InvalidOperationException>(() => handWritten.AddBehavior(() => null!));
+            Assert.Throws<InvalidOperationException>(() => handWritten.InsertBehavior(0, () => null!));
+            Assert.Empty(handWritten.Behaviors);
+
+            var addBuilder = Stunt.Builder().AddBehavior(() => null!);
+            Assert.Throws<InvalidOperationException>(() => addBuilder.Build<IRegressionCalculator>());
+
+            var insertBuilder = Stunt.Builder().InsertBehavior(0, () => null!);
+            Assert.Throws<InvalidOperationException>(() => insertBuilder.Build<IRegressionCalculator>());
+
+            var addReference = Stunt.For<IRegressionCalculator>().AddBehavior(() => null!);
+            Assert.Throws<InvalidOperationException>(() => addReference.ToObject());
+
+            var insertReference = Stunt.For<IRegressionCalculator>().InsertBehavior(0, () => null!);
+            Assert.Throws<InvalidOperationException>(() => insertReference.ToObject());
+        }
+
+        [Fact]
         public void InvokingWithTheSameArgumentsKeepsTheCallState()
         {
             var method = typeof(Doubler).GetMethod(nameof(Doubler.Twice))!;
@@ -139,7 +241,7 @@ namespace Stunts.UnitTests
             Assert.Equal(42, seen.Invoke(new Doubler()).ReturnValue);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
         public void InvokingWithOtherArgumentsKeepsTheCallStateAndTheOriginalValues()
         {
             var method = typeof(Doubler).GetMethod(nameof(Doubler.Twice))!;
@@ -161,7 +263,52 @@ namespace Stunts.UnitTests
             Assert.True(seen.HasImplementation);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void CreateInvokeReturnSharesLazyStateBidirectionallyAndPreservesHasImplementation(bool hasImplementation)
+        {
+            var method = typeof(Doubler).GetMethod(nameof(Doubler.Twice))!;
+
+            foreach (var mode in new[] { "null", "same", "other" })
+            {
+                IMethodInvocation? seen = null;
+                var call = new MethodInvocation(new Doubler(), method, (target, invocation) =>
+                {
+                    seen = invocation;
+                    invocation.Context["added"] = 1;
+                    invocation.SkipBehaviors.Add(typeof(RecordingBehavior));
+                    return invocation.CreateValueReturn(((Doubler)target).Twice(invocation.Arguments.Get<int>("value")));
+                }, ArgumentCollection.Create(method.GetParameters(), 21), hasImplementation);
+
+                // Deliberately do not touch call.Context or call.SkipBehaviors before CreateInvokeReturn.
+                var result = mode switch
+                {
+                    "null" => call.CreateInvokeReturn(),
+                    "same" => call.CreateInvokeReturn(call.Arguments),
+                    _ => call.CreateInvokeReturn(ArgumentCollection.Create(method.GetParameters(), 5))
+                };
+
+                Assert.Equal(mode == "other" ? 10 : 42, result.ReturnValue);
+                Assert.Equal(21, call.Arguments.Get<int>("value"));
+                Assert.NotNull(seen);
+                Assert.Equal(hasImplementation, seen.HasImplementation);
+                Assert.Equal(1, call.Context["added"]);
+                Assert.Contains(typeof(RecordingBehavior), call.SkipBehaviors);
+
+                call.Context["after"] = 2;
+                call.SkipBehaviors.Add(typeof(DefaultValueBehavior));
+                Assert.Equal(2, seen.Context["after"]);
+                Assert.Contains(typeof(DefaultValueBehavior), seen.SkipBehaviors);
+            }
+
+            var mismatchCall = new MethodInvocation(new Doubler(), method,
+                (target, invocation) => invocation.CreateValueReturn(0),
+                ArgumentCollection.Create(method.GetParameters(), 21), hasImplementation);
+            Assert.Throws<TargetParameterCountException>(() => mismatchCall.CreateInvokeReturn(ArgumentCollection.Empty));
+        }
+
+        [Fact]
         public void RecordingBehaviorRecordsAThrowingForwardedTargetOnce()
         {
             var method = typeof(IRunner).GetMethod(nameof(IRunner.Run))!;
@@ -181,7 +328,39 @@ namespace Stunts.UnitTests
             Assert.Same(target.Error, recorded.Return.Exception);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
+        public void RecordingBehaviorRecordsExceptionReturnAndSynchronousThrowOnceEach()
+        {
+            var method = typeof(IRunner).GetMethod(nameof(IRunner.Run))!;
+
+            var returnedError = new InvalidOperationException("returned");
+            var returnRecorder = new RecordingBehavior();
+            var returnPipeline = new BehaviorPipeline(
+                returnRecorder,
+                new AnonymousBehavior((call, _) => call.CreateExceptionReturn(returnedError)));
+            var returnCall = MethodInvocation.Create(new object(), method, 1);
+
+            var thrownFromReturn = Assert.Throws<InvalidOperationException>(() => returnPipeline.Execute(returnCall));
+            Assert.Same(returnedError, thrownFromReturn);
+            var recordedReturn = Assert.Single(returnRecorder.Invocations);
+            Assert.Same(returnCall, recordedReturn.Invocation);
+            Assert.Same(returnedError, recordedReturn.Return.Exception);
+
+            var syncError = new InvalidOperationException("thrown");
+            var throwRecorder = new RecordingBehavior();
+            var throwPipeline = new BehaviorPipeline(
+                throwRecorder,
+                new AnonymousBehavior((_, _) => throw syncError));
+            var throwCall = MethodInvocation.Create(new object(), method, 2);
+
+            var thrownSync = Assert.Throws<InvalidOperationException>(() => throwPipeline.Execute(throwCall));
+            Assert.Same(syncError, thrownSync);
+            var recordedThrow = Assert.Single(throwRecorder.Invocations);
+            Assert.Same(throwCall, recordedThrow.Invocation);
+            Assert.Same(syncError, recordedThrow.Return.Exception);
+        }
+
+        [Fact]
         public void RegisteredArrayFactoryWinsOverTheArrayFamily()
         {
             var provider = new DefaultValueProvider();
@@ -198,7 +377,33 @@ namespace Stunts.UnitTests
             Assert.Empty(restored!);
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
+        public void DefaultValueProviderExactArrayRegistrationPrecedenceAndUnregister()
+        {
+            var provider = new DefaultValueProvider();
+
+            provider.Register<int[]>(() => new[] { 42 });
+            provider.Register<int[,]>(() => new int[1, 1] { { 7 } });
+
+            Assert.Equal(new[] { 42 }, provider.GetDefault<int[]>());
+            var matrix = provider.GetDefault<int[,]>();
+            Assert.NotNull(matrix);
+            Assert.Equal(7, matrix![0, 0]);
+            Assert.Empty(provider.GetDefault<string[]>()!);
+
+            provider.Register(typeof(Array), t => Array.CreateInstance(t.GetElementType()!, 2));
+            Assert.Equal(2, provider.GetDefault<string[]>()!.Length);
+            Assert.Equal(new[] { 42 }, provider.GetDefault<int[]>());
+
+            Assert.True(provider.Unregister<int[]>());
+            Assert.Equal(2, provider.GetDefault<int[]>()!.Length);
+
+            Assert.True(provider.Unregister<Array>());
+            Assert.Null(provider.GetDefault<int[]>());
+            Assert.Null(provider.GetDefault<string[]>());
+        }
+
+        [Fact]
         public void ValueReturnAcceptsOutputsOnlyForMixedSignature()
         {
             var method = typeof(IMixed).GetMethod(nameof(IMixed.TryGet))!;
@@ -216,7 +421,7 @@ namespace Stunts.UnitTests
             Assert.Equal(43, full.Outputs.Get<int>("value"));
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
         public void ValueReturnAcceptsOutputsOnlyWithAnInParameter()
         {
             var method = typeof(IMixed).GetMethod(nameof(IMixed.TryRead))!;
@@ -228,7 +433,7 @@ namespace Stunts.UnitTests
             Assert.Equal(7, outputsOnly.Outputs.Get<int>("value"));
         }
 
-        [Fact(Skip = "Release review phase 5 - runtime behavior")]
+        [Fact]
         public void StuntReturnsOutputsOnlyValueForMixedSignature()
         {
             using var factory = StuntFactory.UseAmbient(new DynamicStuntFactory());
@@ -239,6 +444,54 @@ namespace Stunts.UnitTests
 
             Assert.True(mixed.TryGet("key", out var value));
             Assert.Equal(42, value);
+        }
+
+        [Fact]
+        public void CreateValueReturnAndCreateReturnSupportMixedInputsInAndMultipleOutputs()
+        {
+            var tryMethod = typeof(IMixed).GetMethod(nameof(IMixed.TryCompute))!;
+            var tryCall = MethodInvocation.Create(new object(), tryMethod, "k", 5, 1, "init");
+
+            var tryOutputsOnly = tryCall.CreateValueReturn(true, 10, "done");
+            Assert.True((bool)tryOutputsOnly.ReturnValue!);
+            Assert.Equal(10, tryOutputsOnly.Outputs.Get<int>("count"));
+            Assert.Equal("done", tryOutputsOnly.Outputs.Get<string>("label"));
+            Assert.Equal("k", tryCall.Arguments.Get<string>("key"));
+            Assert.Equal(5, tryCall.Arguments.Get<int>("seed"));
+            Assert.Equal(1, tryCall.Arguments.Get<int>("count"));
+            Assert.Equal("init", tryCall.Arguments.Get<string>("label"));
+
+            var tryFull = tryCall.CreateValueReturn(true, "k2", 6, 20, "full");
+            Assert.True((bool)tryFull.ReturnValue!);
+            Assert.Equal(20, tryFull.Outputs.Get<int>("count"));
+            Assert.Equal("full", tryFull.Outputs.Get<string>("label"));
+            Assert.Equal("k", tryCall.Arguments.Get<string>("key"));
+            Assert.Equal(1, tryCall.Arguments.Get<int>("count"));
+
+            Assert.Throws<TargetParameterCountException>(() => tryCall.CreateValueReturn(true, 10));
+            Assert.Throws<TargetParameterCountException>(() => tryCall.CreateValueReturn(true, "k", 10, "done"));
+
+            var voidMethod = typeof(IMixed).GetMethod(nameof(IMixed.Compute))!;
+            var voidCall = MethodInvocation.Create(new object(), voidMethod, "k", 5, 1, "init");
+
+            var voidOutputsOnly = voidCall.CreateReturn(10, "done");
+            Assert.Null(voidOutputsOnly.ReturnValue);
+            Assert.Equal(10, voidOutputsOnly.Outputs.Get<int>("count"));
+            Assert.Equal("done", voidOutputsOnly.Outputs.Get<string>("label"));
+            Assert.Equal("k", voidCall.Arguments.Get<string>("key"));
+            Assert.Equal(5, voidCall.Arguments.Get<int>("seed"));
+            Assert.Equal(1, voidCall.Arguments.Get<int>("count"));
+            Assert.Equal("init", voidCall.Arguments.Get<string>("label"));
+
+            var voidFull = voidCall.CreateReturn("k2", 6, 20, "full");
+            Assert.Null(voidFull.ReturnValue);
+            Assert.Equal(20, voidFull.Outputs.Get<int>("count"));
+            Assert.Equal("full", voidFull.Outputs.Get<string>("label"));
+            Assert.Equal("k", voidCall.Arguments.Get<string>("key"));
+            Assert.Equal(1, voidCall.Arguments.Get<int>("count"));
+
+            Assert.Throws<TargetParameterCountException>(() => voidCall.CreateReturn(10));
+            Assert.Throws<TargetParameterCountException>(() => voidCall.CreateReturn("k", 10, "done"));
         }
     }
 }
@@ -269,6 +522,42 @@ namespace Stunts.UnitTests.RuntimeRegressions
         public IInner Inner { get; }
 
         public virtual int Value() => 1;
+    }
+
+    public class OuterWithVirtualAndInner
+    {
+        public OuterWithVirtualAndInner()
+            : this(true)
+        {
+        }
+
+        public OuterWithVirtualAndInner(bool createInner)
+        {
+            Seen = Name();
+            if (createInner)
+            {
+                Inner = Stunt.Of<IInner>();
+                NestedOuter = Stunt.Of<OuterWithVirtualAndInner>(false);
+            }
+        }
+
+        public string Seen { get; }
+
+        public IInner? Inner { get; }
+
+        public OuterWithVirtualAndInner? NestedOuter { get; }
+
+        public virtual string Name() => "base";
+    }
+
+    public sealed class NamedOuterWithVirtualAndInner : OuterWithVirtualAndInner
+    {
+        public NamedOuterWithVirtualAndInner()
+            : base(false)
+        {
+        }
+
+        public override string Name() => "target";
     }
 
     public interface IRegressionCalculator
@@ -303,6 +592,10 @@ namespace Stunts.UnitTests.RuntimeRegressions
         bool TryGet(string key, out int value);
 
         bool TryRead(in int seed, out int value);
+
+        void Compute(string key, in int seed, ref int count, out string label);
+
+        bool TryCompute(string key, in int seed, ref int count, out string label);
     }
 
     // No in parameter, so the dynamic proxy test only depends on the output fix.
