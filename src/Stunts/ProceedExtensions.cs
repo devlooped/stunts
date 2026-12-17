@@ -151,6 +151,7 @@ namespace Stunts
             readonly ProceedHandler callback;
             readonly IArgumentCollection initialArguments;
             IArgumentCollection lastArguments;
+            bool againCalled;
 
             public ProceedCall(IMethodInvocation invocation, NextHandler next, ProceedHandler callback)
             {
@@ -172,18 +173,22 @@ namespace Stunts
                 if (result.Exception != null || (awaitable != null && result.ReturnValue is null))
                 {
                     var error = result.Exception ?? new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name));
-                    return Decide(ProceedOutcome.Failure(error, Elapsed(started), firstArguments), awaitable, synchronousFailure: true, firstArguments);
+                    return Decide(ProceedOutcome.Failure(error, Elapsed(started), firstArguments), awaitable, error);
                 }
 
                 if (awaitable == null)
-                    return Decide(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), firstArguments), null, synchronousFailure: true, firstArguments);
+                    return Decide(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), firstArguments), null, null);
 
+                var pending = FinishAsync(result, started, awaitable, firstArguments);
+                var used = pending.Status == TaskStatus.RanToCompletion
+                    ? pending.Result.Arguments ?? lastArguments
+                    : lastArguments;
                 return invocation.CreateValueReturn(
-                    AsyncRegistry.Start(awaitable, FinishAsync(result, started, awaitable, firstArguments)),
-                    firstArguments);
+                    AsyncRegistry.Start(awaitable, pending),
+                    used);
             }
 
-            IMethodReturn Decide(ProceedOutcome outcome, Type? awaitable, bool synchronousFailure, IArgumentCollection firstArguments)
+            IMethodReturn Decide(ProceedOutcome outcome, Type? awaitable, Exception? firstSyncException)
             {
                 var pending = callback(outcome, Again);
                 if (!pending.IsCompleted)
@@ -194,23 +199,42 @@ namespace Stunts
                         throw new InvalidOperationException(ThisAssembly.Strings.ProceedCallbackMustNotAwait(invocation.MethodBase.Name));
                     }
 
-                    return invocation.CreateValueReturn(AsyncRegistry.Start(awaitable, Decision(pending)), firstArguments);
+                    return invocation.CreateValueReturn(AsyncRegistry.Start(awaitable, Decision(pending)), lastArguments);
                 }
 
                 var decided = pending.GetAwaiter().GetResult();
                 var used = decided.Arguments ?? lastArguments;
-                if ((decided.IsCanceled || decided.Exception != null) && (synchronousFailure || awaitable == null))
-                    return invocation.CreateExceptionReturn(decided.Exception ?? new TaskCanceledException());
                 if (awaitable == null)
-                    return invocation.CreateValueReturn(decided.Value, used);
+                {
+                    return decided.IsCanceled || decided.Exception != null
+                        ? invocation.CreateExceptionReturn(decided.Exception ?? new TaskCanceledException())
+                        : invocation.CreateValueReturn(decided.Value, used);
+                }
 
-                return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), firstArguments);
+                if (firstSyncException != null &&
+                    !againCalled &&
+                    !decided.IsCanceled &&
+                    ReferenceEquals(decided.Exception, firstSyncException))
+                {
+                    return invocation.CreateExceptionReturn(firstSyncException);
+                }
+
+                return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), used);
             }
 
             async Task<ProceedOutcome> FinishAsync(IMethodReturn result, long started, Type awaitable, IArgumentCollection attemptArguments)
             {
-                var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
-                var outcome = ToOutcome(unwrapped, Elapsed(started), attemptArguments);
+                ProceedOutcome outcome;
+                try
+                {
+                    var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
+                    outcome = ToOutcome(unwrapped, Elapsed(started), attemptArguments);
+                }
+                catch (Exception exception)
+                {
+                    outcome = ProceedOutcome.Failure(exception, Elapsed(started), attemptArguments);
+                }
+
                 try
                 {
                     var decided = await callback(outcome, Again).ConfigureAwait(false);
@@ -226,6 +250,7 @@ namespace Stunts
 
             ValueTask<ProceedOutcome> Again()
             {
+                againCalled = true;
                 var started = Stopwatch.GetTimestamp();
                 var result = InvokeNext(restoreInputs: true);
                 var used = ArgumentsOf(result);
@@ -246,8 +271,15 @@ namespace Stunts
 
             async ValueTask<ProceedOutcome> AgainAsync(IMethodReturn result, long started, Type awaitable, IArgumentCollection used)
             {
-                var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
-                return ToOutcome(unwrapped, Elapsed(started), used);
+                try
+                {
+                    var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
+                    return ToOutcome(unwrapped, Elapsed(started), used);
+                }
+                catch (Exception exception)
+                {
+                    return ProceedOutcome.Failure(exception, Elapsed(started), used);
+                }
             }
 
             static ProceedOutcome ToOutcome(UnwrappedOutcome unwrapped, TimeSpan elapsed, IArgumentCollection arguments)
@@ -284,7 +316,7 @@ namespace Stunts
 
                 var merged = CloneArguments(invocation.Arguments);
                 foreach (Argument output in result.Outputs)
-                    merged.SetValue(output.Name, output.RawValue);
+                    merged.SetValue(output.Parameter.Position, output.RawValue);
                 return merged;
             }
 
