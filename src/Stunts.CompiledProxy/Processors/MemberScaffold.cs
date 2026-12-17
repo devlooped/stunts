@@ -71,6 +71,20 @@ namespace Stunts.Processors
 
             members.AddRange(InterfaceStubs(symbol, generated, context.CancellationToken, languageVersion));
 
+            // An added interface whose member C# would map to a base member the stunt cannot override
+            // is implemented explicitly, so calls through the interface reach the pipeline.
+            foreach (var (member, provider) in symbol.GetInterfaceMembersOverBase(context.CancellationToken))
+            {
+                ExpressionSyntax? instance = null;
+                if (provider != null)
+                {
+                    context.DefaultImplementations.Add(provider);
+                    instance = DefaultInstance(context, provider, member.ContainingType);
+                }
+
+                members.Add(Stub(member, false, member.ContainingType, instance, symbol, symbol.ContainingAssembly, languageVersion));
+            }
+
             foreach (var (member, provider) in symbol.GetDefaultImplementedInterfaceMembers(context.CancellationToken))
             {
                 context.DefaultImplementations.Add(provider);

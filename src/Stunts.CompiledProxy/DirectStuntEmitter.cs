@@ -607,7 +607,11 @@ namespace Stunts
             if (baseType != null && implementedInterfaces.Length > 0)
             {
                 // If any added interface is already on baseType, or baseType has a public member
-                // that might implicitly implement an added interface member, fall back to Roslyn.
+                // that might implicitly implement an added interface member, fall back to Roslyn:
+                // only FindImplementationForInterfaceMember on the scaffolded stunt decides whether the
+                // base keeps the mapping or MemberScaffold implements the member explicitly because the
+                // base member cannot be overridden (GetInterfaceMembersOverBase). Only public instance
+                // members implement interface members implicitly, so every such mapping falls back.
                 var baseIfaces = new HashSet<INamedTypeSymbol>(baseType.AllInterfaces, SymbolEqualityComparer.Default);
                 var addedAll = CollectInterfaces(implementedInterfaces);
                 foreach (var iface in addedAll)
