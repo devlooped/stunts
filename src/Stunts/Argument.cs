@@ -27,6 +27,22 @@ namespace Stunts
         public static Argument<T> Create<T>(ParameterInfo info, T value) => new Argument<T>(info, value);
 
         /// <summary>
+        /// Creates a typed argument when <typeparamref name="T"/> fits the parameter type, 
+        /// and an <see cref="ObjectArgument"/> that checks the run-time value otherwise 
+        /// (such as a boxed <see langword="object"/> for an <c>int</c> parameter).
+        /// </summary>
+        internal static Argument Bind<T>(ParameterInfo info, T value)
+        {
+            var type = info.ParameterType;
+            if (type.IsByRef && type.HasElementType)
+                type = type.GetElementType()!;
+
+            return type.IsAssignableFrom(typeof(T)) || AcceptsSignatureRef(type, typeof(T))
+                ? new Argument<T>(info, value)
+                : new ObjectArgument(info, value);
+        }
+
+        /// <summary>
         /// Creates the argument with the given <paramref name="parameter"/>.
         /// <param name="parameter">The <see cref="ParameterInfo"/> that declares the argument in a method or constructor.</param>
         /// </summary>

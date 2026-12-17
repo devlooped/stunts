@@ -416,11 +416,9 @@ namespace Stunts.Processors
                     SeparatedList(elements)));
         }
 
-        // Reads what the pipeline carries for a parameter.
+        // Reads what the pipeline carries for a parameter (see ForwardingEmitter.ReadValue).
         static ExpressionSyntax Read(string target, string arguments, IParameterSymbol parameter)
-            => Call(
-                Generic(Dot(IdentifierName(target), arguments), IsNullableValue(parameter.Type) ? "GetNullable" : "Get", CarriedType(parameter.Type)),
-                Argument(LiteralExpression(SyntaxKind.StringLiteralExpression, Literal(parameter.Name))));
+            => ForwardingEmitter.ReadValue(Dot(IdentifierName(target), arguments), CarriedType(parameter.Type), parameter.Name);
 
         // => result.GetReturnValue(typeof(T))
         static ExpressionSyntax ReturnValue(string result, ITypeSymbol type)

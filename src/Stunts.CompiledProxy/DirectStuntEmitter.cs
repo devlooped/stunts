@@ -2252,13 +2252,14 @@ namespace Stunts
                 => p.RefKind is RefKind.Ref or RefKind.Out or RefKind.In or RefKind.RefReadOnlyParameter;
 
             static string PipelineValueExpr(ITypeSymbol type, string paramName, string invocationName)
-            {
-                if (type.TypeKind == TypeKind.Dynamic)
-                    return invocationName + ".Arguments.Get<object>(" + SymbolDisplay.FormatLiteral(paramName, true) + ")";
-                var typeStr = type.FmtType();
-                var getter = typeStr.EndsWith("?", StringComparison.Ordinal) ? "GetNullable" : "Get";
-                return invocationName + ".Arguments." + getter + "<" + typeStr + ">(" + SymbolDisplay.FormatLiteral(paramName, true) + ")";
-            }
+                => ReadValue(invocationName + ".Arguments", type.TypeKind == TypeKind.Dynamic ? "object" : type.FmtType(), paramName);
+
+            // Reads what the pipeline carries for a parameter (matches ForwardingEmitter.ReadValue).
+            // GetNullable passes on a null the caller gave, where Get<T> throws for a reference type,
+            // and the suppression keeps the declared nullability of the parameter.
+            static string ReadValue(string collection, string typeStr, string name)
+                => collection + ".GetNullable<" + typeStr + ">(" + SymbolDisplay.FormatLiteral(name, true) + ")" +
+                    (typeStr.EndsWith("?", StringComparison.Ordinal) ? "" : "!");
 
             static string FormatMethodCall(string receiver, IMethodSymbol method, string invocationName, string prefix, bool forHold, bool forRefOut)
             {
@@ -2637,11 +2638,8 @@ namespace Stunts
                 {
                     if (WritesBack(p))
                     {
-                        var typeStr = p.Type.FmtType();
-                        var getter = typeStr.EndsWith("?", StringComparison.Ordinal) ? "GetNullable" : "Get";
-                        sb.Append(sIndent).Append(EscapeIdentifier(p.Name)).Append(" = ").Append(resultVar)
-                            .Append(".Outputs.").Append(getter).Append('<').Append(typeStr).Append(">(")
-                            .Append(SymbolDisplay.FormatLiteral(p.Name, true)).Append(");\n");
+                        sb.Append(sIndent).Append(EscapeIdentifier(p.Name)).Append(" = ")
+                            .Append(ReadValue(resultVar + ".Outputs", p.Type.FmtType(), p.Name)).Append(";\n");
                     }
                 }
 
@@ -2812,11 +2810,8 @@ namespace Stunts
                         }
                         else
                         {
-                            var pType = p.Type.FmtType();
-                            var getter = pType.EndsWith("?", StringComparison.Ordinal) ? "GetNullable" : "Get";
-                            sb.Append(bodyIndent).Append(EscapeIdentifier(p.Name)).Append(" = ").Append(outputsVar)
-                                .Append(".Outputs.").Append(getter).Append('<').Append(pType).Append(">(")
-                                .Append(SymbolDisplay.FormatLiteral(p.Name, true)).Append(");\n");
+                            sb.Append(bodyIndent).Append(EscapeIdentifier(p.Name)).Append(" = ")
+                                .Append(ReadValue(outputsVar + ".Outputs", p.Type.FmtType(), p.Name)).Append(";\n");
                         }
                     }
                     pipelineCall = outputsVar;
@@ -3571,7 +3566,7 @@ namespace Stunts
                             continue;
                         var holder = GetHolder(p.Type);
                         var carried = DelegateCarriedType(p.Type);
-                        var read = resultVar + ".Outputs." + (IsNullableValueType(p.Type) ? "GetNullable" : "Get") + "<" + carried + ">(" + SymbolDisplay.FormatLiteral(p.Name, true) + ")";
+                        var read = ReadValue(resultVar + ".Outputs", carried, p.Name);
                         sb.Append(bodyIndent).Append(EscapeIdentifier(p.Name)).Append(" = ");
                         if (holder == HolderKind.PointerRef)
                             sb.Append('(').Append(p.Type.FmtType()).Append(')').Append(read).Append(".Value;\n");
@@ -3638,9 +3633,8 @@ namespace Stunts
                     var p = parameters[i];
                     var local = prefix + "p" + i;
                     var carried = DelegateCarriedType(p.Type);
-                    lsb.Append(carried).Append(' ').Append(local).Append(" = ").Append(invocationName).Append(".Arguments.")
-                        .Append(IsNullableValueType(p.Type) ? "GetNullable" : "Get").Append('<').Append(carried).Append(">(")
-                        .Append(SymbolDisplay.FormatLiteral(p.Name, true)).Append("); ");
+                    lsb.Append(carried).Append(' ').Append(local).Append(" = ")
+                        .Append(ReadValue(invocationName + ".Arguments", carried, p.Name)).Append("; ");
 
                     var holder = GetHolder(p.Type);
                     var expr = local;

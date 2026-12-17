@@ -229,13 +229,23 @@ namespace Stunts.Processors
         // A dynamic value would make a base call dynamically dispatched (CS1971): read it as object,
         // which converts to dynamic by identity.
         public static ExpressionSyntax PipelineValue(TypeSyntax type, string name, string invocationName)
-            => InvocationExpression(
-                MemberAccessExpression(
-                    MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                    type.Kind() == SyntaxKind.NullableType
-                        ? GenericName(nameof(ArgumentCollectionExtensions.GetNullable), type)
-                        : GenericName(nameof(ArgumentCollectionExtensions.Get), IsDynamic(type) ? PredefinedType(Token(SyntaxKind.ObjectKeyword)) : type)),
+            => ReadValue(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)), type, name);
+
+        // => collection.GetNullable<T>("name")!
+        // GetNullable passes on a null the caller gave, where Get<T> throws for a reference type,
+        // and the suppression keeps the declared nullability of the parameter (a nullable type
+        // reads without it). Matches DirectStuntEmitter.ReadValue.
+        public static ExpressionSyntax ReadValue(ExpressionSyntax collection, TypeSyntax type, string name)
+        {
+            var read = InvocationExpression(
+                MemberAccessExpression(collection, GenericName(nameof(ArgumentCollectionExtensions.GetNullable),
+                    IsDynamic(type) ? PredefinedType(Token(SyntaxKind.ObjectKeyword)) : type)),
                 Argument(LiteralExpression(name)));
+
+            return type.Kind() == SyntaxKind.NullableType
+                ? read
+                : PostfixUnaryExpression(SyntaxKind.SuppressNullableWarningExpression, read);
+        }
 
         // The arguments of a call that proceeds to the base or default implementation, read from
         // the invocation so that a behavior that changed them reaches it. By-ref arguments and
