@@ -69,12 +69,13 @@ namespace Stunts
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation by providing 
-        /// the optional return value (for non-void methods) and optionally the ref/out argument 
-        /// values.
+        /// the optional return value (for non-void methods) and all argument values, including 
+        /// ref/out arguments.
         /// </summary>
         /// <param name="returnValue">Optional return value from the method invocation. <see langword="null"/> for <see langword="void"/> methods.</param>
-        /// <param name="arguments">Ordered list of all arguments to the method invocation, including ref/out arguments.</param>
+        /// <param name="arguments">Ordered list of all arguments to the method invocation, including ref/out arguments. Pass <see cref="Arguments"/> to keep the current arguments, or pass a typed <c>default(T)</c> (such as <c>default(string?)</c>) to the generic extension overload for a <see langword="null"/> output.</param>
         /// <returns>The <see cref="IMethodReturn"/> for the current invocation.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>. Pass <see cref="Arguments"/> to keep the current arguments, or pass a typed <c>default(T)</c> for a <see langword="null"/> output.</exception>
         IMethodReturn CreateValueReturn(object? returnValue, IArgumentCollection arguments);
 
         /// <summary>

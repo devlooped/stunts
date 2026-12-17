@@ -183,4 +183,7 @@
   <data name="AliasedArguments" xml:space="preserve">
     <value>Interception cannot preserve aliased by-reference arguments. Use separate variables, a direct call or a single TargetBehavior.</value>
   </data>
+  <data name="NullArgumentCollection" xml:space="preserve">
+    <value>Argument collection cannot be null. Pass invocation.Arguments to keep the current arguments, or pass a typed null such as default(string?) to set a null output argument.</value>
+  </data>
 </root>

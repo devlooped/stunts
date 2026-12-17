@@ -145,7 +145,12 @@ namespace Stunts
 
         /// <inheritdoc />
         public IMethodReturn CreateValueReturn(object? returnValue, IArgumentCollection arguments)
-            => new MethodReturn(this, returnValue, arguments ?? Arguments);
+        {
+            if (arguments is null)
+                throw new ArgumentNullException(nameof(arguments), ThisAssembly.Strings.NullArgumentCollection);
+
+            return new MethodReturn(this, returnValue, arguments);
+        }
 
         /// <inheritdoc />
         public IMethodReturn CreateInvokeReturn(IArgumentCollection? arguments = null)
