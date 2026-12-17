@@ -20,7 +20,7 @@
     <RoslynVersion>5.0.0</RoslynVersion>
     <RoslynToolsVersion>5.0</RoslynToolsVersion>
     <NuGetizerVersion>1.5.2</NuGetizerVersion>
-    <PolySharpVersion>1.16.0</PolySharpVersion>
+    <PolySharpVersion>1.17.1</PolySharpVersion>
   </PropertyGroup>
 
   <!-- We need this in .props so it kicks-in before all the common.props defaulting -->
