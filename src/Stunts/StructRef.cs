@@ -1,5 +1,6 @@
 using System;
 #if NET9_0_OR_GREATER
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 #endif
 
@@ -72,34 +73,60 @@ namespace Stunts
     }
 
 #if NET9_0_OR_GREATER
-    /// <summary>Refers to a live <typeparamref name="T"/> ref struct.</summary>
+    /// <summary>
+    /// Refers to a live <typeparamref name="T"/> ref struct.
+    /// </summary>
+    /// <remarks>
+    /// A holder is valid only while the invocation that carries it runs. A behavior uses it before
+    /// returning and does not retain it. Any use after the holder was invalidated throws
+    /// <see cref="InvalidOperationException"/>. Constructing one, invalidating it or reading
+    /// <see cref="Value"/> in user code is infrastructure for generated stunts: those members are
+    /// binary compatible through 1.x but outside the 1.x source compatibility promise.
+    /// </remarks>
     public unsafe class StructRef<T> : StructRef
         where T : allows ref struct
     {
-        /// <summary>Refers to <paramref name="value"/>.</summary>
+        /// <summary>Infrastructure for generated stunts. Refers to <paramref name="value"/> until invalidated.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public StructRef(ref T value)
             : base(typeof(T), Unsafe.AsPointer(ref value))
         {
         }
 
-        /// <summary>The ref struct this ref points at.</summary>
+        /// <summary>
+        /// The ref struct this ref points at. Valid only while the invocation that carries this holder
+        /// runs; throws <see cref="InvalidOperationException"/> after it was invalidated.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public ref T Value => ref Unsafe.AsRef<T>(GetPtr(typeof(T)));
 
-        /// <summary>Drops the address when it still points at <paramref name="value"/>.</summary>
+        /// <summary>
+        /// Infrastructure for generated stunts. Drops the address when it still points at
+        /// <paramref name="value"/>; generated code calls it before the intercepted member returns.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public void Invalidate(ref T value) => Invalidate(Unsafe.AsPointer(ref value));
     }
 
-    /// <summary>Refers to a live <see cref="Span{T}"/>.</summary>
+    /// <summary>
+    /// Refers to a live <see cref="Span{T}"/> for the duration of the invocation that carries it.
+    /// See <see cref="StructRef{T}"/> for the bounded lifetime contract.
+    /// </summary>
     public sealed class SpanRef<T> : StructRef<Span<T>>
     {
-        /// <summary>Refers to <paramref name="value"/>.</summary>
+        /// <summary>Infrastructure for generated stunts. Refers to <paramref name="value"/> until invalidated.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public SpanRef(ref Span<T> value) : base(ref value) { }
     }
 
-    /// <summary>Refers to a live <see cref="ReadOnlySpan{T}"/>.</summary>
+    /// <summary>
+    /// Refers to a live <see cref="ReadOnlySpan{T}"/> for the duration of the invocation that carries it.
+    /// See <see cref="StructRef{T}"/> for the bounded lifetime contract.
+    /// </summary>
     public sealed class ReadOnlySpanRef<T> : StructRef<ReadOnlySpan<T>>
     {
-        /// <summary>Refers to <paramref name="value"/>.</summary>
+        /// <summary>Infrastructure for generated stunts. Refers to <paramref name="value"/> until invalidated.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public ReadOnlySpanRef(ref ReadOnlySpan<T> value) : base(ref value) { }
     }
 #endif
