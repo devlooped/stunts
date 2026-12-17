@@ -169,6 +169,7 @@ namespace Stunts
 
             // Seeds the requested stunt once. Any other stunt created meanwhile (by the lazy factory, a base
             // constructor or a behavior factory) gets its pipeline from the factory current before this one.
+            // Behavior factories run on construction; caller-provided instances (including ICloneable) are kept as-is.
             public BehaviorPipeline CreatePipeline<TStunt>()
             {
                 if (!Stunt.IsRequested(typeof(TStunt), typeof(T), interfaces) ||
@@ -176,7 +177,7 @@ namespace Stunts
                     behaviors.Count == 0)
                     return fallback.CreatePipeline<TStunt>();
 
-                return new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors));
+                return new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors, clone: false));
             }
         }
     }
