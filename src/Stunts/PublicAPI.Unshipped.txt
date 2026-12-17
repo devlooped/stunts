@@ -42,3 +42,5 @@ Stunts.ArgumentCollection.Parameters.get -> System.Collections.Generic.IReadOnly
 *REMOVED*static Stunts.Argument.AcceptsSignatureRef(System.Type! parameterType, System.Type! valueType) -> bool
 *REMOVED*Stunts.Argument.Argument(System.Reflection.ParameterInfo! parameter) -> void
 *REMOVED*Stunts.Argument.CheckValue(object? value) -> object?
+*REMOVED*static Stunts.Ref.Create(System.Type! type, object? value) -> object!
+static Stunts.Ref.Create(System.Type! type, object? value) -> Stunts.Ref!

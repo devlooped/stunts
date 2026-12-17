@@ -40,7 +40,7 @@ namespace Stunts
         /// <paramref name="value"/> cannot be casted to <paramref name="type"/>.</exception>
         [RequiresDynamicCode("Ref<T> must be instantiated at compile time for Native AOT. Use Ref.Create<T>(value) instead.")]
         [RequiresUnreferencedCode("Ref<T> constructor metadata may have been trimmed. Use Ref.Create<T>(value) instead.")]
-        public static object Create(Type type, object? value)
+        public static Ref Create(Type type, object? value)
         {
             if (type == typeof(void))
                 throw new ArgumentException(ThisAssembly.Strings.RefVoid, nameof(type));
@@ -49,7 +49,7 @@ namespace Stunts
             {
                 var ctor = typeof(Ref<>).MakeGenericType(type).GetConstructors()[0];
                 // By invoking the constructor directly we get proper InvalidCastException
-                return ctor.Invoke(new object?[] { value });
+                return (Ref)ctor.Invoke(new object?[] { value });
             }
             catch (TargetInvocationException tie) when (tie.InnerException != null)
             {
