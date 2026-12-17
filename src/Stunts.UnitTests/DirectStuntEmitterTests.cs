@@ -836,6 +836,73 @@ namespace Stunts.UnitTests
             Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())) + "\n\n" + emitted);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AotAsyncAndTupleDefaultRegistrations_AvoidCS8619WithNullableEnabled(bool astFallback)
+        {
+            const string source = """
+                using System.Threading.Tasks;
+                using Stunts;
+
+                public interface IAsyncDefaults
+                {
+                    Task<string> GetStringAsync();
+                    Task<string?> GetNullableStringAsync();
+                    Task<int> GetIntAsync();
+                    Task<int?> GetNullableIntAsync();
+                    ValueTask<string> GetValueStringAsync();
+                    ValueTask<int> GetValueIntAsync();
+                    (string Name, int Count) GetTuple();
+                    Task<(string Name, int Count)> GetTupleAsync();
+                }
+
+                public static class Consumer
+                {
+                    public static IAsyncDefaults Create() => Stunt.Of<IAsyncDefaults>();
+                }
+                """;
+
+            var parseOptions = ParseOptions();
+            var tree = CSharpSyntaxTree.ParseText(source, parseOptions, path: "AsyncDefaults.cs", encoding: Encoding.UTF8);
+            var baseCompilation = CreateCompilation("AotNullable_" + (astFallback ? "Ast" : "Direct"), parseOptions, tree);
+            var options = baseCompilation.Options
+                .WithNullableContextOptions(NullableContextOptions.Enable)
+                .WithSpecificDiagnosticOptions(baseCompilation.Options.SpecificDiagnosticOptions.SetItem("CS8619", ReportDiagnostic.Error));
+            var compilation = baseCompilation.WithOptions(options);
+
+            var generator = new StuntGenerator();
+            if (astFallback)
+                generator = generator.WithProcessor(new NonSyntaxOnlyFixup());
+
+            GeneratorDriver driver = CSharpGeneratorDriver.Create(
+                generators: new[] { generator.AsSourceGenerator() },
+                parseOptions: parseOptions,
+                optionsProvider: DefaultOptionsProvider());
+            driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updated, out var generatorDiagnostics);
+
+            Assert.Empty(generatorDiagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+
+            var errors = updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())));
+
+            // Verify CS8619 is not even reported as a suppressed diagnostic on the generated AOT registrations.
+            var withSuppressed = updated.WithOptions(((CSharpCompilationOptions)updated.Options).WithReportSuppressedDiagnostics(true));
+            var cs8619 = withSuppressed.GetDiagnostics().Where(d => d.Id == "CS8619").ToArray();
+            Assert.True(cs8619.Length == 0, string.Join(Environment.NewLine, cs8619.Select(e => e.ToString())));
+
+            var stuntSource = driver.GetRunResult().Results.Single().GeneratedSources
+                .Single(s => s.HintName.Contains("IAsyncDefaultsStunt"))
+                .SourceText.ToString();
+            Assert.Contains("CS8619", stuntSource);
+            Assert.Contains("global::System.Threading.Tasks.Task.FromResult<string>(provider.GetDefault<string>()!)", stuntSource);
+            Assert.Contains("global::System.Threading.Tasks.Task.FromResult<int>(provider.GetDefault<int>())", stuntSource);
+            Assert.Contains("global::System.Threading.Tasks.Task.FromResult<int?>(provider.GetDefault<int?>())", stuntSource);
+            Assert.Contains("new global::System.Threading.Tasks.ValueTask<string>(provider.GetDefault<string>()!)", stuntSource);
+            Assert.Contains("new global::System.Threading.Tasks.ValueTask<int>(provider.GetDefault<int>())", stuntSource);
+            Assert.Contains("new global::System.ValueTuple<string, int>(provider.GetDefault<string>()!, provider.GetDefault<int>())", stuntSource);
+        }
+
         static ImmutableArray<DiscoveredTree> DiscoverNodes(Compilation compilation)
         {
             var builder = ImmutableArray.CreateBuilder<DiscoveredTree>();
