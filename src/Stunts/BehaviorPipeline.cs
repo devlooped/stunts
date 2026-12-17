@@ -140,8 +140,15 @@ namespace Stunts
         /// <param name="throwOnException">Whether to throw the <see cref="IMethodReturn.Exception"/> if it has a value after running 
         /// the behaviors.</param>
         /// <returns>Return value from the pipeline.</returns>
+        /// <remarks>
+        /// The pipeline never throws what a behavior or the member throws: it returns it in
+        /// <see cref="IMethodReturn.Exception"/>, and so does each <see cref="NextHandler"/>.
+        /// </remarks>
         public IMethodReturn Invoke(IMethodInvocation invocation, bool throwOnException = false)
         {
+            if (invocation == null)
+                throw new ArgumentNullException(nameof(invocation));
+
             // Snapshot once so behaviors can be modified for subsequent executions without affecting
             // an in-flight invocation or racing with concurrent writers.
             var snapshot = behaviors.Snapshot;
@@ -154,24 +161,35 @@ namespace Stunts
             return result;
         }
 
+        // Returns what a behavior or the member throws as the exception of the return, so that
+        // next(call) never throws: a behavior can inspect, replace or return the failure.
         static IMethodReturn ExecuteFrom(IStuntBehavior[] snapshot, int startIndex, IMethodInvocation invocation)
         {
-            for (var i = startIndex; i < snapshot.Length; i++)
+            try
             {
-                var candidate = snapshot[i];
-                var skipped = invocation is MethodInvocation mi
-                    ? mi.HasSkipBehaviors && mi.SkipBehaviors.Contains(candidate.GetType())
-                    : invocation.SkipBehaviors.Contains(candidate.GetType());
-                if (!skipped && candidate.AppliesTo(invocation))
+                for (var i = startIndex; i < snapshot.Length; i++)
                 {
-                    var nextIndex = i + 1;
-                    return candidate.Execute(invocation, m => ExecuteFrom(snapshot, nextIndex, m));
+                    var candidate = snapshot[i];
+                    var skipped = invocation is MethodInvocation mi
+                        ? mi.HasSkipBehaviors && mi.SkipBehaviors.Contains(candidate.GetType())
+                        : invocation.SkipBehaviors.Contains(candidate.GetType());
+                    if (!skipped && candidate.AppliesTo(invocation))
+                    {
+                        var nextIndex = i + 1;
+                        return candidate.Execute(invocation, m => ExecuteFrom(snapshot, nextIndex,
+                            m ?? throw new ArgumentNullException("invocation")));
+                    }
                 }
-            }
 
-            return invocation.HasImplementation
-                ? invocation.CreateInvokeReturn()
-                : throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(MethodInvocation.FormatSignature(invocation.MethodBase)));
+                return invocation.HasImplementation
+                    ? invocation.CreateInvokeReturn()
+                    : invocation.CreateExceptionReturn(new NotImplementedException(
+                        ThisAssembly.Strings.NotImplemented(MethodInvocation.FormatSignature(invocation.MethodBase))));
+            }
+            catch (Exception ex)
+            {
+                return invocation.CreateExceptionReturn(ex);
+            }
         }
 
         internal sealed class PendingBehaviors : List<IStuntBehavior>
