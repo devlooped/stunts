@@ -35,6 +35,21 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**</DefaultItemExcludes>    
   </PropertyGroup>
 
+  <!-- Pin AssemblyVersion on the strong-named runtime assemblies for binary compatibility across
+       1.x releases, while keeping FileVersion/InformationalVersion at the build version and leaving
+       compiler-loaded assemblies unpinned so Roslyn distinguishes releases by assembly identity. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Stunts' or '$(MSBuildProjectName)' == 'Stunts.Extensions' or '$(MSBuildProjectName)' == 'Stunts.DynamicProxy'">
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+  </PropertyGroup>
+
+  <Target Name="_SetPinnedAssemblyFileVersion"
+          BeforeTargets="GetAssemblyVersion"
+          Condition="('$(MSBuildProjectName)' == 'Stunts' or '$(MSBuildProjectName)' == 'Stunts.Extensions' or '$(MSBuildProjectName)' == 'Stunts.DynamicProxy') and '$(FileVersion)' == ''">
+    <GetAssemblyVersion NuGetVersion="$(Version)">
+      <Output TaskParameter="AssemblyVersion" PropertyName="FileVersion" />
+    </GetAssemblyVersion>
+  </Target>
+
   <!-- Will only apply for cross-targeting, will be overriden by common targets typically. 
        This is here for packaging projects only, which upon resolving references from dotnet-nugetize 
        will call GetTargetPath and that would otherwise fail -->
