@@ -6,6 +6,17 @@
 behaviors in the original snapshot for the supplied invocation. A behavior may substitute the
 invocation or call the continuation repeatedly.
 
+`next` never throws. `BehaviorPipeline.ExecuteFrom` catches what `AppliesTo`, `Execute` and the
+member throw, and returns the missing-implementation `NotImplementedException` too, as
+`invocation.CreateExceptionReturn(exception)` with the same instance. The stunt member rethrows
+`result.Exception` to its caller (`pipeline.Execute(invocation)` is `Invoke(invocation,
+throwOnException: true)`, which keeps the stack with `ExceptionDispatchInfo`). A behavior reacts
+to failures by testing `result.Exception` (or with `Proceed`), so `RecordingBehavior` records from
+`result.Exception` and catches nothing. The guarantee belongs to `next`: the direct calls
+`CreateInvokeReturn()` and `Invoke(target)` throw what the member throws, on compiled and dynamic
+stunts alike (the invoker lambda of `DynamicStuntInterceptor` does not catch). `NextNeverThrowsTests`
+covers both proxies.
+
 `AddBehavior`/`InsertBehavior` (in `src/Stunts/StuntExtensions.cs`) are generic extension
 methods constrained to `IStunt`:
 
@@ -42,7 +53,9 @@ so far (stored in a pending registration list from `BehaviorPipeline.CreatePendi
 overloads defer until seeding while live or hand-written `IStunt` lists invoke factories immediately)
 with a one-shot `BehaviorPipelineFactory.UseAmbient` scoped to the requested stunt: virtual members
 invoked on `this` from a base constructor are intercepted, while any nested stunts created during
-construction or factory materialization delegate to the previous ambient/default factory. If no
+construction or factory materialization delegate to the previous ambient/default factory. A reference
+builds one stunt, so it calls `BehaviorPipeline.Materialize(behaviors, clone: false)`, which runs
+factories but keeps `ICloneable` instances as added (`StuntBuilder` clones them). If no
 behaviors were added, the factory already current at that call is used. After construction,
 `Behaviors` forwards to the stunt's own pipeline. `Stunt.Get<T>` still wraps an already constructed
 instance and forwards `Behaviors` immediately.
@@ -123,7 +136,8 @@ and assembly registrations through the real generator.
 configure deferred registrations on the builder, returning the builder itself for chaining. Its
 `Build<T>` overloads mirror `Stunt.Of<T>` one to one (including the delegate one and the `T1`..`T8`
 extra interfaces), wrapping stunt creation in a one-shot `BehaviorPipelineFactory.UseAmbient` that
-consumes the seed on the matching stunt before materializing factories and delegates any nested stunt
+consumes the seed on the matching stunt before materializing factories and cloning `ICloneable`
+instances (`BehaviorPipeline.Materialize(behaviors)`), and delegates any nested stunt
 creations to the previous factory.
 
 That's the key difference with `Stunt.Of`: the behaviors are already in the pipeline when the stunt
@@ -226,7 +240,17 @@ The runtime types not meant as bases are sealed: `MethodInvocation`, `ArgumentCo
 `SpanRef<T>`, `ReadOnlySpanRef<T>`, and the records `MethodReturn`, `Argument<T>` and `ObjectArgument`,
 which keep their `init` setters so a behavior can change them. `Ref` is abstract with a
 `private protected` constructor. `CompiledStuntFactory` (Moq derives from it), `DefaultValueProvider`,
-`StructRef`, `StructRef<T>`, `StuntGeneratorAttribute` and the record `Argument` stay unsealed.
+`StructRef`, `StructRef<T>` and `StuntGeneratorAttribute` stay unsealed. The record `Argument` is
+unsealed but closed to other assemblies: its constructor, `CheckValue` and `AcceptsSignatureRef` are
+`private protected`, and so is the abstract `Closed()` that `Argument<T>` and `ObjectArgument` implement
+(its copy constructor stays `protected`, as records require).
+
+The constructors, `Invalidate` and `ref T Value` of the ref-struct holders (`StructRef<T>`,
+`SpanRef<T>`, `ReadOnlySpanRef<T>`) are `[EditorBrowsable(Never)]`: generated code constructs them, so
+they are binary compatible through 1.x but outside the source promise (`docs/guide/compatibility.md`).
+Their XML documentation states the contract: a holder is valid only while its invocation runs, and a
+use after `Invalidate` throws `InvalidOperationException`. `PointerRef` stays a source contract for
+behaviors that supply pointer returns or `out` values. `Ref.Create(Type, object?)` returns `Ref`.
 
 `HasImplementation` is `false` when the stunt has no body for the member: an abstract member, an
 interface member without a default implementation, a delegate stunt without an implementation.
@@ -244,17 +268,32 @@ that does not match the method throws `TargetParameterCountException` (`MethodIn
 `CreateReturn` accept either the full parameter count or the writable `ref`/`out` output count
 (filling input and `in` slots from `invocation.Arguments`). `MethodInvocation.CreateInvokeReturn`
 with substituted arguments shares `Context`, `SkipBehaviors`, `implementation`, and
-`HasImplementation` without mutating the original arguments. `RecordingBehavior` records synchronously
-thrown downstream exceptions once before rethrowing unchanged, and `DefaultValueProvider` resolves
-exact array type registrations before the `Array` family fallback. `StructRef` throws
-`InvalidOperationException` for a holder used after it was invalidated.
+`HasImplementation` without mutating the original arguments. `MethodInvocation.CreateValueReturn(object?,
+IArgumentCollection)` throws `ArgumentNullException` on a null collection (an instance method hides the
+extensions, so `call.CreateValueReturn(false, null)` binds to it); its message names `call.Arguments`
+and a typed null such as `default(string?)`. The generic `CreateValueReturn`/`CreateReturn` overloads
+bind each value with the internal `Argument.Bind<T>`: a typed `Argument<T>` when `T` fits the
+parameter, otherwise an `ObjectArgument` that checks the run-time value. `MethodReturn.Outputs` uses
+`MethodMetadata.OutputIndices` (writable `ref`/`out`, without `in`), and the write-back of
+`DynamicStuntInterceptor` iterates it by `Parameter.Position`. `Get<T>` throws
+`ArgumentNullException` on a null value on both proxies (its typed
+`Argument<T>` fast path included), and generated code reads every argument with `GetNullable<T>`.
+`ValueNotCompatible` takes the parameter name and type names, never the value. `DefaultValueProvider`
+resolves exact array type registrations before the `Array` family fallback.
 
 `Proceed` hands its callback one `ProceedOutcome` per attempt: a value, a failure, or a cancellation
 (`IsCanceled`, with its `CancellationToken`), so a canceled awaitable is not confused with a faulted
-`OperationCanceledException`. A null awaitable is a failure (`InvalidOperationException`). `again`
-restores the input arguments before calling `next` once more, and the caller gets the outputs of the
-attempt the callback returns. `AsyncRegistry.FromOutcome` recreates the declared awaitable as
-completed, faulted or canceled, and `ProceedOutcome.FromCanceled` builds a cancellation.
+`OperationCanceledException`. It settles every call, so the callback runs exactly once: a return
+that is not the declared awaitable (null or another type) and a `ValueTask` adapter that throws
+become failure outcomes (`InvalidOperationException` for a null awaitable), with the casts and
+unwrapping of `AsyncRegistry` and `ProceedExtensions.FinishAsync` inside the `try`. `again` restores
+the input arguments before calling `next` once more and settles into its own outcome. The return is
+built from the outcome the callback selects: on an awaitable member, `CreateExceptionReturn` only
+for an unrecovered synchronous failure of the first attempt, and a materialized awaitable after a
+retry or a replaced outcome. The caller gets the outputs of the selected attempt, merged by
+`Parameter.Position`. `AsyncRegistry.FromOutcome` recreates the declared awaitable as completed,
+faulted or canceled, and `ProceedOutcome.FromCanceled` builds a cancellation. The catch in
+`ProceedExtensions.InvokeNext` stays, since `Proceed` takes any `NextHandler`.
 
 ## Test usage pattern
 
@@ -343,7 +382,17 @@ of that framework only.
 reference `Stunts.Package.msbuildproj` with `ReferenceOutputAssembly="false"`, which makes the
 `Stunts` package their dependency. `Stunts.Extensions` uses no internals of `Stunts`: its async
 behaviors call `AsyncRegistry.GetAwaitableType`, `FromException`, `FromOutcome`, and `Start`,
-public and hidden from the editor.
+public and hidden from the editor. Its `Microsoft.Extensions.Caching.Abstractions` and
+`Microsoft.Extensions.Logging.Abstractions` references use `VersionOverride="10.0.0"`, so a
+`net10.0` consumer on the 10.0.x packages restores without `NU1605`; `src/Acceptance/Extensions`
+covers that from the packed package.
+
+The run-time assemblies `Stunts`, `Stunts.Extensions` and `Stunts.DynamicProxy` have the
+`AssemblyVersion` `1.0.0.0` in every 1.x release (`src/Directory.props`), so .NET Framework
+consumers need no binding redirects across 1.x; `_SetPinnedAssemblyFileVersion` keeps their
+`FileVersion` (and the `InformationalVersion`) at the full build version. The assemblies the compiler
+loads (`Stunts.CompiledProxy`, `Stunts.CodeAnalysis`, `Stunts.CodeFixes`) are not pinned: the compiler
+tells releases apart by assembly identity.
 
 The assemblies are strong-named with `src/kzu.snk`, the single OSS key synced by `.netconfig`.
 `src/Directory.Build.props` signs when the file exists and gives `InternalsVisibleTo` items the
@@ -637,9 +686,11 @@ unsafe and metadata import options, pretty-printing, the corlib
 identity, and the accessibility of the optional attributes the generated code uses, looked up
 in the compilation the stunt binds against: the treeless one for metadata-only stunts), plus
 each candidate type's declaration: attributes, containers, base types, interfaces, and the member
-signatures that affect stunt generation (skipping private/static fields, private non-explicit
-members, static interface members, and attribute/type-reference hashing on plain non-virtual class
-members), using direct type-id formatting and thread-static `SHA256` buffers. Types used by those
+signatures that affect stunt generation (skipping private fields, static interface fields,
+private non-explicit members, static interface members, and attribute/type-reference hashing on
+plain non-virtual class members; non-private nested types and static fields of classes count, since
+their names collide with stunt members), using direct type-id formatting and thread-static
+`SHA256` buffers. Types used by those
 signatures contribute their identity, kind, flags, accessibility, bases, interfaces, and
 delegate signature, but not their members; attribute classes (normalized without nullable
 annotations) also contribute the `AttributeUsage` of their base chain and the accessibility of
@@ -684,6 +735,21 @@ and inherited override constraints. External `protected internal` overrides beco
 `protected`; constructor signatures exposing protected nested types remain protected.
 Attribute replication must not introduce inaccessible type references or invalid constants.
 
+A property or event that shares its name with another member of another kind (a property `Count`
+and a method `Count()`, a property `PropertyChanged` and the event of `INotifyPropertyChanged`) is
+implemented explicitly on both emission paths (`Collides` in `DirectStuntEmitter` and
+`MemberScaffold`), which track claimed names by kind across the interfaces and the accessible
+members of the base chain, so the consumer does not get `CS0102`; method overloads stay implicit.
+`Scenarios/CrossKindMemberCollisions.cs` covers both interface orders.
+
+An added interface that the base class does not implement gets explicit implementations for the
+members C# would map to a non-overridable base member (non-virtual, sealed, inaccessible, or with
+only some accessors overridable), which would otherwise skip the pipeline silently. The internal
+`INamedTypeSymbolExtensions.GetInterfaceMembersOverBase` decides it, in `MemberScaffold` (the direct
+emitter falls back for base-plus-interface mappings). An interface the base class implements keeps
+its mapping, and the public `GetUnimplementedInterfaceMembers` keeps its documented meaning, which
+Moq's generator relies on. `Scenarios/AddedInterfaceOverNonVirtualBase.cs` covers the cases.
+
 Generated pipeline access is qualified with `this`, and generated locals/lambda parameters
 avoid names from the intercepted signature. Signatures longer than the `MethodInvocation.Create`
 overload limit use an `ArgumentCollection` instead. Ref-struct and pointer accessors use the same
@@ -699,7 +765,8 @@ the overload limit, and `ExecuteRef`/`AsRef` for a `ref` return. Its invoker lam
 whether or not `implementation` is set (`HasImplementation` reflects `this.implementation != null`),
 branches on `ReferenceEquals(target, this)` between `this.implementation` and a forwarded delegate
 target, and reads every argument, holders included, from the invocation, so a behavior can replace
-them; a nullable value type is read as declared (`GetNullable<int?>`). So do the implementation lambdas of
+them; every read is `GetNullable<T>` (a nullable value type as declared, `GetNullable<int?>`),
+since `Get<T>` rejects null. So do the implementation lambdas of
 `CSharpRewrite`: `ForwardingEmitter.ReadArguments` rewrites the by-value arguments of the base,
 default-implementation and forwarded calls to `PipelineValue` (a `dynamic` one as `object`, which
 `CS1971` would reject in a base call), `HolderEmitter.RewriteCall` reads by-value holders, by-ref
@@ -827,8 +894,10 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
   gradient of `docs/images/hero.jpg`. It overrides the theme's `--lunet-*` variables for both modes,
   and repaints the Bootstrap colors the theme compiles in (buttons, focus rings, pills).
 - `docs/guide/compatibility.md` states the 1.0 compatibility promise (what semantic versioning
-  covers and does not, target frameworks and language versions, strong names, `CS0436`): a change
-  to any of those updates it.
+  covers and does not: the interfaces users implement, the documented extension methods, the
+  editor-hidden infrastructure that is binary but not source compatible, generated names, the base
+  of `StuntGeneratorAttribute`, target frameworks and language versions, strong names and the pinned
+  assembly versions, `CS0436`) and the migration from `1.0.0-rc`: a change to any of those updates it.
 - `docs/agents/` is for agents (see below) and is excluded from the site.
 - A page is a Scriban template: two opening or two closing braces in a row must not appear in its
   text or its code.

@@ -87,6 +87,26 @@ The `next` parameter is a `NextHandler`. Call `next(invocation)` to run the rest
 You can pass a different invocation or call it more than once. Each call starts with the same
 remaining behaviors, even if another behavior edits the pipeline.
 
+## Failures
+
+`next` never throws. A failed call comes back with `result.Exception` set; return it unchanged to
+let it reach the caller. To react to a failure, test `result.Exception` or use
+[`Proceed`](#asynchronous-members). This holds on compiled and dynamic stunts, whatever behaviors
+sit after yours, for what a behavior, its `AppliesTo` or the member throws:
+
+```csharp
+// A fallback that works on every stunt, whatever sits downstream.
+stunt.AddBehavior((call, next) =>
+{
+    var result = next(call);
+    return result.Exception is TimeoutException ? call.CreateValueReturn(-1) : result;
+});
+```
+
+The stunt member throws the exception of the result it gets to its caller. The direct calls are
+different: `invocation.CreateInvokeReturn()` and `invocation.Invoke(target)` run the member right
+away and throw what it throws.
+
 ## The invocation
 
 {.table}
@@ -98,7 +118,7 @@ remaining behaviors, even if another behavior edits the pipeline.
 | `Context` | A dictionary the behaviors of one call share. |
 | `SkipBehaviors` | Behavior types to skip for this call (`invocation.SkipBehavior<T>()`). |
 | `HasImplementation` | Whether the member has a body to run at the end of the pipeline: `false` for an abstract member, an interface member without a default implementation and a delegate stunt without an implementation. |
-| `Invoke(target)` | Runs the member on another instance, or its body on the stunt (`NotImplementedException` when it has none). |
+| `Invoke(target)` | Runs the member on another instance, or its body on the stunt (`NotImplementedException` when it has none), and throws what the member throws. |
 
 Parameter definitions are read-only. To copy a value while keeping both parameter names and
 output positions, use `args.SetValue("a", args.GetValue("b"))`.
@@ -111,7 +131,7 @@ output positions, use `args.SetValue("a", args.GetValue("b"))`.
 | `invocation.CreateValueReturn(value)` | A return value. Overloads take the `out` and `ref` values after it. |
 | `invocation.CreateReturn(...)` | No return value (`void`), with the `out` and `ref` values. |
 | `invocation.CreateExceptionReturn(exception)` | An exception, thrown to the caller. |
-| `invocation.CreateInvokeReturn()` | The member's own body, run now. |
+| `invocation.CreateInvokeReturn()` | The member's own body, run now. It throws what the body throws. |
 | `next(invocation)` | Whatever the rest of the pipeline returns. |
 
 `CreateValueReturn` and `CreateReturn` take either the writable `ref` and `out` values alone, in
@@ -144,6 +164,54 @@ A value binds with its static type when that fits the parameter, and otherwise w
 value, so an `object` that holds an `int` (such as what `call.Arguments.GetValue` returns) is a
 valid `out int` value, and a run-time value that does not fit throws `ArgumentException`.
 
+## Changing the call
+
+To run the rest of the pipeline, and the member, with other argument values, set them on
+`call.Arguments` before calling `next`:
+
+```csharp
+// int Add(int x, int y)
+stunt.AddBehavior(
+    (call, next) =>
+    {
+        call.Arguments.Set("x", Math.Abs(call.Arguments.Get<int>("x")));
+        return next(call);
+    },
+    call => call.MethodBase.Name == nameof(ICalculator.Add));
+```
+
+`next` also takes another `IMethodInvocation`: the behaviors after yours see it, and the member runs
+through its `CreateInvokeReturn`. A `MethodInvocation` you construct has no body of the stunt
+member to run, so changing `call.Arguments` is how a behavior reaches the member with other values.
+A behavior that ends the call itself can run the member with another argument collection,
+`call.CreateInvokeReturn(arguments)`, which leaves `call.Arguments` unchanged and, as a direct call,
+throws what the member throws.
+
+## Replacing the result
+
+To keep what the rest of the pipeline did and change only the return value, call `next`, return a
+failure unchanged, and pass the outputs of the result to the new return. `result.Outputs` has the
+writable `ref` and `out` values, by name or position:
+
+```csharp
+// bool TryGet(string key, out int value): the same value, and a result that ignores misses.
+stunt.AddBehavior(
+    (call, next) =>
+    {
+        var result = next(call);
+        if (result.Exception != null)
+            return result;
+
+        return call.CreateValueReturn(true, result.Outputs.GetValue("value"));
+    },
+    call => call.MethodBase.Name == nameof(ICache.TryGet));
+```
+
+When the behavior doesn't know the signature, copy the outputs into `call.Arguments` with `SetValue`
+and end the call with `call.CreateValueReturn(value, call.Arguments)`. A member without `ref` or
+`out` parameters needs none of this: `call.CreateValueReturn(value)` is enough. For a `Task` or
+`ValueTask` member, whose result is only known when it completes, use `Proceed`.
+
 ## Asynchronous members
 
 A `Task` or `ValueTask` member returns its awaitable as soon as the next behavior returns, before
@@ -167,7 +235,11 @@ public class RetryOnceBehavior : IStuntBehavior
 `ProceedOutcome.FromCanceled` creates a canceled outcome, while `FromException` always creates a
 faulted one, even for an `OperationCanceledException`. A synchronous member runs the callback before
 `Proceed` returns, so its callback must complete synchronously. A faulted task stays faulted, with
-its original exception, and a canceled one stays canceled. The built-in exception
+its original exception, and a canceled one stays canceled. The callback runs once per `Proceed`
+call, even when the rest of the pipeline fails or returns something other than the declared
+awaitable, which comes as a failed outcome. Each `again()` restores the arguments of the call,
+settles into an outcome of its own, and the caller gets the `ref` and `out` values of the attempt
+the callback returns. The built-in exception
 mapping, observability and synchronization behaviors are written this way.
 
 ## Debugging

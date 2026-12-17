@@ -57,8 +57,8 @@ calc.Add(2, 3);
 Console.WriteLine(recorder); // one line per call, with its result
 ```
 
-An exception thrown synchronously by the behaviors after it or by a forwarded target is recorded
-once, as the `Return.Exception` of the call, and then propagates unchanged.
+A call that fails synchronously, in the behaviors after it or in the target, is recorded with its
+exception as the `Return.Exception`, and the caller gets that exception unchanged.
 
 ## ExceptionMappingBehavior
 
