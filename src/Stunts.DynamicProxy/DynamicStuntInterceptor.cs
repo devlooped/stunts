@@ -106,8 +106,15 @@ namespace Stunts
             invocation.ReturnValue = returns.ReturnValue;
             if (returns.Outputs.Count > 0)
             {
+                // Only writable ref/out slots are written back, never in or by-value parameters.
+                var methodParameters = invocation.Method.GetParameters();
                 foreach (var output in returns.Outputs)
-                    invocation.SetArgumentValue(output.Parameter.Position, output.RawValue);
+                {
+                    var position = output.Parameter.Position;
+                    var p = methodParameters[position];
+                    if (p.ParameterType.IsByRef && (!p.IsIn || p.IsOut))
+                        invocation.SetArgumentValue(position, output.RawValue);
+                }
             }
         }
 

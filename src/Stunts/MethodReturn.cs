@@ -92,10 +92,10 @@ namespace Stunts
 
         static IArgumentCollection GetOutputs(MethodMetadata meta, IArgumentCollection arguments)
         {
-            if (!meta.HasByRefOrOut)
+            var indices = meta.OutputIndices;
+            if (indices.Length == 0)
                 return ArgumentCollection.Empty;
 
-            var indices = meta.ByRefOrOutIndices;
             var parameters = new ParameterInfo[indices.Length];
             var values = new Argument?[indices.Length];
             for (var i = 0; i < indices.Length; i++)
