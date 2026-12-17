@@ -219,14 +219,19 @@ namespace Stunts
                 for (var i = 0; i < members.Length; i++)
                 {
                     var member = members[i];
-                    if (member is ITypeSymbol)
+                    if (member is ITypeSymbol nested)
+                    {
+                        if (!isInterface && nested.DeclaredAccessibility != Accessibility.Private)
+                            builder.Append("\nt ").Append(nested.Name).Append('|').Append((int)nested.DeclaredAccessibility);
                         continue;
+                    }
 
                     if (member is IFieldSymbol field)
                     {
-                        if (field.IsStatic || field.DeclaredAccessibility == Accessibility.Private)
+                        if (field.DeclaredAccessibility == Accessibility.Private || (isInterface && field.IsStatic))
                             continue;
                         builder.Append("\nf ").Append(field.Name).Append('|').Append((int)field.DeclaredAccessibility)
+                            .Append(Flag(field.IsStatic))
                             .Append(Flag(field.IsRequired || (typeHasRequired && HasRequiredMemberAttribute(field))));
                         continue;
                     }
