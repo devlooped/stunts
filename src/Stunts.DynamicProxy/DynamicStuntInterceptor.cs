@@ -74,30 +74,25 @@ namespace Stunts
                     if (proceed == null)
                         throw new NotImplementedException();
 
-                    try
-                    {
-                        // We need to adapt the invocation so it uses the potentially 
-                        // updated values from the pipeline.
-                        var argCount = m.Arguments.Count;
-                        for (var i = 0; i < argCount; i++)
-                            invocation.SetArgumentValue(i, m.Arguments.GetValue(i));
+                    // We need to adapt the invocation so it uses the potentially
+                    // updated values from the pipeline.
+                    var argCount = m.Arguments.Count;
+                    for (var i = 0; i < argCount; i++)
+                        invocation.SetArgumentValue(i, m.Arguments.GetValue(i));
 
-                        proceed.Invoke();
+                    // Castle calls the base member directly (no reflection), so what the member
+                    // throws propagates unchanged, as from the invoker of a compiled stunt.
+                    proceed.Invoke();
 
-                        // return the new values, including arguments.
-                        if (argCount == 0)
-                            return m.CreateValueReturn(invocation.ReturnValue, m.Arguments);
+                    // return the new values, including arguments.
+                    if (argCount == 0)
+                        return m.CreateValueReturn(invocation.ReturnValue, m.Arguments);
 
-                        var updated = new Argument[argCount];
-                        for (var i = 0; i < argCount; i++)
-                            updated[i] = m.Arguments[i].WithRawValue(invocation.GetArgumentValue(i));
+                    var updated = new Argument[argCount];
+                    for (var i = 0; i < argCount; i++)
+                        updated[i] = m.Arguments[i].WithRawValue(invocation.GetArgumentValue(i));
 
-                        return m.CreateValueReturn(invocation.ReturnValue, new ArgumentCollection(updated));
-                    }
-                    catch (Exception ex)
-                    {
-                        return m.CreateExceptionReturn(ex);
-                    }
+                    return m.CreateValueReturn(invocation.ReturnValue, new ArgumentCollection(updated));
                 },
                 args.Length == 0 ? new ArgumentCollection() : new ArgumentCollection(args),
                 hasImplementation);

@@ -31,17 +31,8 @@ namespace Stunts
         /// </summary>
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
-            IMethodReturn result;
-            try
-            {
-                result = next(invocation);
-            }
-            catch (Exception ex)
-            {
-                invocations.Add(new RecordedInvocation(invocation, invocation.CreateExceptionReturn(ex)));
-                throw;
-            }
-
+            // next never throws: a failure is the exception of its return.
+            var result = next(invocation);
             invocations.Add(new RecordedInvocation(invocation, result));
             return result;
         }

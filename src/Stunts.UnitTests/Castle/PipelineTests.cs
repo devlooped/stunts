@@ -95,14 +95,11 @@ namespace Stunts.UnitTests.Castle
         {
             var stunt = Stunt.For<Counter>().AddBehavior((invocation, next) =>
             {
-                try
-                {
-                    return next(invocation);
-                }
-                catch (InvalidOperationException exception)
-                {
-                    return invocation.CreateExceptionReturn(new ApplicationException("wrapped", exception));
-                }
+                // next never throws: the target's exception is the exception of the return.
+                var result = next(invocation);
+                return result.Exception is InvalidOperationException exception
+                    ? invocation.CreateExceptionReturn(new ApplicationException("wrapped", exception))
+                    : result;
             }).ToObject();
 
             var exception = Assert.Throws<ApplicationException>(() => ((Counter)stunt).Boom());
