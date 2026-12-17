@@ -275,15 +275,16 @@ namespace Stunts
 
             static async ValueTask<UnwrappedOutcome> UnwrapTask(object instance)
             {
-                var task = (Task)instance;
+                Task? task = null;
                 try
                 {
+                    task = (Task)instance;
                     await task.ConfigureAwait(false);
                     return default;
                 }
                 catch (Exception exception)
                 {
-                    var canceled = task.IsCanceled;
+                    var canceled = task?.IsCanceled == true;
                     var token = canceled && exception is OperationCanceledException oce ? oce.CancellationToken : default;
                     return new UnwrappedOutcome(null, exception, canceled, token);
                 }
@@ -291,26 +292,34 @@ namespace Stunts
 
             static ValueTask<UnwrappedOutcome> UnwrapValueTask(object instance)
             {
-                var vt = (ValueTask)instance;
-                if (vt.IsCompletedSuccessfully)
+                try
                 {
-                    vt.GetAwaiter().GetResult();
-                    return default;
-                }
+                    var vt = (ValueTask)instance;
+                    if (vt.IsCompletedSuccessfully)
+                    {
+                        vt.GetAwaiter().GetResult();
+                        return default;
+                    }
 
-                return UnwrapTask(vt.AsTask());
+                    return UnwrapTask(vt.AsTask());
+                }
+                catch (Exception exception)
+                {
+                    return new ValueTask<UnwrappedOutcome>(new UnwrappedOutcome(null, exception, false, default));
+                }
             }
 
             static async ValueTask<UnwrappedOutcome> UnwrapTaskOf<T>(object instance)
             {
-                var task = (Task<T>)instance;
+                Task<T>? task = null;
                 try
                 {
+                    task = (Task<T>)instance;
                     return new UnwrappedOutcome(await task.ConfigureAwait(false), null, false, default);
                 }
                 catch (Exception exception)
                 {
-                    var canceled = task.IsCanceled;
+                    var canceled = task?.IsCanceled == true;
                     var token = canceled && exception is OperationCanceledException oce ? oce.CancellationToken : default;
                     return new UnwrappedOutcome(null, exception, canceled, token);
                 }
@@ -318,11 +327,18 @@ namespace Stunts
 
             static ValueTask<UnwrappedOutcome> UnwrapValueTaskOf<T>(object instance)
             {
-                var vt = (ValueTask<T>)instance;
-                if (vt.IsCompletedSuccessfully)
-                    return new ValueTask<UnwrappedOutcome>(new UnwrappedOutcome(vt.GetAwaiter().GetResult(), null, false, default));
+                try
+                {
+                    var vt = (ValueTask<T>)instance;
+                    if (vt.IsCompletedSuccessfully)
+                        return new ValueTask<UnwrappedOutcome>(new UnwrappedOutcome(vt.GetAwaiter().GetResult(), null, false, default));
 
-                return UnwrapTaskOf<T>(vt.AsTask());
+                    return UnwrapTaskOf<T>(vt.AsTask());
+                }
+                catch (Exception exception)
+                {
+                    return new ValueTask<UnwrappedOutcome>(new UnwrappedOutcome(null, exception, false, default));
+                }
             }
 
             static object StartPlainTask(Task<ProceedOutcome> pending)
