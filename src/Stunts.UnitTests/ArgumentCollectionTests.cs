@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace Stunts.UnitTests
@@ -141,6 +145,78 @@ namespace Stunts.UnitTests
             Assert.True(args.Get<bool>("enabled"));
         }
 
+        [Fact]
+        public void ArgumentHierarchyIsClosedToExternalAssemblies()
+        {
+            var ctors = typeof(Argument).GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            var paramCtor = Assert.Single(ctors, c => c.GetParameters() is [var p] && p.ParameterType == typeof(ParameterInfo));
+            Assert.True(paramCtor.IsFamilyAndAssembly);
+
+            foreach (var ctor in ctors)
+            {
+                Assert.False(ctor.IsPublic);
+                Assert.False(ctor.IsFamilyOrAssembly);
+                if (ctor.IsFamily)
+                {
+                    var copyParam = Assert.Single(ctor.GetParameters());
+                    Assert.Equal(typeof(Argument), copyParam.ParameterType);
+                }
+            }
+
+            var checkValue = typeof(Argument).GetMethod("CheckValue", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            Assert.NotNull(checkValue);
+            Assert.True(checkValue.IsFamilyAndAssembly);
+
+            var acceptsSignatureRef = typeof(Argument).GetMethod("AcceptsSignatureRef", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            Assert.NotNull(acceptsSignatureRef);
+            Assert.True(acceptsSignatureRef.IsFamilyAndAssembly);
+
+            var framework = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+            var references = new[]
+            {
+                typeof(object).Assembly.Location,
+                Path.Combine(framework, "System.Runtime.dll"),
+                typeof(Argument).Assembly.Location,
+            }.Select(path => MetadataReference.CreateFromFile(path));
+
+            const string source = """
+                using System.Reflection;
+                using Stunts;
+
+                public sealed record CustomArgument : Argument
+                {
+                    public CustomArgument(ParameterInfo parameter) : base(parameter) { }
+
+                    public override object? RawValue => null;
+
+                    public override Argument WithRawValue(object? rawValue) => this;
+                }
+
+                public sealed record CopyCustomArgument : Argument
+                {
+                    public CopyCustomArgument(Argument original) : base(original) { }
+
+                    public override object? RawValue => null;
+
+                    public override Argument WithRawValue(object? rawValue) => this;
+                }
+                """;
+
+            var compilation = CSharpCompilation.Create(
+                "ExternalArgumentConsumer",
+                new[] { CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest)) },
+                references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            var errors = compilation.GetDiagnostics()
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Select(d => d.Id)
+                .ToHashSet();
+
+            Assert.Contains("CS0122", errors);
+            Assert.Contains("CS0534", errors);
+        }
+
         public static void DoValueType(int value) { }
         public static void DoNullableValueType(int? value) { }
         public static void DoReferenceType(string value) { }
@@ -151,6 +227,8 @@ namespace Stunts.UnitTests
             public override object? RawValue => null;
 
             public override Argument WithRawValue(object? rawValue) => this;
+
+            private protected override void Closed() { }
         }
     }
 
