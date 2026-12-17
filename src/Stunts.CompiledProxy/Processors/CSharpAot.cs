@@ -88,12 +88,14 @@ namespace Stunts.Processors
                     else if (definition == "System.Threading.Tasks.Task<TResult>")
                     {
                         needsRegistration = true;
-                        expression = $"global::System.Threading.Tasks.Task.FromResult(provider.GetDefault<{arguments[0]}>())";
+                        var bang = named.TypeArguments[0].IsValueType ? "" : "!";
+                        expression = $"global::System.Threading.Tasks.Task.FromResult<{arguments[0]}>(provider.GetDefault<{arguments[0]}>(){bang})";
                     }
                     else if (definition == "System.Threading.Tasks.ValueTask<TResult>")
                     {
                         needsRegistration = true;
-                        expression = $"new {name}(provider.GetDefault<{arguments[0]}>())";
+                        var bang = named.TypeArguments[0].IsValueType ? "" : "!";
+                        expression = $"new {name}(provider.GetDefault<{arguments[0]}>(){bang})";
                     }
                     else if (definition == "System.Collections.Generic.IEnumerable<T>")
                     {
@@ -103,7 +105,7 @@ namespace Stunts.Processors
                     else if (named.Name == "ValueTuple" && named.ContainingNamespace.ToDisplayString() == "System" && arguments.Length > 0)
                     {
                         needsRegistration = true;
-                        expression = $"new global::System.ValueTuple<{string.Join(", ", arguments)}>({string.Join(", ", arguments.Select(argument => $"provider.GetDefault<{argument}>()"))})";
+                        expression = $"new global::System.ValueTuple<{string.Join(", ", arguments)}>({string.Join(", ", named.TypeArguments.Select((argument, i) => $"provider.GetDefault<{arguments[i]}>(){(argument.IsValueType ? "" : "!")}"))})";
                     }
                     else if (named.ContainingNamespace.ToDisplayString() == "System.Linq" && named.Name == "IQueryable")
                     {

@@ -66,7 +66,7 @@ namespace Stunts
 
         const string PragmasText =
             "#nullable enable\n" +
-            "#pragma warning disable CS8600, CS8601, CS8602, CS8603, CS8604, CS8605, CS8618, CS8625, CS8765\n";
+            "#pragma warning disable CS8600, CS8601, CS8602, CS8603, CS8604, CS8605, CS8618, CS8619, CS8625, CS8765\n";
 
         const string SuppressTrimmingAttr =
             "[global::System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(\"Trimming\", \"IL2026\", Justification = \"CompiledStuntFactory.Register preserves all members of registered stunts.\")]";
@@ -3789,13 +3789,18 @@ namespace Stunts
                         named.Name == "Task" && IsNamespace(named.ContainingNamespace, "System", "Threading", "Tasks"))
                     {
                         needsRegistration = true;
-                        expression = "global::System.Threading.Tasks.Task.FromResult(provider.GetDefault<" + named.TypeArguments[0].FmtAot() + ">())";
+                        var arg = named.TypeArguments[0];
+                        var argName = arg.FmtAot();
+                        var bang = arg.IsValueType ? "" : "!";
+                        expression = "global::System.Threading.Tasks.Task.FromResult<" + argName + ">(provider.GetDefault<" + argName + ">()" + bang + ")";
                     }
                     else if (named.IsGenericType && named.Arity == 1 && named.ContainingType == null &&
                         named.Name == "ValueTask" && IsNamespace(named.ContainingNamespace, "System", "Threading", "Tasks"))
                     {
                         needsRegistration = true;
-                        expression = "new " + name + "(provider.GetDefault<" + named.TypeArguments[0].FmtAot() + ">())";
+                        var arg = named.TypeArguments[0];
+                        var bang = arg.IsValueType ? "" : "!";
+                        expression = "new " + name + "(provider.GetDefault<" + arg.FmtAot() + ">()" + bang + ")";
                     }
                     else if (named.IsGenericType && named.Arity == 1 && named.ContainingType == null &&
                         named.Name == "IEnumerable" && IsNamespace(named.ContainingNamespace, "System", "Collections", "Generic"))
@@ -3809,7 +3814,7 @@ namespace Stunts
                         needsRegistration = true;
                         var args = named.TypeArguments.Select(a => a.FmtAot()).ToArray();
                         expression = "new global::System.ValueTuple<" + string.Join(", ", args) + ">(" +
-                            string.Join(", ", args.Select(a => "provider.GetDefault<" + a + ">()")) + ")";
+                            string.Join(", ", named.TypeArguments.Select((a, i) => "provider.GetDefault<" + args[i] + ">()" + (a.IsValueType ? "" : "!"))) + ")";
                     }
                     else if (named.Name == "IQueryable" && named.ContainingType == null &&
                         IsNamespace(named.ContainingNamespace, "System", "Linq"))
