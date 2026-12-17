@@ -30,7 +30,7 @@ namespace Stunts
         /// Creates the argument with the given <paramref name="parameter"/>.
         /// <param name="parameter">The <see cref="ParameterInfo"/> that declares the argument in a method or constructor.</param>
         /// </summary>
-        protected Argument(ParameterInfo parameter) => Parameter = parameter;
+        private protected Argument(ParameterInfo parameter) => Parameter = parameter;
 
         /// <summary>
         /// Gets the name of the argument from <see cref="ParameterInfo.Name"/> 
@@ -56,11 +56,14 @@ namespace Stunts
         /// <exception cref="ArgumentException">The new value is not compatible with the argument type.</exception>
         public abstract Argument WithRawValue(object? rawValue);
 
+        // Prevents external assemblies from deriving from Argument via the synthesized protected record copy constructor.
+        private protected abstract void Closed();
+
         /// <summary>
         /// Checks whether the given <paramref name="value"/> is compatible with 
         /// the declared <see cref="Parameter"/> type and nullability constraints.
         /// </summary>
-        protected object? CheckValue(object? value)
+        private protected object? CheckValue(object? value)
         {
             var type = Parameter.ParameterType;
             if (type.IsByRef && type.HasElementType)
@@ -81,7 +84,7 @@ namespace Stunts
         /// <summary>
         /// A <see cref="StructRef"/> or <see cref="PointerRef"/> stands in for a <c>ref struct</c> or pointer parameter.
         /// </summary>
-        protected static bool AcceptsSignatureRef(Type parameterType, Type valueType)
+        private protected static bool AcceptsSignatureRef(Type parameterType, Type valueType)
         {
             if (!IsSignatureRef(valueType))
                 return false;
@@ -145,6 +148,8 @@ namespace Stunts
 
         /// <inheritdoc />
         public override Argument WithRawValue(object? rawValue) => new ObjectArgument(Parameter, CheckValue(rawValue));
+
+        private protected override void Closed() { }
     }
 
     /// <summary>
@@ -195,6 +200,8 @@ namespace Stunts
         /// <inheritdoc />
         public override Argument WithRawValue(object? rawValue)
             => rawValue is T value ? new Argument<T>(Parameter, value) : new Argument<T>(Parameter, (T?)CheckValue(rawValue));
+
+        private protected override void Closed() { }
 
         /// <summary>
         /// Implicitly converts a typed argument to the type of its value.

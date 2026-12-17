@@ -38,3 +38,6 @@ virtual Stunts.ExecuteHandler.Invoke(Stunts.IMethodInvocation! invocation, Stunt
 Stunts.NextHandler
 virtual Stunts.NextHandler.Invoke(Stunts.IMethodInvocation! invocation) -> Stunts.IMethodReturn!
 Stunts.ArgumentCollection.Parameters.get -> System.Collections.Generic.IReadOnlyList<System.Reflection.ParameterInfo!>!
+*REMOVED*static Stunts.Argument.AcceptsSignatureRef(System.Type! parameterType, System.Type! valueType) -> bool
+*REMOVED*Stunts.Argument.Argument(System.Reflection.ParameterInfo! parameter) -> void
+*REMOVED*Stunts.Argument.CheckValue(object? value) -> object?
