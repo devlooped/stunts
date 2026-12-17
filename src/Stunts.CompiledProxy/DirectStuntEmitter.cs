@@ -1076,10 +1076,11 @@ namespace Stunts
                 return member.ContainingType;
 
             var key = ParameterSignature(member);
-            if (generated.ContainsKey(key))
+            if (generated.ContainsKey(key) || MemberScaffold.CollidesByName(generated, member))
                 return member.ContainingType;
 
             generated.Add(key, member);
+            MemberScaffold.ClaimName(generated, member);
             return null;
         }
 
@@ -1806,12 +1807,14 @@ namespace Stunts
 
                 // Members
                 var generated = new Dictionary<string, ISymbol>(StringComparer.Ordinal);
+                MemberScaffold.SeedBaseMembers(generated, baseType, assembly);
                 foreach (var member in overridables)
                 {
                     var key = ParameterSignature(member);
                     if (generated.ContainsKey(key))
                         continue;
                     generated.Add(key, member);
+                    MemberScaffold.ClaimName(generated, member);
                     EmitMember(sb, mIndent, member, isOverride: true, explicitInterface: null, defaultInstance: null);
                 }
 

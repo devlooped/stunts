@@ -58,12 +58,14 @@ namespace Stunts.Processors
             members.AddRange(Constructors(symbol, languageVersion));
 
             var generated = new Dictionary<string, ISymbol>();
+            SeedBaseMembers(generated, symbol.BaseType, symbol.ContainingAssembly);
             foreach (var member in symbol.GetOverridableMembers(context.CancellationToken))
             {
                 var key = ParameterSignature(member);
                 if (generated.ContainsKey(key))
                     continue;
                 generated.Add(key, member);
+                ClaimName(generated, member);
                 members.Add(Stub(member, isOverride: true, explicitInterface: null, stunt: symbol, assembly: symbol.ContainingAssembly, languageVersion: languageVersion));
             }
 
@@ -111,11 +113,86 @@ namespace Stunts.Processors
                 return member.ContainingType;
 
             var key = ParameterSignature(member);
-            if (generated.ContainsKey(key))
+            if (generated.ContainsKey(key) || CollidesByName(generated, member))
                 return member.ContainingType;
 
             generated.Add(key, member);
+            ClaimName(generated, member);
             return null;
+        }
+
+        // Names claimed by implicit members are tracked in the same dictionary under reserved keys, since
+        // C# reports CS0102 for a property or event that shares its name with another member of the type,
+        // and for a method that shares it with a non-method. Overloads of methods are fine.
+        // 'M' method, 'P' property, 'E' event, 'F' field, 'T' nested type.
+        static char? NameKind(ISymbol member) => member switch
+        {
+            IMethodSymbol { MethodKind: MethodKind.Ordinary } => 'M',
+            IPropertySymbol { IsIndexer: false } => 'P',
+            IEventSymbol => 'E',
+            IFieldSymbol { IsImplicitlyDeclared: false } => 'F',
+            INamedTypeSymbol => 'T',
+            _ => null,
+        };
+
+        /// <summary>Records that an implicit member with the name of <paramref name="member"/> is declared.</summary>
+        internal static void ClaimName(Dictionary<string, ISymbol> generated, ISymbol member)
+        {
+            if (NameKind(member) is not char kind)
+                return;
+
+            var any = "#name:" + member.Name;
+            if (!generated.ContainsKey(any))
+                generated.Add(any, member);
+            if (kind != 'M')
+            {
+                var nonMethod = "#nonmethod:" + member.Name;
+                if (!generated.ContainsKey(nonMethod))
+                    generated.Add(nonMethod, member);
+            }
+        }
+
+        /// <summary>Whether an implicit <paramref name="member"/> would share its name with a member of another kind.</summary>
+        internal static bool CollidesByName(Dictionary<string, ISymbol> generated, ISymbol member)
+        {
+            if (NameKind(member) is not char kind)
+                return false;
+
+            if (generated.ContainsKey(kind == 'M' ? "#nonmethod:" + member.Name : "#name:" + member.Name))
+                return true;
+
+            foreach (var other in "MPEFT")
+                if (other != kind && generated.ContainsKey("#base" + other + ":" + member.Name))
+                    return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// Records the accessible members of the base class chain by kind, so an interface member of
+        /// another kind with the same name is implemented explicitly instead of hiding them.
+        /// </summary>
+        internal static void SeedBaseMembers(Dictionary<string, ISymbol> generated, INamedTypeSymbol? baseType, IAssemblySymbol assembly)
+        {
+            for (var type = baseType; type != null; type = type.BaseType)
+            {
+                if (type.TypeKind == TypeKind.Delegate)
+                    return;
+
+                foreach (var member in type.GetMembers())
+                {
+                    if (member.IsImplicitlyDeclared || NameKind(member) is not char kind)
+                        continue;
+                    if (member.DeclaredAccessibility == Accessibility.Private ||
+                        member.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedAndInternal &&
+                        !member.ContainingAssembly.GivesAccessTo(assembly))
+                        continue;
+
+                    var key = "#base" + kind + ":" + member.Name;
+                    if (!generated.ContainsKey(key))
+                        generated.Add(key, member);
+                }
+            }
         }
 
         // => global::Stunts.DefaultIFoo.Default, cast to the member's interface when a derived 
