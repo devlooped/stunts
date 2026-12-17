@@ -264,20 +264,13 @@ namespace Stunts.Processors
                                 InvocationExpression(Pipeline, "Invoke", args))));
 
                     body = body.AddStatements(
-                        // x = _result.Outputs.GetNullable<int>("x");
+                        // x = _result.Outputs.GetNullable<int>("x")!;
                         method.ParameterList.Parameters.Where(prm => prm.IsRefOut() && !prm.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)).Select(x => ExpressionStatement(
                             AssignmentExpression(
                                 x.Identifier,
-                                InvocationExpression(
-                                    MemberAccessExpression(
-                                        MemberAccessExpression(
-                                            prefix + prefix + "result",
-                                            nameof(IMethodReturn.Outputs)),
-                                    x.Type!.Kind() == SyntaxKind.NullableType ?
-                                    GenericName(nameof(ArgumentCollectionExtensions.GetNullable), x.Type!) :
-                                    GenericName(nameof(ArgumentCollectionExtensions.Get), x.Type!)),
-                                    Argument(
-                                        LiteralExpression(x.Identifier.ValueText))))))
+                                ForwardingEmitter.ReadValue(
+                                    MemberAccessExpression(prefix + prefix + "result", nameof(IMethodReturn.Outputs)),
+                                    x.Type!, x.Identifier.ValueText))))
                         .ToArray());
 
                     if (method.ReturnType.IsKind(SyntaxKind.RefType))
@@ -864,15 +857,7 @@ namespace Stunts.Processors
                 // Replace base indexer call args with references to pipeline invocation args
                 => baseCall?.WithArgumentList(
                     indexer.ParameterList.Parameters.Select(prm =>
-                        Argument(
-                            InvocationExpression(
-                                MemberAccessExpression(
-                                    MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                                    prm.Type!.Kind() == SyntaxKind.NullableType ?
-                                    GenericName(nameof(ArgumentCollectionExtensions.GetNullable), prm.Type) :
-                                    GenericName(nameof(ArgumentCollectionExtensions.Get), prm.Type!)),
-                                Argument(
-                                    Literal(prm.Identifier.ValueText))))));
+                        Argument(ForwardingEmitter.PipelineValue(prm.Type!, prm.Identifier.ValueText, invocationName))));
 
             static ExpressionSyntax? GetBaseCall(BasePropertyDeclarationSyntax node, SyntaxKind kind)
             {
@@ -1103,13 +1088,7 @@ namespace Stunts.Processors
                 StatementSyntax InitLocal(ParameterSyntax parameter) =>
                     LocalDeclarationStatement(VariableDeclaration(
                         prefix + parameter.Identifier.ValueText,
-                        InvocationExpression(
-                            MemberAccessExpression(
-                                MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                                parameter.Type!.Kind() == SyntaxKind.NullableType
-                                    ? GenericName(nameof(ArgumentCollectionExtensions.GetNullable), parameter.Type!)
-                                    : GenericName(nameof(ArgumentCollectionExtensions.Get), parameter.Type!)),
-                            Argument(LiteralExpression(parameter.Identifier.ValueText)))));
+                        ForwardingEmitter.PipelineValue(parameter.Type!, parameter.Identifier.ValueText, invocationName)));
 
                 var initials = method.ParameterList.Parameters.Where(parameter => parameter.IsRefOut()).Select(InitLocal);
                 LambdaExpressionSyntax lambda;

@@ -189,10 +189,8 @@ namespace Stunts.Processors
                             InvocationExpression(MemberAccessExpression(prefix + prefix + "outputs", nameof(IMethodReturn.Outputs)),
                                 GenericName(nameof(ArgumentCollectionExtensions.Get), IdentifierName("PointerRef")),
                                 Argument(LiteralExpression(parameter.Identifier.ValueText))), "Value"))
-                        : InvocationExpression(MemberAccessExpression(prefix + prefix + "outputs", nameof(IMethodReturn.Outputs)),
-                            GenericName(parameter.Type!.Kind() == SyntaxKind.NullableType
-                                ? nameof(ArgumentCollectionExtensions.GetNullable) : nameof(ArgumentCollectionExtensions.Get), parameter.Type!),
-                            Argument(LiteralExpression(parameter.Identifier.ValueText)));
+                        : ForwardingEmitter.ReadValue(MemberAccessExpression(prefix + prefix + "outputs", nameof(IMethodReturn.Outputs)),
+                            parameter.Type!, parameter.Identifier.ValueText);
                     attempt.Add(ExpressionStatement(AssignmentExpression(IdentifierName(parameter.Identifier), output)));
                 }
                 pipelineCall = IdentifierName(prefix + prefix + "outputs");
@@ -283,10 +281,8 @@ namespace Stunts.Processors
             {
                 ExpressionSyntax initial = parameter.HasAnnotation(Annotations.PointerRef)
                     ? CastExpression(parameter.Type!, MemberAccessExpression(IdentifierName(HolderName(parameter.Identifier.ValueText, prefix)), "Value"))
-                    : InvocationExpression(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                        GenericName(parameter.Type!.Kind() == SyntaxKind.NullableType
-                            ? nameof(ArgumentCollectionExtensions.GetNullable) : nameof(ArgumentCollectionExtensions.Get), parameter.Type!),
-                        Argument(LiteralExpression(parameter.Identifier.ValueText)));
+                    : ForwardingEmitter.ReadValue(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
+                        parameter.Type!, parameter.Identifier.ValueText);
                 body.Add(LocalDeclarationStatement(VariableDeclaration(prefix + parameter.Identifier.ValueText, initial)));
             }
 

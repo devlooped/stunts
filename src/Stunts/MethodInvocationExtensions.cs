@@ -129,13 +129,9 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T>(this IMethodInvocation invocation, TResult result, T arg)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 1)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg));
-
-            var values = BeginOutputsOnly(invocation, meta, 1);
-            SetOutput(meta, values, 0, arg);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 1);
+            values.Set(0, arg);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -143,14 +139,10 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 2)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2));
-
-            var values = BeginOutputsOnly(invocation, meta, 2);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 2);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -158,15 +150,11 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 3)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3));
-
-            var values = BeginOutputsOnly(invocation, meta, 3);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 3);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -174,16 +162,12 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 4)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4));
-
-            var values = BeginOutputsOnly(invocation, meta, 4);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 4);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -191,17 +175,13 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 5)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5));
-
-            var values = BeginOutputsOnly(invocation, meta, 5);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 5);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -209,18 +189,14 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 6)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6));
-
-            var values = BeginOutputsOnly(invocation, meta, 6);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 6);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -228,19 +204,15 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 7)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7));
-
-            var values = BeginOutputsOnly(invocation, meta, 7);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 7);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -248,20 +220,16 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 8)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8));
-
-            var values = BeginOutputsOnly(invocation, meta, 8);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 8);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -269,21 +237,17 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 9)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9));
-
-            var values = BeginOutputsOnly(invocation, meta, 9);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 9);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -291,22 +255,18 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 10)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10));
-
-            var values = BeginOutputsOnly(invocation, meta, 10);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            SetOutput(meta, values, 9, arg10);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 10);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            values.Set(9, arg10);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -314,23 +274,19 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 11)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11));
-
-            var values = BeginOutputsOnly(invocation, meta, 11);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            SetOutput(meta, values, 9, arg10);
-            SetOutput(meta, values, 10, arg11);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 11);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            values.Set(9, arg10);
+            values.Set(10, arg11);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -338,24 +294,20 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 12)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12));
-
-            var values = BeginOutputsOnly(invocation, meta, 12);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            SetOutput(meta, values, 9, arg10);
-            SetOutput(meta, values, 10, arg11);
-            SetOutput(meta, values, 11, arg12);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 12);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            values.Set(9, arg10);
+            values.Set(10, arg11);
+            values.Set(11, arg12);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -363,25 +315,21 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 13)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13));
-
-            var values = BeginOutputsOnly(invocation, meta, 13);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            SetOutput(meta, values, 9, arg10);
-            SetOutput(meta, values, 10, arg11);
-            SetOutput(meta, values, 11, arg12);
-            SetOutput(meta, values, 12, arg13);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 13);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            values.Set(9, arg10);
+            values.Set(10, arg11);
+            values.Set(11, arg12);
+            values.Set(12, arg13);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -389,26 +337,22 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 14)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14));
-
-            var values = BeginOutputsOnly(invocation, meta, 14);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            SetOutput(meta, values, 9, arg10);
-            SetOutput(meta, values, 10, arg11);
-            SetOutput(meta, values, 11, arg12);
-            SetOutput(meta, values, 12, arg13);
-            SetOutput(meta, values, 13, arg14);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 14);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            values.Set(9, arg10);
+            values.Set(10, arg11);
+            values.Set(11, arg12);
+            values.Set(12, arg13);
+            values.Set(13, arg14);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -416,27 +360,23 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 15)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14, arg15));
-
-            var values = BeginOutputsOnly(invocation, meta, 15);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            SetOutput(meta, values, 9, arg10);
-            SetOutput(meta, values, 10, arg11);
-            SetOutput(meta, values, 11, arg12);
-            SetOutput(meta, values, 12, arg13);
-            SetOutput(meta, values, 13, arg14);
-            SetOutput(meta, values, 14, arg15);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 15);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            values.Set(9, arg10);
+            values.Set(10, arg11);
+            values.Set(11, arg12);
+            values.Set(12, arg13);
+            values.Set(13, arg14);
+            values.Set(14, arg15);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
         /// <summary>
@@ -444,46 +384,62 @@ namespace Stunts
         /// </summary>
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15, T16 arg16)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
-            if (meta.Parameters.Count == 16)
-                return invocation.CreateValueReturn(result, ArgumentCollection.Create(meta.Parameters, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14, arg15, arg16));
-
-            var values = BeginOutputsOnly(invocation, meta, 16);
-            SetOutput(meta, values, 0, arg1);
-            SetOutput(meta, values, 1, arg2);
-            SetOutput(meta, values, 2, arg3);
-            SetOutput(meta, values, 3, arg4);
-            SetOutput(meta, values, 4, arg5);
-            SetOutput(meta, values, 5, arg6);
-            SetOutput(meta, values, 6, arg7);
-            SetOutput(meta, values, 7, arg8);
-            SetOutput(meta, values, 8, arg9);
-            SetOutput(meta, values, 9, arg10);
-            SetOutput(meta, values, 10, arg11);
-            SetOutput(meta, values, 11, arg12);
-            SetOutput(meta, values, 12, arg13);
-            SetOutput(meta, values, 13, arg14);
-            SetOutput(meta, values, 14, arg15);
-            SetOutput(meta, values, 15, arg16);
-            return invocation.CreateValueReturn(result, new ArgumentCollection(meta.Parameters, values));
+            var values = new ReturnValues(invocation, 16);
+            values.Set(0, arg1);
+            values.Set(1, arg2);
+            values.Set(2, arg3);
+            values.Set(3, arg4);
+            values.Set(4, arg5);
+            values.Set(5, arg6);
+            values.Set(6, arg7);
+            values.Set(7, arg8);
+            values.Set(8, arg9);
+            values.Set(9, arg10);
+            values.Set(10, arg11);
+            values.Set(11, arg12);
+            values.Set(12, arg13);
+            values.Set(13, arg14);
+            values.Set(14, arg15);
+            values.Set(15, arg16);
+            return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
-        static Argument?[] BeginOutputsOnly(IMethodInvocation invocation, MethodMetadata meta, int outputCount)
+        /// <summary>
+        /// The arguments of a return built from typed values: all the arguments when there 
+        /// is one value per parameter, otherwise the writable outputs, with the input 
+        /// arguments of the invocation.
+        /// </summary>
+        readonly struct ReturnValues
         {
-            if (meta.OutputIndices.Length != outputCount)
-                throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Count, outputCount));
+            readonly MethodMetadata meta;
+            readonly Argument?[] values;
+            readonly bool full;
 
-            var count = meta.Parameters.Count;
-            var values = new Argument?[count];
-            for (var i = 0; i < count; i++)
-                values[i] = invocation.Arguments[i];
-            return values;
-        }
+            public ReturnValues(IMethodInvocation invocation, int count)
+            {
+                meta = MethodMetadata.Get(invocation.MethodBase);
+                full = meta.Parameters.Count == count;
+                if (full)
+                {
+                    values = new Argument?[count];
+                    return;
+                }
 
-        static void SetOutput<T>(MethodMetadata meta, Argument?[] values, int outputSlot, T value)
-        {
-            var index = meta.OutputIndices[outputSlot];
-            values[index] = Argument.Create(meta.Parameters[index], value);
+                if (meta.OutputIndices.Length != count)
+                    throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Count, count));
+
+                values = new Argument?[meta.Parameters.Count];
+                for (var i = 0; i < values.Length; i++)
+                    values[i] = invocation.Arguments[i];
+            }
+
+            public void Set<T>(int slot, T value)
+            {
+                var index = full ? slot : meta.OutputIndices[slot];
+                values[index] = Argument.Bind(meta.Parameters[index], value);
+            }
+
+            public ArgumentCollection ToArguments() => new(meta.Parameters, values);
         }
     }
 }

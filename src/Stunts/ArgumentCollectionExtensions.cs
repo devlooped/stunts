@@ -56,8 +56,10 @@ namespace Stunts
 
         static T Get<T>(Argument argument) where T : notnull
         {
-            if (argument is Argument<T> typed)
-                return typed.Value!;
+            // A null typed value goes through the same checks as a raw one, so a
+            // reference type throws whether the stunt is compiled or dynamic.
+            if (argument is Argument<T> typed && typed.Value is not null)
+                return typed.Value;
 
             var type = typeof(T);
             var value = argument.RawValue;
@@ -79,7 +81,7 @@ namespace Stunts
             if (type.IsAssignableFrom(value.GetType()))
                 return (T)value;
 
-            throw new ArgumentException(ThisAssembly.Strings.ValueNotCompatible(argument, value.GetType(), type));
+            throw new ArgumentException(ThisAssembly.Strings.ValueNotCompatible(argument.Parameter.Name, value.GetType().GetDisplayName(), type.GetDisplayName()));
         }
 
         static T? GetNullable<T>(Argument argument)
@@ -102,7 +104,7 @@ namespace Stunts
             if (type.IsAssignableFrom(value.GetType()))
                 return (T)value;
 
-            throw new ArgumentException(ThisAssembly.Strings.ValueNotCompatible(argument, value.GetType(), type));
+            throw new ArgumentException(ThisAssembly.Strings.ValueNotCompatible(argument.Parameter.Name, value.GetType().GetDisplayName(), type.GetDisplayName()));
         }
     }
 }

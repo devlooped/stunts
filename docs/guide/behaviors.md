@@ -131,9 +131,18 @@ stunt.AddBehavior(
 
 // ...or every parameter.
 stunt.AddBehavior(
-    (call, next) => call.CreateValueReturn(true, call.Arguments.GetValue("key"), 42),
+    (call, next) => call.CreateValueReturn(true, call.Arguments.GetNullable<string>("key"), 42),
+    call => call.MethodBase.Name == nameof(ICache.TryGet));
+
+// A null is passed typed, since a bare null gives the overload no type to infer.
+stunt.AddBehavior(
+    (call, next) => call.CreateValueReturn(false, default(string?), 0),
     call => call.MethodBase.Name == nameof(ICache.TryGet));
 ```
+
+A value binds with its static type when that fits the parameter, and otherwise with its run-time
+value, so an `object` that holds an `int` (such as what `call.Arguments.GetValue` returns) is a
+valid `out int` value, and a run-time value that does not fit throws `ArgumentException`.
 
 ## Asynchronous members
 
