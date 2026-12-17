@@ -5,27 +5,74 @@ title: Compatibility
 # Compatibility
 
 Stunts follows [semantic versioning](https://semver.org) from 1.0: a minor or patch release doesn't
-break what this page lists, and a breaking change waits for the next major version.
+break what this page promises, and a breaking change waits for the next major version.
 
 ## What the promise covers
 
-- The public API of `Stunts` and `Stunts.Extensions`.
+- The public API of `Stunts`, `Stunts.Extensions` and `Stunts.DynamicProxy`. `Stunts.DynamicProxy`
+  stays on Castle.Core 5.x through 1.x.
 - The `Stunt`, `StuntReference<T>` and `StuntBuilder` classes the `Stunts` package compiles into
   your project (`Stunt.cs` and `Stunt.vb`).
-- The names the generator emits: the stunt types, `Stunts.Generated.StuntRegistrations` and
-  `Stunts.Generated.StuntDefinitions`.
-- The generator API of `Stunts.CompiledProxy`, for libraries that build their own generator on it.
+- The generator API of `Stunts.CompiledProxy` and the analyzers a library derives for its own
+  generator (`ValidateTypesAnalyzer`, `UnsafeSignatureAnalyzer` and `GenericWrapperAnalyzer`).
+- The names the generator emits, as described in [Generated names](#generated-names).
 - The MSBuild properties this guide documents.
 - The `ST` diagnostic ids. An id is never reused: one that is no longer reported stays reserved, as
   [`ST005`](diagnostics.md#st005) is.
 
+## Interfaces
+
+`IStuntBehavior`, `IStunt`, `IStuntFactory` and `IBehaviorPipelineFactory` are for you to implement:
+they gain no members in 1.x.
+
+`IMethodInvocation`, `IMethodReturn` and `IArgumentCollection` are implemented by Stunts, and a minor
+version may add members to them. Use them, but don't implement them.
+
+## Extension methods
+
+The extension methods this guide documents are a source contract: `CreateValueReturn`,
+`CreateReturn`, `SkipBehavior<T>`, `Get<T>`, `GetNullable<T>`, `Set<T>`, `AddBehavior`,
+`InsertBehavior` and `Proceed`. Their static classes are hidden from IntelliSense, which doesn't
+change that.
+
+## Infrastructure for generated code
+
+The members that generated code calls are hidden from the editor
+(`[EditorBrowsable(EditorBrowsableState.Never)]`): `AsyncRegistry`, `BehaviorPipeline.CreatePending`,
+`BehaviorPipeline.Materialize(behaviors, clone)`, `Ref.SkipInit`, `Ref.ThrowIfAliased`, and the
+constructors, `Invalidate` and `Value` of the ref-struct holders `StructRef<T>`, `SpanRef<T>` and
+`ReadOnlySpanRef<T>`, among others.
+
+They are binary compatible through 1.x: a library compiled against 1.0 runs on the runtime of any
+later 1.x. They are not a source contract: code that calls them directly, such as code that
+constructs a holder or reads its `Value`, may need changes to compile against a later 1.x, which
+may add a safer accessor. A holder is valid only while the invocation that carries it runs: a
+behavior uses it before it returns and doesn't keep it.
+
+`PointerRef` is not one of them: a behavior constructs it to supply a pointer return or `out` value,
+and it stays part of the source contract. Nothing promises that it throws when used after the call.
+
+## Generated names
+
+The stunt types follow a stable naming convention, and so do `Stunts.Generated.StuntRegistrations`
+and `Stunts.Generated.StuntDefinitions`. When two stunt types would get the same name, both get a
+hash suffix: that exact name is not part of the promise, and `StuntNaming` predicts the names that
+don't collide only.
+
+## The base of StuntGeneratorAttribute
+
+`StuntGeneratorAttribute` derives from `System.ComponentModel.DataAnnotations.ValidationAttribute`
+through 1.x. That base class is how [NativeValidation](https://www.nuget.org/packages/NativeValidation)
+recognizes a `[StuntGenerator]` method as a validated factory, which
+[`DataAnnotationsBehavior`](extensions.md#data-annotations) relies on. It is also why `Stunts.dll`
+depends on `System.ComponentModel.Annotations` on `netstandard2.0`, and why `Stunts.targets` adds
+that assembly as an analyzer reference for the compiler that runs on .NET Framework.
+
 ## What it doesn't cover
 
-- Members hidden from the editor (`[EditorBrowsable(EditorBrowsableState.Never)]`) that generated
-  code calls: they change with the generator that calls them.
 - MSBuild properties and targets whose name starts with an underscore.
-- [NativeValidation](https://www.nuget.org/packages/NativeValidation), a dependency of
-  `Stunts.Extensions` with its own versioning.
+- NativeValidation, a dependency of `Stunts.Extensions` with its own versioning.
+- The text of the generated code, beyond the names above.
 
 ## Target frameworks and languages
 
@@ -42,11 +89,17 @@ Visual Basic projects create stunts at run time with `Stunts.DynamicProxy`, and 
 languages use Stunts through a library built on it: see
 [Compile time and run time](generation.md#run-time-stunts).
 
-## Strong names
+## Strong names and assembly versions
 
 The assemblies are strong-named with the signing key of the devlooped OSS projects
 (`src/kzu.snk`), so a project that needs strong-named references can use them as they are. The key
 is public and gives no identity guarantee: it only satisfies the requirement of a strong name.
+
+The run-time assemblies `Stunts`, `Stunts.Extensions` and `Stunts.DynamicProxy` keep the assembly
+version `1.0.0.0` in every 1.x release, so a .NET Framework application needs no binding redirect
+to update within 1.x. Their file and informational versions carry the full release version. The
+assemblies only the compiler loads (the generator and the analyzers) get a new assembly version in
+every release, so the compiler tells the releases apart.
 
 ## A library and its tests
 
@@ -63,8 +116,9 @@ Silence the warning in the test project:
 
 ## Migrating from 1.0.0-rc
 
-`1.0.0-rc` came before the promise above. The next release candidate changes three of its
-contracts, and these are the edits they need.
+`1.0.0-rc` came before the promise above. These are the contracts that changed since, and the edits
+they need. Recompile the projects that generated stunts with `1.0.0-rc`, since generated code calls
+the new contracts.
 
 ### Behaviors call next with the invocation alone
 
@@ -87,6 +141,31 @@ stunt.AddBehavior((call, next) => next(call));
 
 A behavior can pass another invocation to `next`, or call it more than once.
 
+### next never throws
+
+A failure of the rest of the pipeline comes back as the `Exception` of the result, whatever proxy
+and behaviors are involved. A `catch` around `next` no longer sees it: test `result.Exception`, or
+use `Proceed`:
+
+```csharp
+// 1.0.0-rc
+try
+{
+    return next(call);
+}
+catch (TimeoutException)
+{
+    return call.CreateValueReturn(-1);
+}
+
+// now
+var result = next(call);
+return result.Exception is TimeoutException ? call.CreateValueReturn(-1) : result;
+```
+
+The direct calls `call.CreateInvokeReturn()` and `call.Invoke(target)` still throw what the member
+throws, on compiled and dynamic stunts alike.
+
 ### Arguments change values, not parameters
 
 `ArgumentCollection.Parameters` is an `IReadOnlyList<ParameterInfo>` instead of an array, and the
@@ -101,6 +180,62 @@ call.Arguments["a"] = call.Arguments["b"];
 call.Arguments.SetValue("a", call.Arguments.GetValue("b"));
 call.Arguments.Set("a", 42);
 ```
+
+### A null argument collection throws
+
+`call.CreateValueReturn(value, arguments)` throws `ArgumentNullException` when `arguments` is
+null, instead of keeping the arguments of the call. Since that instance method wins over the
+extension methods, `call.CreateValueReturn(false, null)` binds to it. Pass `call.Arguments` to keep
+the arguments, or a typed null to set a null output:
+
+```csharp
+// bool TryGet(string key, out string? value)
+
+// 1.0.0-rc: value kept its old content
+call.CreateValueReturn(false, null);
+
+// now
+call.CreateValueReturn(false, default(string?));  // value is null
+call.CreateValueReturn(false, call.Arguments);    // the arguments as they are
+```
+
+### Get reads non-null values
+
+`Get<T>` throws `ArgumentNullException` when the value is null, on compiled and dynamic stunts
+alike (a compiled stunt returned the null before). Read with `GetNullable<T>` where null is allowed:
+
+```csharp
+// void Greet(string? name), called with null
+call.Arguments.Get<string>("name");          // ArgumentNullException
+call.Arguments.GetNullable<string>("name");  // null
+```
+
+### Outputs are the writable ref and out values
+
+`IMethodReturn.Outputs` has the writable `ref` and `out` parameters only. Read-only `in` parameters
+are no longer part of it: read them from `call.Arguments`.
+
+### Stunt.For keeps the behavior instances you add
+
+`Stunt.For<T>()` runs the behavior instances added to it, including those that implement
+`ICloneable`, which it cloned before. A behavior added as an instance is now in the stunt's
+`Behaviors` and sees its calls. `StuntBuilder` still clones them for each stunt it builds.
+
+### Ref.Create returns Ref
+
+`Ref.Create(Type, object?)` returns `Ref` instead of `object`. Code that cast the result to `Ref`
+no longer needs the cast.
+
+### Argument is closed
+
+Only Stunts derives from `Argument`: its constructor is no longer accessible to other assemblies.
+Create arguments with `Argument.Create<T>`, `new Argument<T>(...)` or `new ObjectArgument(...)`.
+
+### Ref-struct holders are infrastructure
+
+The constructors, `Invalidate` and `Value` of `StructRef<T>`, `SpanRef<T>` and `ReadOnlySpanRef<T>`
+are hidden from the editor and outside the source promise: see
+[Infrastructure for generated code](#infrastructure-for-generated-code).
 
 ### Observability captures arguments on request
 
