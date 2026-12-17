@@ -19,7 +19,6 @@ namespace Stunts
             var parameters = method.GetParameters();
             Parameters = new ParameterList(parameters);
 
-            var byRefCount = 0;
             var outputCount = 0;
             var hasOut = false;
             for (var i = 0; i < parameters.Length; i++)
@@ -27,31 +26,11 @@ namespace Stunts
                 var p = parameters[i];
                 if (p.IsOut)
                     hasOut = true;
-                if (p.ParameterType.IsByRef || p.IsOut)
-                    byRefCount++;
                 if (p.ParameterType.IsByRef && (!p.IsIn || p.IsOut))
                     outputCount++;
             }
 
             HasOut = hasOut;
-            HasByRefOrOut = byRefCount > 0;
-            if (byRefCount == 0)
-            {
-                ByRefOrOutIndices = Array.Empty<int>();
-            }
-            else
-            {
-                var indices = new int[byRefCount];
-                var slot = 0;
-                for (var i = 0; i < parameters.Length; i++)
-                {
-                    var p = parameters[i];
-                    if (p.ParameterType.IsByRef || p.IsOut)
-                        indices[slot++] = i;
-                }
-                ByRefOrOutIndices = indices;
-            }
-
             if (outputCount == 0)
             {
                 OutputIndices = Array.Empty<int>();
@@ -72,11 +51,7 @@ namespace Stunts
 
         public ParameterList Parameters { get; }
 
-        public bool HasByRefOrOut { get; }
-
         public bool HasOut { get; }
-
-        public int[] ByRefOrOutIndices { get; }
 
         public int[] OutputIndices { get; }
 
