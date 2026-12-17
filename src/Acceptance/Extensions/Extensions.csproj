@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Microsoft.TestPlatform.ObjectModel" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" VersionOverride="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" VersionOverride="10.0.0" />
+    <PackageReference Include="Stunts" />
+    <PackageReference Include="Stunts.Extensions" />
+  </ItemGroup>
+
+</Project>
