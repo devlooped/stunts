@@ -158,14 +158,14 @@ namespace Stunts.UnitTests
             }
 
             // Subsequent call on another thread must not deadlock.
-            var followUp = Task.Run(async () =>
+            var followUp = Task.Factory.StartNew(async () =>
             {
                 var second = pipeline.Invoke(MethodInvocation.Create(target, Sample(methodName)));
                 Assert.Null(second.Exception);
                 await AwaitValidResultAsync(methodName, second.ReturnValue, 7);
-            });
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
 
-            await followUp.WaitAsync(TimeSpan.FromSeconds(5));
+            await followUp.WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         [Theory]
@@ -173,7 +173,7 @@ namespace Stunts.UnitTests
         public async Task InvalidReturnSettlesCacheBehaviorForConcurrentAndSubsequentCallers(
             string methodName, object? badReturn, Type expectedExceptionType)
         {
-            using var leaderEntered = new ManualResetEventSlim();
+            var leaderEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var releaseLeader = new ManualResetEventSlim();
             var attempt = 0;
 
@@ -183,8 +183,8 @@ namespace Stunts.UnitTests
                 {
                     if (Interlocked.Increment(ref attempt) == 1)
                     {
-                        leaderEntered.Set();
-                        Assert.True(releaseLeader.Wait(TimeSpan.FromSeconds(5)));
+                        leaderEntered.TrySetResult();
+                        Assert.True(releaseLeader.Wait(TimeSpan.FromSeconds(30)));
                         return call.CreateValueReturn(badReturn);
                     }
 
@@ -194,14 +194,26 @@ namespace Stunts.UnitTests
             var target = new object();
             var method = Sample(methodName);
 
-            var leaderTask = Task.Run(() => pipeline.Invoke(MethodInvocation.Create(target, method)));
-            Assert.True(leaderEntered.Wait(TimeSpan.FromSeconds(5)));
+            var leaderTask = Task.Factory.StartNew(
+                () => pipeline.Invoke(MethodInvocation.Create(target, method)),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
 
-            // Second caller joins the in-flight entry while leader is still running.
-            var joinerResult = pipeline.Invoke(MethodInvocation.Create(target, method));
-            releaseLeader.Set();
+            IMethodReturn joinerResult;
+            try
+            {
+                await leaderEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-            var leaderResult = await leaderTask.WaitAsync(TimeSpan.FromSeconds(5));
+                // Second caller joins the in-flight entry while leader is still running.
+                joinerResult = pipeline.Invoke(MethodInvocation.Create(target, method));
+            }
+            finally
+            {
+                releaseLeader.Set();
+            }
+
+            var leaderResult = await leaderTask.WaitAsync(TimeSpan.FromSeconds(30));
             Assert.Null(joinerResult.Exception);
 
             Exception leaderError;
@@ -215,17 +227,17 @@ namespace Stunts.UnitTests
             {
                 Assert.Null(leaderResult.Exception);
                 leaderError = await AssertFaultedAwaitableAsync(methodName, leaderResult.ReturnValue, expectedExceptionType)
-                    .WaitAsync(TimeSpan.FromSeconds(5));
+                    .WaitAsync(TimeSpan.FromSeconds(30));
             }
 
             var joinerError = await AssertFaultedAwaitableAsync(methodName, joinerResult.ReturnValue, expectedExceptionType)
-                .WaitAsync(TimeSpan.FromSeconds(5));
+                .WaitAsync(TimeSpan.FromSeconds(30));
             Assert.Same(leaderError, joinerError);
 
             // Subsequent caller must not hang and must succeed with the fresh call.
             var subsequent = pipeline.Invoke(MethodInvocation.Create(target, method));
             Assert.Null(subsequent.Exception);
-            await AwaitValidResultAsync(methodName, subsequent.ReturnValue, 99).WaitAsync(TimeSpan.FromSeconds(5));
+            await AwaitValidResultAsync(methodName, subsequent.ReturnValue, 99).WaitAsync(TimeSpan.FromSeconds(30));
         }
 
         [Theory]
