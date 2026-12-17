@@ -177,6 +177,7 @@ Namespace Global.Stunts
 
             ' Seeds the requested stunt once. Any other stunt created meanwhile (by the lazy factory, a base
             ' constructor or a behavior factory) gets its pipeline from the factory current before this one.
+            ' Behavior factories run on construction; caller-provided instances (including ICloneable) are kept as-is.
             Public Function CreatePipeline(Of TStunt)() As BehaviorPipeline Implements IBehaviorPipelineFactory.CreatePipeline
                 If Not Global.Stunts.Stunt.IsRequested(GetType(TStunt), GetType(T), interfaces) OrElse
                     Interlocked.Exchange(consumed, 1) <> 0 OrElse
@@ -184,7 +185,7 @@ Namespace Global.Stunts
                     Return fallback.CreatePipeline(Of TStunt)()
                 End If
 
-                Return New BehaviorPipeline(BehaviorPipeline.Materialize(behaviors))
+                Return New BehaviorPipeline(BehaviorPipeline.Materialize(behaviors, False))
             End Function
         End Class
     End Class

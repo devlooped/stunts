@@ -11,7 +11,7 @@ namespace Stunts
     /// This is an implementation detail: the public API is the
     /// <see cref="StuntExtensions"/> overloads accepting a <see cref="Func{TResult}"/>.
     /// The factory is invoked once per pipeline seeding (e.g. per
-    /// <c>StuntBuilder.Build</c> call) by <see cref="BehaviorPipeline.Materialize"/>.
+    /// <c>StuntBuilder.Build</c> call) by <see cref="BehaviorPipeline.Materialize(System.Collections.Generic.IEnumerable{IStuntBehavior})"/>.
     /// <para>
     /// A factory that reaches a live pipeline was registered too late: factories
     /// are only unwrapped when the pipeline is seeded. Invoking it throws

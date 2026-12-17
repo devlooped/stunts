@@ -86,14 +86,44 @@ namespace Stunts
         /// behavior cloned into a non-<see cref="IStuntBehavior"/> value.
         /// </exception>
         public static IReadOnlyList<IStuntBehavior> Materialize(IEnumerable<IStuntBehavior> behaviors)
+            => Materialize(behaviors, clone: true);
+
+        /// <summary>
+        /// Materializes behavior registrations into the behavior instances for one
+        /// pipeline seeding.
+        /// </summary>
+        /// <param name="behaviors">The registered behaviors.</param>
+        /// <param name="clone">
+        /// <see langword="true"/> to clone behaviors implementing <see cref="ICloneable"/>;
+        /// <see langword="false"/> to keep non-factory behavior instances as-is.
+        /// </param>
+        /// <returns>
+        /// One behavior instance per registration, in registration order:
+        /// <see cref="BehaviorFactory"/> registrations are replaced by the instance
+        /// their factory creates, behaviors implementing <see cref="ICloneable"/>
+        /// are replaced by their <see cref="ICloneable.Clone"/> result when <paramref name="clone"/>
+        /// is <see langword="true"/>, and all other behaviors are kept as-is.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">
+        /// <paramref name="behaviors"/> is <see langword="null"/>.
+        /// </exception>
+        /// <exception cref="InvalidOperationException">
+        /// A factory returned <see langword="null"/>, or an <see cref="ICloneable"/>
+        /// behavior cloned into a non-<see cref="IStuntBehavior"/> value.
+        /// </exception>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static IReadOnlyList<IStuntBehavior> Materialize(IEnumerable<IStuntBehavior> behaviors, bool clone)
         {
+            if (behaviors == null)
+                throw new ArgumentNullException(nameof(behaviors));
+
             var materialized = new List<IStuntBehavior>();
             foreach (var behavior in behaviors)
             {
                 // A factory already controls instantiation, so it wins over ICloneable.
                 if (behavior is BehaviorFactory factory)
                     materialized.Add(factory.Create());
-                else if (behavior is ICloneable cloneable)
+                else if (clone && behavior is ICloneable cloneable)
                     materialized.Add(cloneable.Clone() as IStuntBehavior
                         ?? throw new InvalidOperationException(ThisAssembly.Strings.CloneableBehaviorWrongType(behavior.GetType())));
                 else
