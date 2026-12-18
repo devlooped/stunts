@@ -16,6 +16,14 @@ namespace Stunts
 
         MethodMetadata(MethodBase method)
         {
+            ContractType = method switch
+            {
+                ConstructorInfo => null,
+                MethodInfo { IsGenericMethod: true, IsGenericMethodDefinition: false } closed =>
+                    Get(closed.GetGenericMethodDefinition()).ContractType,
+                _ => method.DeclaringType,
+            };
+
             var parameters = method.GetParameters();
             Parameters = new ParameterList(parameters);
 
@@ -48,6 +56,8 @@ namespace Stunts
                 OutputIndices = outputs;
             }
         }
+
+        public Type? ContractType { get; set; }
 
         public ParameterList Parameters { get; }
 

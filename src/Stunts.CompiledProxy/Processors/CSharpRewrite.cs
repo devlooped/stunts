@@ -85,13 +85,15 @@ namespace Stunts.Processors
         {
             readonly HashSet<string> virtualEvents;
             readonly Stack<List<MemberDeclarationSyntax>> methodFields = new();
+            string? contractType;
             string targetName = "_target";
             string invocationName = "_invocation";
             static ExpressionSyntax Pipeline => SyntaxFactory.MemberAccessExpression(
                 SyntaxKind.SimpleMemberAccessExpression, ThisExpression(), IdentifierName("pipeline"));
 
-            void InvocationNames(IEnumerable<ParameterSyntax> parameters)
+            void BeginMember(MemberDeclarationSyntax member, IEnumerable<ParameterSyntax> parameters)
             {
+                contractType = member.GetAnnotations(Annotations.ContractKind).FirstOrDefault()?.Data;
                 var prefix = LocalPrefix(parameters);
                 targetName = prefix + prefix + "target";
                 invocationName = prefix + prefix + "invocation";
@@ -153,7 +155,7 @@ namespace Stunts.Processors
 
                 return (TDeclaration)node.AddMembers(events
                     .SelectMany(x => x.Declaration.Variables.Select(variable =>
-                        EventDeclaration(x.Declaration.Type, variable.Identifier)
+                        x.CopyAnnotationsTo(EventDeclaration(x.Declaration.Type, variable.Identifier))
                             .WithAttributeLists(x.AttributeLists)
                             .WithModifiers(x.Modifiers)))
                     .ToArray());
@@ -164,7 +166,7 @@ namespace Stunts.Processors
                 if (node.AttributeLists.HasAttribute("CompilerGenerated"))
                     return base.VisitConstructorDeclaration(node);
 
-                InvocationNames(node.ParameterList.Parameters);
+                BeginMember(node, node.ParameterList.Parameters);
                 if (node.Body != null)
                     node = node.RemoveNodes(new SyntaxNode[] { node.Body }, SyntaxRemoveOptions.KeepNoTrivia)!;
 
@@ -210,7 +212,7 @@ namespace Stunts.Processors
                 if (method.AttributeLists.HasAttribute("CompilerGenerated"))
                     return base.VisitMethodDeclaration(method);
 
-                InvocationNames(method.ParameterList.Parameters);
+                BeginMember(method, method.ParameterList.Parameters);
                 var baseCall = GetBaseInvocation(method);
                 var prefix = LocalPrefix(method.ParameterList.Parameters);
                 // Runs natively when the pipeline only targets an instance, then rejects aliased
@@ -390,7 +392,7 @@ namespace Stunts.Processors
                 if (node.AttributeLists.HasAttribute("CompilerGenerated"))
                     return base.VisitPropertyDeclaration(node);
 
-                InvocationNames(Array.Empty<ParameterSyntax>());
+                BeginMember(node, Array.Empty<ParameterSyntax>());
                 var getter = Accessor(node, SyntaxKind.GetAccessorDeclaration);
                 var setter = Accessor(node, SyntaxKind.SetAccessorDeclaration, SyntaxKind.InitAccessorDeclaration);
                 var canRead = getter != null || node.ExpressionBody != null;
@@ -507,7 +509,7 @@ namespace Stunts.Processors
                 if (node.AttributeLists.HasAttribute("CompilerGenerated"))
                     return base.VisitIndexerDeclaration(node);
 
-                InvocationNames(node.ParameterList.Parameters);
+                BeginMember(node, node.ParameterList.Parameters);
                 var trivia = node.GetTrailingTrivia();
 
                 // NOTE: Most of this code could be shared with VisitPropertyDeclaration but the mutating With* 
@@ -597,7 +599,7 @@ namespace Stunts.Processors
 
                 var value = Parameter("value", node.Type);
                 var parameters = new[] { value };
-                InvocationNames(parameters);
+                BeginMember(node, parameters);
                 var handler = ForwardingEmitter.PipelineValue(node.Type, "value", invocationName);
 
                 // The default implementation gets the handler the pipeline carries.
@@ -963,12 +965,15 @@ namespace Stunts.Processors
 
             // GetCurrentMethod returns the generic method definition inside a generic method,
             // whose parameter types are the open type parameters.
-            // => ((MethodInfo)(__stunt_m0 ??= MethodBase.GetCurrentMethod())).MakeGenericMethod(typeof(T), ...)
+            // Register the contract on that definition before closing it for the call.
             ExpressionSyntax CurrentMethod(TypeParameterListSyntax? typeParameters)
             {
                 ExpressionSyntax current = InvocationExpression(
                     nameof(MethodBase),
                     nameof(MethodBase.GetCurrentMethod));
+                if (contractType != null)
+                    current = InvocationExpression(nameof(MethodInvocation), nameof(MethodInvocation.WithContract),
+                        Argument(current), Argument(TypeOfExpression(ParseTypeName(contractType))));
 
                 if (methodFields.Count > 0)
                 {

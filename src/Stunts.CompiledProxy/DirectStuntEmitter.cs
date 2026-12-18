@@ -1688,6 +1688,8 @@ namespace Stunts
             readonly List<string> aotRegistrations = new();
 
             int methodFieldCount;
+            // Constructors are emitted before the first member and have no declaring contract.
+            string? contractType;
             StuntCacheFlags flags;
 
             public Emitter(
@@ -1926,13 +1928,17 @@ namespace Stunts
                     : "((" + iface.FmtType() + ")" + instance + ")";
             }
 
+            static string CurrentMethodInitializer(string? contract)
+                => contract == null ? "MethodBase.GetCurrentMethod()" :
+                    "MethodInvocation.WithContract(MethodBase.GetCurrentMethod()!, typeof(" + contract + "))";
+
             string NextMethodField() => "__stunt_m" + methodFieldCount++;
 
             string CurrentMethodExpr(ImmutableArray<ITypeParameterSymbol> typeParameters, out string? cachedFieldName)
             {
                 var field = NextMethodField();
                 cachedFieldName = field;
-                var expr = "(" + field + " ??= MethodBase.GetCurrentMethod())";
+                var expr = "(" + field + " ??= " + CurrentMethodInitializer(contractType) + ")";
                 if (typeParameters.IsDefaultOrEmpty)
                     return expr;
 
@@ -2110,6 +2116,7 @@ namespace Stunts
 
             void EmitMember(StringBuilder sb, string indent, ISymbol member, bool isOverride, INamedTypeSymbol? explicitInterface, string? defaultInstance)
             {
+                contractType = member.ContainingType.FmtRuntime();
                 var forwardType = ForwardTypeName(member, explicitInterface);
                 if (member is IMethodSymbol method)
                     EmitMethod(sb, indent, method, isOverride, explicitInterface, defaultInstance, forwardType);
@@ -3487,7 +3494,8 @@ namespace Stunts
                 var sIndent = indent + "    ";
                 EmitReferenceDispatch(sb, sIndent, invoke, "this.implementation", delegateType.FmtBase(), prefix);
                 var methodVar = prefix + "method";
-                sb.Append(sIndent).Append("var ").Append(methodVar).Append(" = (").Append(methodField).Append(" ??= MethodBase.GetCurrentMethod());\n");
+                sb.Append(sIndent).Append("var ").Append(methodVar).Append(" = (").Append(methodField).Append(" ??= ")
+                    .Append(CurrentMethodInitializer(delegateType.FmtRuntime())).Append(");\n");
 
                 foreach (var p in parameters)
                 {

@@ -46,3 +46,6 @@ Stunts.ArgumentCollection.Parameters.get -> System.Collections.Generic.IReadOnly
 static Stunts.Ref.Create(System.Type! type, object? value) -> Stunts.Ref!
 static Stunts.MethodReturnExtensions.WithReturnValue(this Stunts.IMethodReturn! return, object? returnValue) -> Stunts.IMethodReturn!
 static Stunts.MethodInvocationExtensions.WithArguments(this Stunts.IMethodInvocation! invocation, System.Action<Stunts.IArgumentCollection!>! configure) -> Stunts.IMethodInvocation!
+Stunts.IMethodInvocation.ContractType.get -> System.Type?
+Stunts.MethodInvocation.ContractType.get -> System.Type?
+static Stunts.MethodInvocation.WithContract(System.Reflection.MethodBase! method, System.Type! contractType) -> System.Reflection.MethodBase!

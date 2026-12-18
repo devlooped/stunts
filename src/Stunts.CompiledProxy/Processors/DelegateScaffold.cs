@@ -90,7 +90,9 @@ namespace Stunts.Processors
             statements.Add(Var(method, ParenthesizedExpression(AssignmentExpression(
                 SyntaxKind.CoalesceAssignmentExpression,
                 IdentifierName(methodField),
-                Call(Dot(IdentifierName("MethodBase"), "GetCurrentMethod"))))));
+                Call(Dot(IdentifierName("MethodInvocation"), "WithContract"),
+                    Argument(Call(Dot(IdentifierName("MethodBase"), "GetCurrentMethod"))),
+                    Argument(TypeOfExpression(delegateType)))))));
 
             foreach (var parameter in parameters.Where(parameter => parameter.RefKind == RefKind.Out))
             {

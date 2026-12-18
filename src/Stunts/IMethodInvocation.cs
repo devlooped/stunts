@@ -20,6 +20,12 @@ namespace Stunts
         IDictionary<string, object> Context { get; }
 
         /// <summary>
+        /// The interface or class declaring the member, the delegate type for a delegate
+        /// invocation, or <see langword="null"/> for a constructor.
+        /// </summary>
+        Type? ContractType { get; }
+
+        /// <summary>
         /// The runtime method being invoked.
         /// </summary>
         MethodBase MethodBase { get; }

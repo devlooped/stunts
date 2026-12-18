@@ -7,6 +7,8 @@ namespace Stunts.Processors
     /// </summary>
     static class Annotations
     {
+        public const string ContractKind = "Stunts.Contract";
+
         /// <summary>A <c>ref struct</c> parameter or return.</summary>
         public static readonly SyntaxAnnotation StructRef = new("Stunts.StructRef");
 
