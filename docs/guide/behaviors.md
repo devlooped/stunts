@@ -182,16 +182,25 @@ stunt.AddBehavior(
 
 `next` also takes another `IMethodInvocation`: the behaviors after yours see it, and the member runs
 through its `CreateInvokeReturn`. A `MethodInvocation` you construct has no body of the stunt
-member to run, so changing `call.Arguments` is how a behavior reaches the member with other values.
+member to run, so to reach the member with other values change `call.Arguments`, or let
+`WithArguments` copy the call: the copy has the arguments you set, keeps the target, the member
+body, `Context` and `SkipBehaviors`, and leaves `call.Arguments` as it was:
+
+```csharp
+// Task<Page> GetPageAsync(int pageSize): never more than 50 per page.
+stunt.AddBehavior((call, next) =>
+    next(call.WithArguments(args => args.Set("pageSize", Math.Min(50, args.Get<int>("pageSize"))))));
+```
+
 A behavior that ends the call itself can run the member with another argument collection,
 `call.CreateInvokeReturn(arguments)`, which leaves `call.Arguments` unchanged and, as a direct call,
 throws what the member throws.
 
 ## Replacing the result
 
-To keep what the rest of the pipeline did and change only the return value, call `next`, return a
-failure unchanged, and pass the outputs of the result to the new return. `result.Outputs` has the
-writable `ref` and `out` values, by name or position:
+To keep what the rest of the pipeline did and change only the return value, call `next` and
+`WithReturnValue` on a successful result. The new return keeps the `ref` and `out` outputs and the
+`Context` of the result:
 
 ```csharp
 // bool TryGet(string key, out int value): the same value, and a result that ignores misses.
@@ -199,18 +208,18 @@ stunt.AddBehavior(
     (call, next) =>
     {
         var result = next(call);
-        if (result.Exception != null)
-            return result;
-
-        return call.CreateValueReturn(true, result.Outputs.GetValue("value"));
+        return result.Exception is null ? result.WithReturnValue(true) : result;
     },
     call => call.MethodBase.Name == nameof(ICache.TryGet));
 ```
 
-When the behavior doesn't know the signature, copy the outputs into `call.Arguments` with `SetValue`
-and end the call with `call.CreateValueReturn(value, call.Arguments)`. A member without `ref` or
-`out` parameters needs none of this: `call.CreateValueReturn(value)` is enough. For a `Task` or
-`ValueTask` member, whose result is only known when it completes, use `Proceed`.
+`WithReturnValue` throws `InvalidOperationException` on a result that has an `Exception`, so
+recovering from a failure stays explicit: create the return you want with
+`call.CreateValueReturn`. To build a return from other outputs, `call.CreateValueReturn(value,
+outputs)` takes them by position, and `result.Outputs` has the writable `ref` and `out` values by
+name or position. A member without `ref` or `out` parameters needs none of this:
+`call.CreateValueReturn(value)` is enough. For a `Task` or `ValueTask` member, whose result is only
+known when it completes, use `Proceed`.
 
 ## Asynchronous members
 

@@ -156,6 +156,14 @@ namespace Stunts
         public IMethodReturn CreateInvokeReturn(IArgumentCollection? arguments = null)
             => implementation.Invoke(Target, arguments == null || ReferenceEquals(arguments, Arguments) ? this : new MethodInvocation(this, arguments));
 
+        /// <summary>
+        /// Creates an invocation with other arguments that shares the target, the member body, 
+        /// <see cref="HasImplementation"/>, <see cref="Context"/> and <see cref="SkipBehaviors"/> 
+        /// with this one, which it leaves unchanged.
+        /// </summary>
+        internal MethodInvocation WithArguments(IArgumentCollection arguments)
+            => new(this, arguments);
+
         /// <inheritdoc />
         public IMethodReturn Invoke(object target)
         {

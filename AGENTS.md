@@ -295,6 +295,17 @@ retry or a replaced outcome. The caller gets the outputs of the selected attempt
 faulted or canceled, and `ProceedOutcome.FromCanceled` builds a cancellation. The catch in
 `ProceedExtensions.InvokeNext` stays, since `Proceed` takes any `NextHandler`.
 
+`IMethodReturn.WithReturnValue` (`MethodReturnExtensions`) replaces the value through the `with`
+of the `MethodReturn` record, which keeps `Outputs` and the invocation behind `Context`; it throws
+`InvalidOperationException` when `Exception` is set and `NotSupportedException` for another
+`IMethodReturn` implementation. `IMethodInvocation.WithArguments` (`MethodInvocationExtensions`)
+copies the argument slots (`ArgumentCollection.CopyOf`), runs `configure` on the copy and returns
+`MethodInvocation.WithArguments(copy)`, the same private copy constructor `CreateInvokeReturn` uses
+with substituted arguments: it shares the target, the member invoker, `HasImplementation`, `Context`
+and `SkipBehaviors` through the invocation itself, so state added there is carried without a change
+in the helper. It throws `NotSupportedException` for another `IMethodInvocation` implementation.
+`Scenarios/InvocationErgonomics.cs` and `Castle/InvocationErgonomicsTests.cs` cover both backends.
+
 ## Test usage pattern
 
 Tests create the reference, configure behaviors on it, and assign the stunt to an explicitly
