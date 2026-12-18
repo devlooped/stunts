@@ -77,6 +77,15 @@ namespace Stunts
         internal ArgumentCollection(ParameterList parameters, Argument?[] values)
             => (Parameters, this.values) = (parameters, values);
 
+        internal static IArgumentCollection CopyOf(IArgumentCollection source)
+        {
+            if (source.Count == 0)
+                return Empty;
+            if (source is ArgumentCollection concrete)
+                return concrete.Clone();
+            return new ArgumentCollection(source.ToArray());
+        }
+
         internal ArgumentCollection Clone()
             => Count == 0 ? Empty : new ArgumentCollection((ParameterList)Parameters, (Argument?[])values.Clone());
 

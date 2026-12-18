@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using System.Reflection;
 
@@ -15,6 +16,34 @@ namespace Stunts
         /// </summary>
         public static void SkipBehavior<TBehavior>(this IMethodInvocation invocation)
             => invocation.SkipBehaviors.Add(typeof(TBehavior));
+
+        /// <summary>
+        /// Creates an invocation whose arguments are a copy of the current ones, changed by 
+        /// <paramref name="configure"/>, that keeps the target, the member body, 
+        /// <see cref="IMethodInvocation.HasImplementation"/>, <see cref="IMethodInvocation.Context"/> and 
+        /// <see cref="IMethodInvocation.SkipBehaviors"/>. The arguments of this invocation are not changed.
+        /// </summary>
+        /// <param name="invocation">The invocation to copy.</param>
+        /// <param name="configure">Changes the copy of the arguments.</param>
+        /// <example>
+        /// <code>
+        /// return next(call.WithArguments(args => args.Set("pageSize", 50)));
+        /// </code>
+        /// </example>
+        /// <exception cref="NotSupportedException">The invocation is not a <see cref="MethodInvocation"/>.</exception>
+        public static IMethodInvocation WithArguments(this IMethodInvocation invocation, Action<IArgumentCollection> configure)
+        {
+            if (invocation is null)
+                throw new ArgumentNullException(nameof(invocation));
+            if (configure is null)
+                throw new ArgumentNullException(nameof(configure));
+            if (invocation is not MethodInvocation concrete)
+                throw new NotSupportedException(ThisAssembly.Strings.WithArgumentsNotSupported(invocation.GetType().FullName));
+
+            var arguments = ArgumentCollection.CopyOf(invocation.Arguments);
+            configure(arguments);
+            return concrete.WithArguments(arguments);
+        }
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation.

@@ -186,4 +186,13 @@
   <data name="NullArgumentCollection" xml:space="preserve">
     <value>Argument collection cannot be null. Pass invocation.Arguments to keep the current arguments, or pass a typed null such as default(string?) to set a null output argument.</value>
   </data>
+  <data name="WithReturnValueOnException" xml:space="preserve">
+    <value>Cannot replace the return value of a return that has an exception. Create a new return from the invocation to recover from the failure.</value>
+  </data>
+  <data name="WithReturnValueNotSupported" xml:space="preserve">
+    <value>WithReturnValue requires a MethodReturn, but the return is a {0}.</value>
+  </data>
+  <data name="WithArgumentsNotSupported" xml:space="preserve">
+    <value>WithArguments requires a MethodInvocation, but the invocation is a {0}.</value>
+  </data>
 </root>

@@ -47,5 +47,28 @@ namespace Stunts
 
             return new Ref<T>((T)@return.GetReturnValue(typeof(T))!);
         }
+
+        /// <summary>
+        /// Creates a return with another <see cref="IMethodReturn.ReturnValue"/> that keeps the 
+        /// <see cref="IMethodReturn.Outputs"/> and <see cref="IMethodReturn.Context"/> of this one.
+        /// </summary>
+        /// <param name="return">The successful return to change.</param>
+        /// <param name="returnValue">The new return value.</param>
+        /// <exception cref="InvalidOperationException">
+        /// The return has an <see cref="IMethodReturn.Exception"/>: recovering from a failure is 
+        /// explicit, by creating a new return from the invocation.
+        /// </exception>
+        /// <exception cref="NotSupportedException">The return is not a <see cref="MethodReturn"/>.</exception>
+        public static IMethodReturn WithReturnValue(this IMethodReturn @return, object? returnValue)
+        {
+            if (@return is null)
+                throw new ArgumentNullException(nameof(@return));
+            if (@return.Exception != null)
+                throw new InvalidOperationException(ThisAssembly.Strings.WithReturnValueOnException);
+            if (@return is not MethodReturn concrete)
+                throw new NotSupportedException(ThisAssembly.Strings.WithReturnValueNotSupported(@return.GetType().FullName));
+
+            return concrete with { ReturnValue = returnValue };
+        }
     }
 }

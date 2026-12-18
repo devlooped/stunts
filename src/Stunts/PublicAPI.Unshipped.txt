@@ -44,3 +44,5 @@ Stunts.ArgumentCollection.Parameters.get -> System.Collections.Generic.IReadOnly
 *REMOVED*Stunts.Argument.CheckValue(object? value) -> object?
 *REMOVED*static Stunts.Ref.Create(System.Type! type, object? value) -> object!
 static Stunts.Ref.Create(System.Type! type, object? value) -> Stunts.Ref!
+static Stunts.MethodReturnExtensions.WithReturnValue(this Stunts.IMethodReturn! return, object? returnValue) -> Stunts.IMethodReturn!
+static Stunts.MethodInvocationExtensions.WithArguments(this Stunts.IMethodInvocation! invocation, System.Action<Stunts.IArgumentCollection!>! configure) -> Stunts.IMethodInvocation!
