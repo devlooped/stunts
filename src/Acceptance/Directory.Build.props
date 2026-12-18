@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <PackageVersion Include="Stunts" Version="$(Version)" />
+    <PackageVersion Include="Stunts.DependencyInjection" Version="$(Version)" />
     <PackageVersion Include="Stunts.DynamicProxy" Version="$(Version)" />
     <PackageVersion Include="Stunts.Extensions" Version="$(Version)" />
   </ItemGroup>

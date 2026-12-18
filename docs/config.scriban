@@ -54,6 +54,7 @@ with api.dotnet
     config = "Release"
     projects = [
         { name: "Stunts", path: "../src/Stunts/Stunts.csproj", properties: { TargetFramework: "net8.0" } },
+        { name: "Stunts.DependencyInjection", path: "../src/Stunts.DependencyInjection/Stunts.DependencyInjection.csproj", properties: { TargetFramework: "net8.0" } },
         { name: "Stunts.Extensions", path: "../src/Stunts.Extensions/Stunts.Extensions.csproj", properties: { TargetFramework: "net10.0" } }
     ]
 end

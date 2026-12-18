@@ -9,7 +9,7 @@ break what this page promises, and a breaking change waits for the next major ve
 
 ## What the promise covers
 
-- The public API of `Stunts`, `Stunts.Extensions` and `Stunts.DynamicProxy`. `Stunts.DynamicProxy`
+- The public API of `Stunts`, `Stunts.DependencyInjection`, `Stunts.Extensions` and `Stunts.DynamicProxy`. `Stunts.DynamicProxy`
   stays on Castle.Core 5.x through 1.x.
 - The `Stunt`, `StuntReference<T>` and `StuntBuilder` classes the `Stunts` package compiles into
   your project (`Stunt.cs` and `Stunt.vb`).
@@ -80,6 +80,7 @@ that assembly as an analyzer reference for the compiler that runs on .NET Framew
 | What | Needs |
 | --- | --- |
 | `Stunts` | `netstandard2.0`, `net8.0` or `net9.0` (and later) |
+| `Stunts.DependencyInjection` | `netstandard2.0` or `net8.0` and Microsoft DI abstractions 8.0.0 or later |
 | `Stunts.Extensions` | `net10.0` |
 | The `Stunt` class | C# 8 or later ([`ST028`](diagnostics.md#st028)) |
 | Compile-time stunts | C# 9 or later ([`ST020`](diagnostics.md#st020)) |
@@ -95,7 +96,7 @@ The assemblies are strong-named with the signing key of the devlooped OSS projec
 (`src/kzu.snk`), so a project that needs strong-named references can use them as they are. The key
 is public and gives no identity guarantee: it only satisfies the requirement of a strong name.
 
-The run-time assemblies `Stunts`, `Stunts.Extensions` and `Stunts.DynamicProxy` keep the assembly
+The run-time assemblies `Stunts`, `Stunts.DependencyInjection`, `Stunts.Extensions` and `Stunts.DynamicProxy` keep the assembly
 version `1.0.0.0` in every 1.x release, so a .NET Framework application needs no binding redirect
 to update within 1.x. Their file and informational versions carry the full release version. The
 assemblies only the compiler loads (the generator and the analyzers) get a new assembly version in
