@@ -219,6 +219,151 @@ await CheckFaultedOceAsync(faultedAsync.CountAsync(), faultedOce, "AOT Task<int>
 await CheckFaultedOceAsync(faultedAsync.FlushAsync().AsTask(), faultedOce, "AOT ValueTask faulted OCE");
 await CheckFaultedOceAsync(faultedAsync.MeasureAsync().AsTask(), faultedOce, "AOT ValueTask<int> faulted OCE");
 
+var aroundTaskTarget = new AroundTarget();
+var aroundTaskGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+using var aroundTaskCts1 = new CancellationTokenSource();
+using var aroundTaskCts2 = new CancellationTokenSource();
+var aroundTaskProxy = Stunt.For<IAroundSample>()
+    .AddBehavior((call, next) => call.ProceedAround(next, async attempt =>
+    {
+        await aroundTaskGate.Task;
+        var first = await attempt(aroundTaskCts1.Token);
+        return first.Exception != null ? await attempt(aroundTaskCts2.Token) : first;
+    }), AppliesTo.Awaitables)
+    .AddBehavior(new TargetBehavior(aroundTaskTarget))
+    .ToObject();
+
+var aroundPendingTask = aroundTaskProxy.ComputeAsync(10, CancellationToken.None);
+Check(!aroundPendingTask.IsCompleted && aroundTaskTarget.Attempts == 0, "ProceedAround awaits before Task<T> attempt");
+aroundTaskGate.SetResult();
+Check(await aroundPendingTask == 12, "ProceedAround retries failed Task<T> attempt");
+Check(
+    aroundTaskTarget.SeenTokens.Count == 2 &&
+    aroundTaskTarget.SeenTokens[0] == aroundTaskCts1.Token &&
+    aroundTaskTarget.SeenTokens[1] == aroundTaskCts2.Token,
+    "ProceedAround replaces CancellationToken on Task<T>");
+
+var aroundValueTarget = new AroundTarget();
+var aroundValueGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+using var aroundValueCts1 = new CancellationTokenSource();
+using var aroundValueCts2 = new CancellationTokenSource();
+var aroundValueProxy = Stunt.For<IAroundSample>()
+    .AddBehavior((call, next) => call.ProceedAround(next, async attempt =>
+    {
+        await aroundValueGate.Task;
+        var first = await attempt(aroundValueCts1.Token);
+        return first.Exception != null ? await attempt(aroundValueCts2.Token) : first;
+    }), AppliesTo.Awaitables)
+    .AddBehavior(new TargetBehavior(aroundValueTarget))
+    .ToObject();
+
+var aroundPendingValue = aroundValueProxy.MeasureAsync(20, CancellationToken.None);
+Check(!aroundPendingValue.IsCompleted && aroundValueTarget.Attempts == 0, "ProceedAround awaits before ValueTask<T> attempt");
+aroundValueGate.SetResult();
+Check(await aroundPendingValue == 22, "ProceedAround retries failed ValueTask<T> attempt");
+Check(
+    aroundValueTarget.SeenTokens.Count == 2 &&
+    aroundValueTarget.SeenTokens[0] == aroundValueCts1.Token &&
+    aroundValueTarget.SeenTokens[1] == aroundValueCts2.Token,
+    "ProceedAround replaces CancellationToken on ValueTask<T>");
+
+var auditMixinCreated = false;
+var mixedAccount = Stunt.Builder()
+    .Mixin<IAccountMixin>(new AccountMixinTarget("acct-1"))
+    .Mixin<IAuditMixin>(() =>
+    {
+        auditMixinCreated = true;
+        return new AuditMixinTarget();
+    })
+    .Build<IAccountMixin, IAuditMixin>();
+Check(!auditMixinCreated, "StuntBuilder.Mixin defers lazy mixin factory");
+Check(mixedAccount.AccountId == "acct-1" && mixedAccount.Balance() == 100 && !auditMixinCreated,
+    "StuntBuilder.Mixin routes primary interface by ContractType");
+var mixedAudit = (IAuditMixin)mixedAccount;
+mixedAudit.Record("created");
+Check(auditMixinCreated && mixedAudit.LastEntry == "created", "StuntBuilder.Mixin routes mixin interface by ContractType");
+
+var collidingMixins = Stunt.For<ILeftRoute, IRightRoute>()
+    .AddBehavior(new MixinBehavior<ILeftRoute>(new LeftRouteTarget()))
+    .AddBehavior(new MixinBehavior<IRightRoute>(new RightRouteTarget()))
+    .ToObject();
+Check(collidingMixins.Route() == "left" && ((IRightRoute)collidingMixins).Route() == "right",
+    "MixinBehavior routes colliding contracts by ContractType");
+
+IAccountMixin? activeRoute = new AccountMixinTarget("v1");
+var routedAccount = Stunt.For<IAccountMixin>()
+    .AddBehavior(TargetBehavior.Route(_ => activeRoute))
+    .AddBehavior(new DefaultValueBehavior())
+    .ToObject();
+Check(routedAccount.AccountId == "v1", "TargetBehavior.Route forwards to initial target");
+activeRoute = new AccountMixinTarget("v2");
+Check(routedAccount.AccountId == "v2", "TargetBehavior.Route hot-swaps target");
+activeRoute = null;
+Check(routedAccount.AccountId == null, "TargetBehavior.Route null falls through");
+
+var borrowedTarget = new BorrowedTarget();
+var borrowed = Stunt.For<IBorrowedService, IDisposable>()
+    .AddBehavior(TargetBehavior.Borrowed(borrowedTarget))
+    .ToObject();
+Check(borrowed.Ping() == "pong", "TargetBehavior.Borrowed forwards non-dispose call");
+((IDisposable)borrowed).Dispose();
+Check(borrowedTarget.Disposes == 0, "TargetBehavior.Borrowed consumes parameterless Dispose");
+
+var methodScopeHits = new RecordingBehavior();
+var propertyScopeHits = new RecordingBehavior();
+var contractScopeHits = new RecordingBehavior();
+var attributeScopeHits = new RecordingBehavior();
+var scoped = Stunt.For<IScopedPrimary, IScopedSecondary>()
+    .AddBehavior(methodScopeHits.When(AppliesTo.Methods))
+    .AddBehavior(propertyScopeHits.When(AppliesTo.Properties))
+    .AddBehavior(contractScopeHits.When(AppliesTo.Contract<IScopedPrimary>()))
+    .AddBehavior(attributeScopeHits.When(AppliesTo.Attribute<AotScopedAttribute>()))
+    .AddBehavior(new DefaultValueBehavior())
+    .ToObject();
+
+scoped.TaggedMethod();
+scoped.UntaggedMethod();
+scoped.TaggedProperty = 42;
+_ = scoped.TaggedProperty;
+scoped.UntaggedProperty = 7;
+_ = scoped.UntaggedProperty;
+((IScopedSecondary)scoped).SecondaryMethod();
+
+Check(
+    methodScopeHits.Invocations.Count == 3 &&
+    methodScopeHits.Invocations.All(r => r.Invocation.MethodBase.Name is nameof(IScopedPrimary.TaggedMethod) or nameof(IScopedPrimary.UntaggedMethod) or nameof(IScopedSecondary.SecondaryMethod)),
+    "When AppliesTo.Methods matches only methods");
+Check(
+    propertyScopeHits.Invocations.Count == 4 &&
+    propertyScopeHits.Invocations.All(r => r.Invocation.MethodBase.Name is "set_TaggedProperty" or "get_TaggedProperty" or "set_UntaggedProperty" or "get_UntaggedProperty"),
+    "When AppliesTo.Properties matches only property accessors");
+Check(
+    contractScopeHits.Invocations.Count == 6 &&
+    contractScopeHits.Invocations.All(r => r.Invocation.ContractType == typeof(IScopedPrimary)),
+    "When AppliesTo.Contract<T> matches only target contract");
+Check(
+    attributeScopeHits.Invocations.Count == 3 &&
+    attributeScopeHits.Invocations.Select(r => r.Invocation.MethodBase.Name).SequenceEqual(new[]
+    {
+        nameof(IScopedPrimary.TaggedMethod),
+        "set_TaggedProperty",
+        "get_TaggedProperty",
+    }),
+    "When AppliesTo.Attribute<T> matches method and property under trimming");
+
+var ergonomic = Stunt.For<ErgonomicTarget>()
+    .AddBehavior((call, next) =>
+    {
+        call.Context["ergonomic"] = "yes";
+        var changed = call.WithArguments(args => args.Set("input", 10));
+        var result = next(changed).WithReturnValue(false);
+        Check(call.Arguments.Get<int>("input") == 3, "WithArguments does not mutate original invocation");
+        Check(Equals(result.Context["ergonomic"], "yes"), "WithArguments and WithReturnValue preserve Context");
+        return result;
+    }, AppliesTo.Methods)
+    .ToObject();
+Check(!ergonomic.TryCompute(3, out var ergonomicDoubled) && ergonomicDoubled == 20, "WithArguments and WithReturnValue in one behavior");
+
 var services = new ServiceCollection();
 var disposal = new Disposal();
 services.AddSingleton(disposal);
@@ -391,6 +536,124 @@ sealed class KeyedOrders([ServiceKey] string key, Disposal disposal) : IOrders, 
     {
         disposal.Singleton++;
         return default;
+    }
+}
+
+public interface IAroundSample
+{
+    Task<int> ComputeAsync(int seed, CancellationToken cancellationToken);
+    ValueTask<int> MeasureAsync(int seed, CancellationToken cancellationToken);
+}
+
+sealed class AroundTarget : IAroundSample
+{
+    public int Attempts;
+    public List<CancellationToken> SeenTokens { get; } = [];
+
+    public Task<int> ComputeAsync(int seed, CancellationToken cancellationToken)
+        => RunCoreAsync(seed, cancellationToken);
+
+    public ValueTask<int> MeasureAsync(int seed, CancellationToken cancellationToken)
+        => new(RunCoreAsync(seed, cancellationToken));
+
+    async Task<int> RunCoreAsync(int seed, CancellationToken cancellationToken)
+    {
+        var attempt = Interlocked.Increment(ref Attempts);
+        lock (SeenTokens)
+            SeenTokens.Add(cancellationToken);
+
+        await Task.Yield();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (attempt == 1)
+            throw new InvalidOperationException("transient");
+
+        return seed + attempt;
+    }
+}
+
+public interface IAccountMixin
+{
+    string AccountId { get; }
+    int Balance();
+}
+
+public interface IAuditMixin
+{
+    string? LastEntry { get; }
+    void Record(string entry);
+}
+
+sealed class AccountMixinTarget(string accountId) : IAccountMixin
+{
+    public string AccountId { get; } = accountId;
+    public int Balance() => 100;
+}
+
+sealed class AuditMixinTarget : IAuditMixin
+{
+    public string? LastEntry { get; private set; }
+    public void Record(string entry) => LastEntry = entry;
+}
+
+public interface ILeftRoute
+{
+    string Route();
+}
+
+public interface IRightRoute
+{
+    string Route();
+}
+
+sealed class LeftRouteTarget : ILeftRoute
+{
+    public string Route() => "left";
+}
+
+sealed class RightRouteTarget : IRightRoute
+{
+    public string Route() => "right";
+}
+
+public interface IBorrowedService
+{
+    string Ping();
+}
+
+sealed class BorrowedTarget : IBorrowedService, IDisposable
+{
+    public int Disposes;
+    public string Ping() => "pong";
+    public void Dispose() => Disposes++;
+}
+
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Property)]
+public sealed class AotScopedAttribute : Attribute { }
+
+public interface IScopedPrimary
+{
+    [AotScoped]
+    string TaggedMethod();
+
+    string UntaggedMethod();
+
+    [AotScoped]
+    int TaggedProperty { get; set; }
+
+    int UntaggedProperty { get; set; }
+}
+
+public interface IScopedSecondary
+{
+    string SecondaryMethod();
+}
+
+public class ErgonomicTarget
+{
+    public virtual bool TryCompute(int input, out int doubled)
+    {
+        doubled = input * 2;
+        return input > 0;
     }
 }
 
