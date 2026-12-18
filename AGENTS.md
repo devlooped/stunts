@@ -340,6 +340,29 @@ with substituted arguments: it shares the target, the member invoker, `ContractT
 in the helper. It throws `NotSupportedException` for another `IMethodInvocation` implementation.
 `Scenarios/InvocationErgonomics.cs` and `Castle/InvocationErgonomicsTests.cs` cover both backends.
 
+`ProceedAround` (`AroundCall` in `ProceedExtensions.cs`) runs no attempt itself: it hands its callback a
+`ProceedAttempt`, so a behavior can await before the first attempt. It shares the settlement of
+`Proceed` (`InvokeNext`, `ArgumentsOf`, `ToOutcome`, `AsyncRegistry.Start`/`FromOutcome`), with the
+same guarantees: one `ProceedOutcome` per attempt, cancellation apart from a faulted
+`OperationCanceledException`, the outputs of the selected attempt (or of the last attempt that ran)
+for the caller, and the unrecovered synchronous failure of a single attempt thrown as is when the
+callback completes synchronously. Attempts
+run one at a time (an overlapping one fails), each after the first restores the inputs of the call,
+and a non-null token replaces the only `CancellationToken` parameter (`MethodMetadata.CancellationTokenIndex`;
+none is a no-op, several fail). `attempt` never throws: what cannot run settles as a failed outcome
+with an `InvalidOperationException`. It closes when the callback completes. An attempt is eager
+while it runs on the thread that `Execute` has the callback on the stack of (`eagerThread`); a later
+one runs only for a `Task`/`ValueTask` member whose `CanDefer()` holds, so a synchronous member whose
+callback suspends fails at once (and its suspended callback cannot run the member), and a member
+with a `MethodMetadata.DeferBlocker` (writable `ref`/`out`, `ref struct`, pointer or function
+pointer parameters, by-ref, pointer or `ref struct` returns) fails before any argument or holder is
+touched. An exception the callback throws faults the awaitable (an `OperationCanceledException`
+cancels it, as in an `async` method). `CanDefer` is an extension method on `IMethodInvocation`
+derived from `MethodBase`, so implementers of the interface write nothing. `ProceedAroundTests`
+covers the matrix on compiled and dynamic stunts (holders on compiled ones only, since Castle
+cannot intercept `ref struct` parameters), and `samples/Samples/Resilience` builds a Polly
+`ResiliencePipeline` behavior on it; no `src` package depends on Polly.
+
 ## Test usage pattern
 
 Tests create the reference, configure behaviors on it, and assign the stunt to an explicitly

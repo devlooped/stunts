@@ -49,3 +49,7 @@ static Stunts.MethodInvocationExtensions.WithArguments(this Stunts.IMethodInvoca
 Stunts.IMethodInvocation.ContractType.get -> System.Type?
 Stunts.MethodInvocation.ContractType.get -> System.Type?
 static Stunts.MethodInvocation.WithContract(System.Reflection.MethodBase! method, System.Type! contractType) -> System.Reflection.MethodBase!
+Stunts.ProceedAttempt
+virtual Stunts.ProceedAttempt.Invoke(System.Threading.CancellationToken? cancellationToken = null) -> System.Threading.Tasks.ValueTask<Stunts.ProceedOutcome>
+static Stunts.ProceedExtensions.CanDefer(this Stunts.IMethodInvocation! invocation) -> bool
+static Stunts.ProceedExtensions.ProceedAround(this Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next, System.Func<Stunts.ProceedAttempt!, System.Threading.Tasks.ValueTask<Stunts.ProceedOutcome>>! around) -> Stunts.IMethodReturn!

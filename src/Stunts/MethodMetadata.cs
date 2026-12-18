@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace Stunts
 {
@@ -39,6 +40,8 @@ namespace Stunts
             }
 
             HasOut = hasOut;
+            DeferBlocker = GetDeferBlocker(method, parameters);
+            CancellationTokenIndex = GetCancellationTokenIndex(parameters);
             if (outputCount == 0)
             {
                 OutputIndices = Array.Empty<int>();
@@ -65,8 +68,61 @@ namespace Stunts
 
         public int[] OutputIndices { get; }
 
+        /// <summary>
+        /// What makes an attempt unable to run after the member returned to its caller: a writable
+        /// <c>ref</c>/<c>out</c> parameter (its write-back happened at the return), a <c>ref struct</c>,
+        /// pointer or function pointer parameter (its holder is invalidated at the return), or a
+        /// by-reference, pointer or <c>ref struct</c> return. <see langword="null"/> when nothing does.
+        /// </summary>
+        public string? DeferBlocker { get; }
+
+        /// <summary>
+        /// The position of the only by-value <see cref="CancellationToken"/> parameter, -1 when there is
+        /// none, and -2 when there are several.
+        /// </summary>
+        public int CancellationTokenIndex { get; }
+
         public static MethodMetadata Get(MethodBase method)
             => cache.GetValue(method, static m => new MethodMetadata(m));
+
+        static string? GetDeferBlocker(MethodBase method, ParameterInfo[] parameters)
+        {
+            foreach (var p in parameters)
+            {
+                var type = p.ParameterType;
+                if (type.IsByRef && (!p.IsIn || p.IsOut))
+                    return $"{(p.IsOut ? "out" : "ref")} parameter '{p.Name}'";
+
+                if (type.IsByRef && type.HasElementType)
+                    type = type.GetElementType()!;
+
+                if (IsStackOnly(type))
+                    return $"parameter '{p.Name}'";
+            }
+
+            if (method is MethodInfo info && (info.ReturnType.IsByRef || IsStackOnly(info.ReturnType)))
+                return "return value";
+
+            return null;
+        }
+
+        static bool IsStackOnly(Type type)
+            => type.IsPointer || Argument.IsFunctionPointer(type) || Argument.IsByRefLike(type);
+
+        static int GetCancellationTokenIndex(ParameterInfo[] parameters)
+        {
+            var index = -1;
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                if (parameters[i].ParameterType != typeof(CancellationToken))
+                    continue;
+                if (index != -1)
+                    return -2;
+                index = i;
+            }
+
+            return index;
+        }
     }
 
     // Array.AsReadOnly exposes its backing array via ICollection.SyncRoot on some runtimes.
