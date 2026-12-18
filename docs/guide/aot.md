@@ -23,6 +23,10 @@ factories for the defaults the generated stunts need: arrays, enumerables, tasks
 tuples and `out` values. Defaults for other types that only exist at run time need explicit
 `DefaultValueProvider.Register<T>` factories.
 
+`TargetBehavior` and `MixinBehavior<TContract>` forward through typed calls, with no reflection, and
+on .NET 8 and later the generated code registers the `IAsyncEnumerable<T>` adapters that
+`ProceedStream` and the empty stream default of `DefaultValueBehavior` need.
+
 Use `Ref.Create<T>` rather than the reflection-based `Ref.Create(Type, object)` overload, which
 carries the standard .NET AOT and trimming warnings.
 

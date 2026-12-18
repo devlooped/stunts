@@ -32,7 +32,7 @@ The overloads that create the behavior with its parameterless constructor
 `StuntReference<T>` and `StuntBuilder` declare instance methods of the same shape that call them
 and return the reference or the builder, which keeps chaining on them.
 
-`When` (`IStuntBehavior.When(AppliesToHandler)`) and the `AddBehavior`/`InsertBehavior` overloads
+`When` (the `StuntExtensions.When(this IStuntBehavior, AppliesToHandler)` extension) and the `AddBehavior`/`InsertBehavior` overloads
 taking `IStuntBehavior` or `Func<IStuntBehavior>` with a required `AppliesToHandler` (omitting `= null`
 keeps the existing lambda overloads unambiguous) wrap the behavior in an internal `ScopedBehavior`
 (`ICloneable`). Chained `.When` calls flatten onto the underlying behavior and evaluate predicates in

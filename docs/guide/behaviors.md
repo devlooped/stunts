@@ -297,8 +297,8 @@ its original exception, and a canceled one stays canceled. The callback runs onc
 call, even when the rest of the pipeline fails or returns something other than the declared
 awaitable, which comes as a failed outcome. Each `again()` restores the arguments of the call,
 settles into an outcome of its own, and the caller gets the `ref` and `out` values of the attempt
-the callback returns. The built-in exception
-mapping, observability and synchronization behaviors are written this way.
+the callback returns. The built-in exception mapping and observability behaviors are written this
+way.
 
 ### Working around each attempt
 
@@ -324,6 +324,7 @@ arguments the call started with. `attempt(token)` replaces the value of the memb
 changes nothing when the member has none, and fails when it has several. `attempt` stops working
 once the callback completes, and an attempt started while another one runs fails.
 
+`SynchronizedBehavior` takes its lock this way (see [Synchronization](extensions.md#synchronization)).
 A `Task` or `ValueTask` member returns a new awaitable of the same type at once, which completes
 with the outcome of the callback; an exception the callback throws faults it, and an
 `OperationCanceledException` cancels it, as in an `async` method. A synchronous member cannot wait:
@@ -381,7 +382,8 @@ tests it with retries, per-attempt timeouts and caller cancellation.
 On .NET 8 and later, use `call.ProceedStream(next, interceptor)` for members returning
 `IAsyncEnumerable<T>`. It acquires the stream once and forwards each enumerator's cancellation
 token to the source. An `AsyncStreamInterceptor` can run code before the source starts, transform
-items as they are yielded, and inspect the terminal `StreamOutcome`.
+items as they are yielded, and inspect the terminal `StreamOutcome`. `AppliesTo.AsyncStreams`
+scopes a behavior to these members.
 
 ```csharp
 sealed class SkipTimeout : AsyncStreamInterceptor

@@ -65,6 +65,8 @@ public interface IStuntBehavior
 }
 ```
 
+To act on the outcome of a call instead of its start, `Proceed` hands a callback the settled result of a `Task`, a `ValueTask` or a synchronous member, and can try again; `ProceedAround` lets the callback await first (a lock, a rate limiter, a Polly `ResiliencePipeline`) and run each attempt itself. `WithReturnValue` and `WithArguments` change a result or a call while keeping the rest of it. See [asynchronous members](https://www.devlooped.com/stunts/guide/behaviors/#asynchronous-members).
+
 On .NET 8 and later, `ProceedStream` intercepts each enumeration of an `IAsyncEnumerable<T>`
 return. Built-in defaults supply an empty stream, exception mapping handles iteration failures,
 and observability measures each enumeration through completion or disposal.
@@ -297,6 +299,8 @@ Each `Build` call takes a snapshot of the behaviors configured at that point, so
 to the builder afterwards don't affect the stunts already built. Behavior instances themselves are 
 shared, so a single `RecordingBehavior` records the invocations of all stunts from that builder.
 
+`Forward(instance)` makes every stunt the builder builds forward its calls to an implementation, and `Mixin<TContract>(instance)` routes the calls declared on one interface to its own implementation, so a stunt can compose several. See [the builder](https://www.devlooped.com/stunts/guide/creating/#the-builder).
+
 ## Customizing Stunt Creation
 
 If you want to centrally configure all your stunts, the easiest way is to simply provide your own factory method (i.e. `Stub.Of<T>`), which in turn calls the `Stunt.Of<T>` provided. For example:
@@ -522,6 +526,8 @@ The [`samples`](samples/Samples) folder in the repository contains examples of h
 * [Output helper logging](samples/Samples/OutputHelperLoggingBehavior.cs): logging all calls on a stunt to the xUnit `ITestOutputHelper`.
 
 * [Memoization](samples/Samples/Memoization): caching return values per stunt and per arguments.
+
+* [Resilience](samples/Samples/Resilience): retries, per-attempt timeouts and caller cancellation with a Polly `ResiliencePipeline` on `ProceedAround`.
 
 * [Debugging](samples/Samples/Debugging.cs): inspecting configured behaviors, invocations, and results in the debugger.
 <!-- #samples -->

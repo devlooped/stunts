@@ -133,6 +133,11 @@ target's exceptions propagate unchanged.
 - **Inspection:** `IsTargetCreated` and `TryGetTarget(out object?)` inspect a fixed or lazy target
   without forcing a lazy factory or invoking a route selector.
 
+A `StuntBuilder` registers a target for every stunt it builds with `Forward`: see
+[Forwarding to an implementation](creating.md#forwarding-to-an-implementation).
+[Microsoft DI](dependency-injection.md#lifetimes-and-ownership) borrows the decorated service
+the same way.
+
 ## MixinBehavior&lt;TContract&gt;
 
 Forwards calls declared on an interface `TContract` (and any interface `TContract` inherits) to a
@@ -151,6 +156,8 @@ unrelated interfaces, base class members, constructors, and `System.Object` iden
 through to the rest of the pipeline. Compiled stunts dispatch through typed casts with no reflection
 (Native AOT safe). `MixinBehavior<TContract>` supports `forwardDispose`, `IsTargetCreated`,
 `TryGetTarget(out TContract?)`, and synchronized lazy disposal just like `TargetBehavior`.
+`StuntBuilder.Mixin<TContract>` adds it to every stunt a builder builds: see
+[Composing mixins](creating.md#composing-mixins).
 
 ## More behaviors
 
