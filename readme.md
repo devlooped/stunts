@@ -84,7 +84,9 @@ Some commonly used behaviors that are generally useful are provided in the `Stun
 
 * `NotifyPropertyChangeBehavior`: raises `INotifyPropertyChanging.PropertyChanging` before a property setter runs and `INotifyPropertyChanged.PropertyChanged` after it succeeds, skipping unchanged assignments (with optional short-circuiting).
 
-* `TargetBehavior`: forwards every call to the matching member of another object (or of an object created lazily by a factory).
+* `TargetBehavior`: forwards calls to another object, to an object created lazily by a factory (with race-free lazy disposal), or to an object chosen per call (`TargetBehavior.Route`), with `TargetBehavior.Borrowed` / `forwardDispose: false` for externally owned targets and `IsTargetCreated`/`TryGetTarget` for non-forcing inspection.
+
+* `MixinBehavior<TContract>`: forwards calls declared on an interface `TContract` (and its inherited interfaces) to a dedicated instance or lazy factory using `ContractType`, with zero reflection on compiled stunts (also configurable via `StuntBuilder.Mixin<TContract>`).
 
 The companion `Stunts.Extensions` package (targeting .NET 10, Native AOT compatible) adds production behaviors: `ObservabilityBehavior` (structured `ILogger` logging, `Meter` duration histograms, and `ActivitySource` tracing with argument redaction), `SynchronizedBehavior` (serialization of overlapping sync and async calls with re-entrancy detection and optional shared sync root), `CacheBehavior` (per-stunt memoization or `IMemoryCache`-backed caching with stampede protection and `Task<T>`/`ValueTask<T>` unwrapping), `DataAnnotationsBehavior`, and `GuardBehavior`. See the [Stunts.Extensions guide](https://www.devlooped.com/stunts/guide/extensions/) for details.
 

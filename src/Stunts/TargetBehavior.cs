@@ -1,40 +1,176 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Stunts
 {
     /// <summary>
-    /// Forwards an invocation to another instance, or to an instance created on first use.
+    /// Forwards an invocation to another instance, to an instance created on first use,
+    /// or to an instance chosen per call.
     /// </summary>
     /// <remarks>
     /// Constructors and members named <c>Equals</c>, <c>GetHashCode</c>, or <c>ToString</c>
-    /// are left to the rest of the pipeline. A factory that returns <see langword="null"/>
-    /// does the same, so a class stunt runs its base implementation and an interface stunt
-    /// reports <see cref="NotImplementedException"/>. The factory runs once for this behavior.
+    /// declared on <see cref="object"/> are left to the rest of the pipeline. A lazy factory
+    /// or route selector that returns <see langword="null"/> does the same, so a class stunt
+    /// runs its base implementation and an interface stunt reports <see cref="NotImplementedException"/>.
+    /// A lazy factory runs at most once for this behavior and synchronizes creation with disposal:
+    /// disposing a stunt before its lazy target is created completes without invoking the factory,
+    /// and a race between first use and disposal neither leaks nor double-creates.
+    /// <para>
+    /// Pass <c>forwardDispose: false</c> (or use <see cref="Borrowed(object)"/>) when the target's
+    /// lifetime is owned elsewhere: parameterless <see cref="IDisposable.Dispose"/> and
+    /// <c>IAsyncDisposable.DisposeAsync</c> calls complete without reaching the target or the rest
+    /// of the pipeline.
+    /// </para>
     /// </remarks>
     public sealed class TargetBehavior : IStuntBehavior
     {
-        readonly object? instance;
-        readonly Lazy<object?>? factory;
+        const int StateUncreated = 0;
+        const int StateCreating = 1;
+        const int StateCreated = 2;
+        const int StateDisposed = 3;
+        const int StateRouted = 4;
 
-        internal object? Target => instance ?? factory!.Value;
+        readonly object? gate;
+        readonly Func<object?>? factory;
+        readonly Func<IMethodInvocation, object?>? selector;
+        readonly bool forwardDispose;
+        object? instance;
+        int state;
 
         /// <summary>
-        /// Forwards to <paramref name="target"/>.
+        /// Forwards to <paramref name="target"/>, including disposal.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
         public TargetBehavior(object target)
-            => instance = target ?? throw new ArgumentNullException(nameof(target));
+            : this(target, forwardDispose: true)
+        {
+        }
 
         /// <summary>
-        /// Forwards to the instance <paramref name="factory"/> returns on the first forwarded call.
+        /// Forwards to <paramref name="target"/>, optionally consuming disposal calls instead of forwarding them.
+        /// </summary>
+        /// <param name="target">The instance that receives forwarded calls.</param>
+        /// <param name="forwardDispose">
+        /// <see langword="true"/> to forward parameterless <see cref="IDisposable.Dispose"/> and
+        /// <c>IAsyncDisposable.DisposeAsync</c> to <paramref name="target"/>; <see langword="false"/>
+        /// to complete them without invoking <paramref name="target"/>.
+        /// </param>
+        /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+        public TargetBehavior(object target, bool forwardDispose)
+        {
+            instance = target ?? throw new ArgumentNullException(nameof(target));
+            this.forwardDispose = forwardDispose;
+            state = StateCreated;
+        }
+
+        /// <summary>
+        /// Forwards to the instance <paramref name="factory"/> returns on the first forwarded call,
+        /// including disposal if the target was created.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
         public TargetBehavior(Func<object?> factory)
-            => this.factory = new Lazy<object?>(
-                factory ?? throw new ArgumentNullException(nameof(factory)),
-                LazyThreadSafetyMode.ExecutionAndPublication);
+            : this(factory, forwardDispose: true)
+        {
+        }
+
+        /// <summary>
+        /// Forwards to the instance <paramref name="factory"/> returns on the first forwarded call,
+        /// optionally consuming disposal calls instead of forwarding them.
+        /// </summary>
+        /// <param name="factory">Creates the target instance on the first forwarded call.</param>
+        /// <param name="forwardDispose">
+        /// <see langword="true"/> to forward parameterless <see cref="IDisposable.Dispose"/> and
+        /// <c>IAsyncDisposable.DisposeAsync</c> to the created target (or complete without creating
+        /// it if it has not been materialized yet); <see langword="false"/> to complete them without
+        /// invoking <paramref name="factory"/> or disposing the target.
+        /// </param>
+        /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
+        public TargetBehavior(Func<object?> factory, bool forwardDispose)
+        {
+            this.factory = factory ?? throw new ArgumentNullException(nameof(factory));
+            this.forwardDispose = forwardDispose;
+            gate = new object();
+            state = StateUncreated;
+        }
+
+        TargetBehavior(Func<IMethodInvocation, object?> selector, bool forwardDispose)
+        {
+            this.selector = selector ?? throw new ArgumentNullException(nameof(selector));
+            this.forwardDispose = forwardDispose;
+            state = StateRouted;
+        }
+
+        /// <summary>
+        /// Creates a <see cref="TargetBehavior"/> that forwards calls to <paramref name="target"/>
+        /// without forwarding disposal, leaving ownership of <paramref name="target"/> with its caller.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+        public static TargetBehavior Borrowed(object target)
+            => new(target, forwardDispose: false);
+
+        /// <summary>
+        /// Creates a <see cref="TargetBehavior"/> that forwards calls to the instance returned by
+        /// <paramref name="factory"/> without forwarding disposal, leaving ownership with its caller.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
+        public static TargetBehavior Borrowed(Func<object?> factory)
+            => new(factory, forwardDispose: false);
+
+        /// <summary>
+        /// Creates a <see cref="TargetBehavior"/> that selects the target instance per invocation.
+        /// </summary>
+        /// <param name="selector">
+        /// Returns the target instance for the invocation, or <see langword="null"/> to fall through
+        /// to the rest of the pipeline.
+        /// </param>
+        /// <param name="forwardDispose">
+        /// <see langword="true"/> to route parameterless <see cref="IDisposable.Dispose"/> and
+        /// <c>IAsyncDisposable.DisposeAsync</c> through <paramref name="selector"/>; <see langword="false"/>
+        /// to complete them without invoking <paramref name="selector"/>.
+        /// </param>
+        /// <exception cref="ArgumentNullException"><paramref name="selector"/> is <see langword="null"/>.</exception>
+        public static TargetBehavior Route(Func<IMethodInvocation, object?> selector, bool forwardDispose = true)
+            => new(selector, forwardDispose);
+
+        /// <summary>
+        /// Gets whether a fixed or lazy target has been created (whether the factory has already run).
+        /// Always <see langword="false"/> for routed behaviors and for lazy behaviors that were not yet
+        /// materialized or were disposed before creation.
+        /// </summary>
+        public bool IsTargetCreated => Volatile.Read(ref state) == StateCreated;
+
+        /// <summary>
+        /// Gets the target instance if it has already been created and is not <see langword="null"/>,
+        /// without invoking a lazy factory or route selector.
+        /// </summary>
+        /// <param name="target">The created target instance when this method returns <see langword="true"/>; otherwise <see langword="null"/>.</param>
+        /// <returns><see langword="true"/> when a non-null target is already available; otherwise <see langword="false"/>.</returns>
+        public bool TryGetTarget([NotNullWhen(true)] out object? target)
+        {
+            if (Volatile.Read(ref state) == StateCreated && instance != null)
+            {
+                target = instance;
+                return true;
+            }
+
+            target = null;
+            return false;
+        }
+
+        internal bool TryGetDirectTarget(out object? target)
+        {
+            if (selector != null)
+            {
+                target = null;
+                return false;
+            }
+
+            target = ResolveTarget();
+            return true;
+        }
 
         /// <summary>
         /// Skips constructors and the object identity members.
@@ -46,12 +182,134 @@ namespace Stunts
                     && info.GetBaseDefinition().DeclaringType == typeof(object));
 
         /// <summary>
-        /// Invokes the same member on the target. The target's exception propagates unchanged.
+        /// Invokes the same member on the target, or consumes disposal when configured not to forward it.
+        /// The target's exception propagates unchanged.
         /// </summary>
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
-            var target = Target;
+            if (IsDispose(invocation, out var isAsync))
+                return ExecuteDispose(invocation, next, isAsync);
+
+            var target = selector != null ? selector(invocation) : ResolveTarget();
             return target == null ? next(invocation) : invocation.Invoke(target);
+        }
+
+        IMethodReturn ExecuteDispose(IMethodInvocation invocation, NextHandler next, bool isAsync)
+        {
+            if (!forwardDispose)
+                return ConsumeDispose(invocation, isAsync);
+
+            if (selector != null)
+            {
+                var routed = selector(invocation);
+                return routed == null ? next(invocation) : invocation.Invoke(routed);
+            }
+
+            if (gate == null)
+                return invocation.Invoke(instance!);
+
+            object? target;
+            lock (gate)
+            {
+                if (state == StateCreating)
+                    throw new InvalidOperationException(ThisAssembly.Strings.TargetFactoryReentrant);
+
+                if (state == StateCreated)
+                {
+                    target = instance;
+                }
+                else
+                {
+                    Volatile.Write(ref state, StateDisposed);
+                    return ConsumeDispose(invocation, isAsync);
+                }
+            }
+
+            return target == null ? next(invocation) : invocation.Invoke(target);
+        }
+
+        object? ResolveTarget()
+        {
+            var current = Volatile.Read(ref state);
+            if (current == StateCreated)
+                return instance;
+
+            lock (gate!)
+            {
+                if (state == StateCreated)
+                    return instance;
+                if (state == StateDisposed)
+                    throw new ObjectDisposedException(nameof(TargetBehavior));
+                if (state == StateCreating)
+                    throw new InvalidOperationException(ThisAssembly.Strings.TargetFactoryReentrant);
+
+                state = StateCreating;
+                try
+                {
+                    instance = factory!();
+                    Volatile.Write(ref state, StateCreated);
+                    return instance;
+                }
+                catch
+                {
+                    Volatile.Write(ref state, StateUncreated);
+                    throw;
+                }
+            }
+        }
+
+        static IMethodReturn ConsumeDispose(IMethodInvocation invocation, bool isAsync)
+            => isAsync
+                ? invocation.CreateValueReturn(default(ValueTask), invocation.Arguments)
+                : invocation.CreateReturn();
+
+        static bool IsDispose(IMethodInvocation invocation, out bool isAsync)
+        {
+            isAsync = false;
+            if (invocation.MethodBase is not MethodInfo info
+                || info.IsGenericMethod
+                || invocation.Arguments.Count != 0)
+                return false;
+
+            if (info.ReturnType == typeof(void)
+                && HasMemberName(info.Name, nameof(IDisposable.Dispose))
+                && invocation.ContractType is Type syncContract
+                && typeof(IDisposable).IsAssignableFrom(syncContract))
+                return true;
+
+            if (info.ReturnType == typeof(ValueTask)
+                && HasMemberName(info.Name, "DisposeAsync")
+                && IsAsyncDisposableType(invocation.ContractType))
+            {
+                isAsync = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        static bool HasMemberName(string methodName, string memberName)
+            => methodName == memberName
+                || (methodName.Length > memberName.Length
+                    && methodName[methodName.Length - memberName.Length - 1] == '.'
+                    && methodName.EndsWith(memberName, StringComparison.Ordinal));
+
+        static bool IsAsyncDisposableType(Type? type)
+        {
+            if (type == null)
+                return false;
+#if NET8_0_OR_GREATER
+            return typeof(IAsyncDisposable).IsAssignableFrom(type);
+#else
+            if (type.FullName == "System.IAsyncDisposable")
+                return true;
+
+            foreach (var iface in type.GetInterfaces())
+                if (iface.FullName == "System.IAsyncDisposable")
+                    return true;
+
+            return false;
+#endif
         }
     }
 }

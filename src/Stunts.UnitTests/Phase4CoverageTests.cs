@@ -239,6 +239,25 @@ namespace Stunts.UnitTests
                     Function Add(x As Integer, y As Integer) As Integer
                 End Interface
 
+                Public Interface IAuditable
+                    Sub Record(entry As String)
+                End Interface
+
+                Public Class CalculatorImpl
+                    Implements ICalculator
+
+                    Public Function Add(x As Integer, y As Integer) As Integer Implements ICalculator.Add
+                        Return x + y
+                    End Function
+                End Class
+
+                Public Class AuditImpl
+                    Implements IAuditable
+
+                    Public Sub Record(entry As String) Implements IAuditable.Record
+                    End Sub
+                End Class
+
                 Public Delegate Function Adder(x As Integer, y As Integer) As Integer
 
                 Public Class Consumer
@@ -252,14 +271,27 @@ namespace Stunts.UnitTests
                         Dim existing As StuntReference(Of ICalculator) = Stunt.Get(direct)
                         Dim builder As StuntBuilder = Stunt.Builder() _
                             .AddBehavior(Of DefaultValueBehavior)() _
-                            .InsertBehavior(Of DefaultValueBehavior)(0)
+                            .InsertBehavior(Of DefaultValueBehavior)(0) _
+                            .Forward(New CalculatorImpl()) _
+                            .Mixin(Of IAuditable)(New AuditImpl()) _
+                            .Mixin(Of IDisposable)(Function() DirectCast(Nothing, IDisposable))
                         Dim built As ICalculator = builder.Build(Of ICalculator)()
+                        Dim builtMixed As ICalculator = builder.Build(Of ICalculator, IAuditable)()
+                        Dim routed As ICalculator = Stunt.For(Of ICalculator)() _
+                            .AddBehavior(TargetBehavior.Route(Function(callInfo) New CalculatorImpl())) _
+                            .ToObject()
+                        Dim borrowed As ICalculator = Stunt.For(Of ICalculator)() _
+                            .AddBehavior(TargetBehavior.Borrowed(New CalculatorImpl())) _
+                            .ToObject()
                         Dim adderDelegate As Adder = Stunt.Of(Of Adder)(Function(x, y) x + y)
                         Dim builtDelegate As Adder = builder.Build(Of Adder)(Function(x, y) x + y)
                         GC.KeepAlive(withExtra)
                         GC.KeepAlive(fromRef)
                         GC.KeepAlive(existing)
                         GC.KeepAlive(built)
+                        GC.KeepAlive(builtMixed)
+                        GC.KeepAlive(routed)
+                        GC.KeepAlive(borrowed)
                         GC.KeepAlive(adderDelegate)
                         GC.KeepAlive(builtDelegate)
                     End Sub

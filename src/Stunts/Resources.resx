@@ -210,4 +210,10 @@
   <data name="WithArgumentsNotSupported" xml:space="preserve">
     <value>WithArguments requires a MethodInvocation, but the invocation is a {0}.</value>
   </data>
+  <data name="MixinContractMustBeInterface" xml:space="preserve">
+    <value>Mixin contract type '{type}' must be an interface.</value>
+  </data>
+  <data name="TargetFactoryReentrant" xml:space="preserve">
+    <value>Target factory cannot re-enter the same TargetBehavior while creating its target.</value>
+  </data>
 </root>

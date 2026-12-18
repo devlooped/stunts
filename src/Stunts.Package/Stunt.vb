@@ -200,8 +200,9 @@ Namespace Global.Stunts
     ''' extension methods available for any <see cref="IStunt"/>, and each <c>Build</c> 
     ''' call creates the stunt with a pipeline initialized with a snapshot of the 
     ''' behaviors configured at that point, via <see cref="BehaviorPipelineFactory.UseAmbient"/>.
-    ''' A target registered with <c>Forward</c> is appended to that snapshot when exactly one
-    ''' registration is assignable to every type the build requests.
+    ''' Mixins registered with <c>Mixin</c> that match the build are appended next in registration
+    ''' order, followed by a target registered with <c>Forward</c> when exactly one registration
+    ''' is assignable to every requested type not already covered by those mixins.
     ''' </remarks>
     <CompilerGenerated>
     <ExcludeFromCodeCoverage>
@@ -219,6 +220,7 @@ Namespace Global.Stunts
 
         Private ReadOnly behaviorList As IList(Of IStuntBehavior) = BehaviorPipeline.CreatePending()
         Private ReadOnly forwards As List(Of ForwardRegistration) = New List(Of ForwardRegistration)()
+        Private ReadOnly mixins As List(Of MixinRegistration) = New List(Of MixinRegistration)()
 
         ''' <summary>
         ''' Adds a behavior of the given type to this builder, creating a new instance
@@ -287,11 +289,75 @@ Namespace Global.Stunts
             Return Me
         End Function
 
+        ''' <summary>
+        ''' Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
+        ''' on each built stunt to <paramref name="instance"/> when that build requests
+        ''' <typeparamref name="TContract"/> or a related interface.
+        ''' </summary>
+        ''' <remarks>
+        ''' Matched mixins run after the builder's <see cref="Behaviors"/>, in registration order,
+        ''' and before any target matched by <c>Forward</c>. When combined with <c>Forward</c>,
+        ''' <c>Forward</c> only requires assignability to the requested types not already covered
+        ''' by registered mixins. Registering the same contract interface twice throws.
+        ''' </remarks>
+        ''' <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
+        ''' <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
+        ''' <exception cref="ArgumentNullException"><paramref name="instance"/> is <see langword="Nothing"/>.</exception>
+        ''' <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
+        Public Function Mixin(Of TContract As Class)(ByVal instance As TContract) As StuntBuilder
+            If Not GetType(TContract).IsInterface Then
+                Throw New ArgumentException(GetType(TContract).ToString() & " must be an interface.")
+            End If
+            If instance Is Nothing Then
+                Throw New ArgumentNullException(NameOf(instance))
+            End If
+
+            Return AddMixin(GetType(TContract), Function() New MixinBehavior(Of TContract)(instance))
+        End Function
+
+        ''' <summary>
+        ''' Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
+        ''' on each built stunt to the object returned by <paramref name="factory"/>.
+        ''' </summary>
+        ''' <remarks>
+        ''' The factory is not invoked while matching and runs at most once per built stunt, on the
+        ''' first matching call. Matched mixins run after the builder's <see cref="Behaviors"/>,
+        ''' in registration order, and before any target matched by <c>Forward</c>.
+        ''' </remarks>
+        ''' <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
+        ''' <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
+        ''' <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="Nothing"/>.</exception>
+        ''' <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
+        Public Function Mixin(Of TContract As Class)(ByVal factory As Func(Of TContract)) As StuntBuilder
+            If Not GetType(TContract).IsInterface Then
+                Throw New ArgumentException(GetType(TContract).ToString() & " must be an interface.")
+            End If
+            If factory Is Nothing Then
+                Throw New ArgumentNullException(NameOf(factory))
+            End If
+
+            Return AddMixin(GetType(TContract), Function() New MixinBehavior(Of TContract)(Function() factory()))
+        End Function
+
+        Private Function AddMixin(ByVal contractType As Type, ByVal createBehavior As Func(Of IStuntBehavior)) As StuntBuilder
+            If mixins.Exists(Function(registration) registration.ContractType.Equals(contractType)) Then
+                Throw New InvalidOperationException(contractType.ToString() & " is already registered.")
+            End If
+
+            mixins.Add(New MixinRegistration(contractType, createBehavior))
+            Return Me
+        End Function
+
         Private Function Create(Of T)(ByVal constructorArgs As Object(), ParamArray interfaces As Type()) As T
             ' The pipeline factory only sees the generated stunt class, so the requested
             ' interfaces have to be matched here, before that class is constructed.
             Dim behaviors As New List(Of IStuntBehavior)(behaviorList)
-            Dim registration = Match(GetType(T), interfaces)
+            Dim matchedMixins = MatchMixins(GetType(T), interfaces)
+            For Each mixinRegistration In matchedMixins
+                behaviors.Add(mixinRegistration.CreateBehavior())
+            Next
+
+            Dim registration = MatchForward(GetType(T), interfaces, matchedMixins)
             If registration IsNot Nothing Then
                 behaviors.Add(registration.CreateBehavior())
             End If
@@ -304,10 +370,78 @@ Namespace Global.Stunts
             End Using
         End Function
 
-        Private Function Match(ByVal primary As Type, ByVal interfaces As Type()) As ForwardRegistration
+        Private Function MatchMixins(ByVal primary As Type, ByVal interfaces As Type()) As List(Of MixinRegistration)
+            Dim matched As New List(Of MixinRegistration)()
+            For Each candidate In mixins
+                If AppliesToBuild(candidate.ContractType, primary, interfaces) Then
+                    matched.Add(candidate)
+                End If
+            Next
+
+            Return matched
+        End Function
+
+        Private Shared Function AppliesToBuild(ByVal contractType As Type, ByVal primary As Type, ByVal interfaces As Type()) As Boolean
+            If (primary.IsInterface AndAlso primary.IsAssignableFrom(contractType)) OrElse contractType.IsAssignableFrom(primary) Then
+                Return True
+            End If
+
+            For Each iface In interfaces
+                If (iface.IsInterface AndAlso iface.IsAssignableFrom(contractType)) OrElse contractType.IsAssignableFrom(iface) Then
+                    Return True
+                End If
+            Next
+
+            Return False
+        End Function
+
+        Private Shared Function IsCoveredByMixins(ByVal requested As Type, ByVal matchedMixins As List(Of MixinRegistration)) As Boolean
+            If Not requested.IsInterface Then
+                Return False
+            End If
+
+            For Each registration In matchedMixins
+                If requested.IsAssignableFrom(registration.ContractType) Then
+                    Return True
+                End If
+            Next
+
+            Return False
+        End Function
+
+        Private Function MatchForward(ByVal primary As Type, ByVal interfaces As Type(), ByVal matchedMixins As List(Of MixinRegistration)) As ForwardRegistration
+            If forwards.Count = 0 Then
+                Return Nothing
+            End If
+
+            Dim uncovered As List(Of Type) = Nothing
+            If matchedMixins.Count > 0 Then
+                uncovered = New List(Of Type)()
+                If Not IsCoveredByMixins(primary, matchedMixins) Then
+                    uncovered.Add(primary)
+                End If
+
+                For Each iface In interfaces
+                    If Not IsCoveredByMixins(iface, matchedMixins) Then
+                        uncovered.Add(iface)
+                    End If
+                Next
+
+                If uncovered.Count = 0 Then
+                    Return Nothing
+                End If
+            End If
+
             Dim found As ForwardRegistration = Nothing
             For Each candidate In forwards
-                If Not Stunt.AssignableToAll(candidate.Type, primary, interfaces) Then
+                Dim matches As Boolean
+                If uncovered Is Nothing Then
+                    matches = Stunt.AssignableToAll(candidate.Type, primary, interfaces)
+                Else
+                    matches = AssignableToAll(candidate.Type, uncovered)
+                End If
+
+                If Not matches Then
                     Continue For
                 End If
 
@@ -319,6 +453,16 @@ Namespace Global.Stunts
             Next
 
             Return found
+        End Function
+
+        Private Shared Function AssignableToAll(ByVal candidate As Type, ByVal types As List(Of Type)) As Boolean
+            For Each requested In types
+                If Not requested.IsAssignableFrom(candidate) Then
+                    Return False
+                End If
+            Next
+
+            Return True
         End Function
 
         ''' <summary>
@@ -428,6 +572,21 @@ Namespace Global.Stunts
         Public Function Build(Of T, T1, T2, T3, T4, T5, T6, T7, T8)(ParamArray constructorArgs As Object()) As T
             Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7), GetType(T8))
         End Function
+
+        Private NotInheritable Class MixinRegistration
+            Private ReadOnly createBehaviorCallback As Func(Of IStuntBehavior)
+
+            Public Sub New(ByVal contractType As Type, ByVal createBehavior As Func(Of IStuntBehavior))
+                Me.ContractType = contractType
+                createBehaviorCallback = createBehavior
+            End Sub
+
+            Public ReadOnly Property ContractType As Type
+
+            Public Function CreateBehavior() As IStuntBehavior
+                Return createBehaviorCallback()
+            End Function
+        End Class
 
         Private NotInheritable Class ForwardRegistration
             Private ReadOnly instance As Object

@@ -173,6 +173,29 @@ keeps calls from reaching it. A null instance or factory throws `ArgumentNullExc
 registering a type twice throws `InvalidOperationException`. A build that two registrations
 match throws `AmbiguousMatchException`.
 
+### Composing mixins
+
+`Mixin<TContract>` registers an interface implementation (or lazy factory) that handles calls
+declared on `TContract` and its inherited interfaces, using `MixinBehavior<TContract>`:
+
+```csharp
+var account = Stunt.Builder()
+    .AddBehavior(new ObservabilityBehavior(logger, meter))
+    .Mixin<IAccount>(accountService)
+    .Mixin<IAuditable>(() => new AuditService())
+    .Build<IAccount, IAuditable>();
+```
+
+- `TContract` must be an interface (`ArgumentException` otherwise), and registering the same
+  contract twice throws `InvalidOperationException`.
+- A lazy factory is not invoked while matching and runs at most once per built stunt, on the first
+  matching call.
+- **Pipeline order:** builder `Behaviors` run outermost, followed by matched mixins in registration
+  order, followed by any matched `Forward` target innermost.
+- **Combining `Forward` and `Mixin`:** when a build matches mixins, `Forward` only requires
+  assignability to the requested types not already covered by those mixins. If mixins cover every
+  requested type, no `Forward` target is attached.
+
 ## Visual Basic
 
 `Stunt.vb` has the same API. Two differences come from the language:
