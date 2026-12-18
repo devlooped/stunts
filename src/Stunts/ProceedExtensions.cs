@@ -7,7 +7,8 @@ using System.Threading.Tasks;
 namespace Stunts
 {
     /// <summary>
-    /// The settled result of one attempt performed by <see cref="ProceedExtensions.Proceed"/>.
+    /// The settled result of one attempt performed by <see cref="ProceedExtensions.Proceed"/> or
+    /// <see cref="ProceedExtensions.ProceedAround"/>.
     /// </summary>
     public readonly struct ProceedOutcome
     {
@@ -117,6 +118,17 @@ namespace Stunts
     public delegate ValueTask<ProceedOutcome> ProceedHandler(ProceedOutcome outcome, ProceedAgain again);
 
     /// <summary>
+    /// Runs the rest of the pipeline once for <see cref="ProceedExtensions.ProceedAround"/> and settles into
+    /// the outcome of that attempt. It never throws: an attempt that cannot run settles as a failed outcome.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// When not <see langword="null"/>, replaces the value of the member's <see cref="CancellationToken"/>
+    /// parameter for this attempt. Nothing changes when the member has none, and the attempt fails with
+    /// an <see cref="InvalidOperationException"/> when it has several.
+    /// </param>
+    public delegate ValueTask<ProceedOutcome> ProceedAttempt(CancellationToken? cancellationToken = null);
+
+    /// <summary>
     /// Awaits task-returning members before the behavior inspects the result.
     /// </summary>
     public static class ProceedExtensions
@@ -144,6 +156,61 @@ namespace Stunts
             return new ProceedCall(invocation, next, callback).Execute();
         }
 
+        /// <summary>
+        /// Hands <paramref name="around"/> an attempt delegate that runs the rest of the pipeline, so the
+        /// behavior can work (and await) before, between and after attempts. The outcome <paramref name="around"/>
+        /// returns is what the caller observes.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// <paramref name="around"/> may call the attempt zero, one or several times, one at a time: an attempt
+        /// started while another one runs fails. Each attempt after the first restores the arguments the call
+        /// had when <see cref="ProceedAround"/> started, and settles into an outcome of its own. The attempt
+        /// closes when <paramref name="around"/> completes, and later calls fail. The attempt never throws.
+        /// </para>
+        /// <para>
+        /// A synchronous member cannot wait: its <paramref name="around"/> must complete synchronously, or the
+        /// call fails with an <see cref="InvalidOperationException"/> and the attempt closes. A task or value-task
+        /// member returns a new awaitable of the same type at once, which completes with the outcome
+        /// <paramref name="around"/> returns. An exception <paramref name="around"/> throws faults it (an
+        /// <see cref="OperationCanceledException"/> cancels it, as in an async method).
+        /// </para>
+        /// <para>
+        /// Once the member returned to its caller, an attempt can only run when <see cref="CanDefer"/> is
+        /// <see langword="true"/>: otherwise it fails at once, before it touches any argument. An attempt
+        /// started before the member returned keeps the outputs it produced, and the caller gets the
+        /// <c>ref</c> and <c>out</c> values of the attempt <paramref name="around"/> returns.
+        /// </para>
+        /// </remarks>
+        public static IMethodReturn ProceedAround(this IMethodInvocation invocation, NextHandler next, Func<ProceedAttempt, ValueTask<ProceedOutcome>> around)
+        {
+            if (invocation == null)
+                throw new ArgumentNullException(nameof(invocation));
+            if (next == null)
+                throw new ArgumentNullException(nameof(next));
+            if (around == null)
+                throw new ArgumentNullException(nameof(around));
+
+            return new AroundCall(invocation, next, around).Execute();
+        }
+
+        /// <summary>
+        /// Whether the arguments of <paramref name="invocation"/> stay valid after the member returns to its
+        /// caller, so an attempt of <see cref="ProceedAround"/> can run then.
+        /// </summary>
+        /// <returns>
+        /// <see langword="false"/> when the member has a writable <c>ref</c> or <c>out</c> parameter, whose value
+        /// reaches the caller when the member returns, a <c>ref struct</c>, pointer or function pointer parameter,
+        /// whose holder is invalidated then, or a by-reference return. It depends on the signature alone.
+        /// </returns>
+        public static bool CanDefer(this IMethodInvocation invocation)
+        {
+            if (invocation == null)
+                throw new ArgumentNullException(nameof(invocation));
+
+            return MethodMetadata.Get(invocation.MethodBase).DeferBlocker == null;
+        }
+
         sealed class ProceedCall
         {
             readonly IMethodInvocation invocation;
@@ -166,7 +233,7 @@ namespace Stunts
             {
                 var started = Stopwatch.GetTimestamp();
                 var result = InvokeNext(restoreInputs: false);
-                var firstArguments = ArgumentsOf(result);
+                var firstArguments = ArgumentsOf(invocation, result);
                 lastArguments = firstArguments;
                 var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
 
@@ -253,7 +320,7 @@ namespace Stunts
                 againCalled = true;
                 var started = Stopwatch.GetTimestamp();
                 var result = InvokeNext(restoreInputs: true);
-                var used = ArgumentsOf(result);
+                var used = ArgumentsOf(invocation, result);
                 lastArguments = used;
                 var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
                 if (result.Exception != null)
@@ -282,52 +349,249 @@ namespace Stunts
                 }
             }
 
-            static ProceedOutcome ToOutcome(UnwrappedOutcome unwrapped, TimeSpan elapsed, IArgumentCollection arguments)
-            {
-                if (unwrapped.IsCanceled)
-                    return ProceedOutcome.Canceled(unwrapped.Error ?? new TaskCanceledException(), unwrapped.CancellationToken, elapsed, arguments);
-                if (unwrapped.Error != null)
-                    return ProceedOutcome.Failure(unwrapped.Error, elapsed, arguments);
-                return ProceedOutcome.Success(unwrapped.Value, elapsed, arguments);
-            }
-
             IMethodReturn InvokeNext(bool restoreInputs)
             {
-                if (restoreInputs && initialArguments.Count > 0)
-                {
-                    for (var i = 0; i < initialArguments.Count; i++)
-                        invocation.Arguments.SetValue(i, initialArguments.GetValue(i));
-                }
+                if (restoreInputs)
+                    Restore(invocation, initialArguments);
 
+                return ProceedExtensions.InvokeNext(invocation, next);
+            }
+        }
+
+        sealed class AroundCall
+        {
+            readonly IMethodInvocation invocation;
+            readonly NextHandler next;
+            readonly Func<ProceedAttempt, ValueTask<ProceedOutcome>> around;
+            readonly MethodMetadata metadata;
+            readonly Type? awaitable;
+            readonly IArgumentCollection initialArguments;
+            // The thread that runs the synchronous part of around, while Execute has it on the stack.
+            // An attempt on that thread runs before the member returns to its caller.
+            int eagerThread;
+            int closed;
+            int running;
+            int attempts;
+            Exception? firstSyncException;
+            IArgumentCollection? lastArguments;
+
+            public AroundCall(IMethodInvocation invocation, NextHandler next, Func<ProceedAttempt, ValueTask<ProceedOutcome>> around)
+            {
+                this.invocation = invocation;
+                this.next = next;
+                this.around = around;
+                metadata = MethodMetadata.Get(invocation.MethodBase);
+                awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
+                initialArguments = CloneArguments(invocation.Arguments);
+            }
+
+            public IMethodReturn Execute()
+            {
+                ProceedOutcome decided;
+                eagerThread = Environment.CurrentManagedThreadId;
                 try
                 {
-                    return next(invocation);
+                    var pending = around(Attempt);
+                    if (!pending.IsCompleted)
+                    {
+                        eagerThread = 0;
+                        if (awaitable == null)
+                        {
+                            Close();
+                            Abandon(pending);
+                            return invocation.CreateExceptionReturn(new InvalidOperationException(
+                                ThisAssembly.Strings.ProceedAroundMustNotAwait(invocation.MethodBase.Name)));
+                        }
+
+                        // The caller gets the outputs of the attempts that ran so far.
+                        var outputs = lastArguments ?? invocation.Arguments;
+                        return invocation.CreateValueReturn(AsyncRegistry.Start(awaitable, CompleteAsync(pending)), outputs);
+                    }
+
+                    decided = pending.GetAwaiter().GetResult();
                 }
                 catch (Exception exception)
                 {
-                    return invocation.CreateExceptionReturn(exception);
+                    decided = Thrown(exception);
+                }
+                finally
+                {
+                    eagerThread = 0;
+                }
+
+                Close();
+                var used = decided.Arguments ?? lastArguments ?? invocation.Arguments;
+                if (awaitable == null)
+                {
+                    return decided.IsCanceled || decided.Exception != null
+                        ? invocation.CreateExceptionReturn(decided.Exception ?? new TaskCanceledException())
+                        : invocation.CreateValueReturn(decided.Value, used);
+                }
+
+                // A member that throws instead of returning a faulted task keeps doing so when around
+                // returns that failure of its only attempt.
+                if (firstSyncException != null &&
+                    Volatile.Read(ref attempts) == 1 &&
+                    !decided.IsCanceled &&
+                    ReferenceEquals(decided.Exception, firstSyncException))
+                {
+                    return invocation.CreateExceptionReturn(firstSyncException);
+                }
+
+                return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), used);
+            }
+
+            async Task<ProceedOutcome> CompleteAsync(ValueTask<ProceedOutcome> pending)
+            {
+                try
+                {
+                    return await pending.ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    return Thrown(exception);
+                }
+                finally
+                {
+                    Close();
                 }
             }
 
-            IArgumentCollection ArgumentsOf(IMethodReturn result)
-            {
-                if (invocation.Arguments.Count == 0 && result.Outputs.Count == 0)
-                    return invocation.Arguments;
+            static ProceedOutcome Thrown(Exception exception)
+                => exception is OperationCanceledException canceled
+                    ? ProceedOutcome.FromCanceled(canceled)
+                    : ProceedOutcome.FromException(exception);
 
-                var merged = CloneArguments(invocation.Arguments);
-                foreach (Argument output in result.Outputs)
-                    merged.SetValue(output.Parameter.Position, output.RawValue);
-                return merged;
+            void Close() => Volatile.Write(ref closed, 1);
+
+            ValueTask<ProceedOutcome> Attempt(CancellationToken? cancellationToken)
+            {
+                var eager = eagerThread == Environment.CurrentManagedThreadId;
+                if (Volatile.Read(ref closed) != 0)
+                    return Rejected(ThisAssembly.Strings.ProceedAttemptClosed(invocation.MethodBase.Name));
+                if (!eager && awaitable == null)
+                    return Rejected(ThisAssembly.Strings.ProceedAroundMustNotAwait(invocation.MethodBase.Name));
+                if (!eager && metadata.DeferBlocker != null)
+                    return Rejected(ThisAssembly.Strings.ProceedAttemptCannotDefer(invocation.MethodBase.Name, metadata.DeferBlocker));
+                if (cancellationToken != null && metadata.CancellationTokenIndex == -2)
+                    return Rejected(ThisAssembly.Strings.AmbiguousCancellationToken(invocation.MethodBase.Name));
+                if (Interlocked.CompareExchange(ref running, 1, 0) != 0)
+                    return Rejected(ThisAssembly.Strings.ProceedAttemptOverlaps(invocation.MethodBase.Name));
+
+                var started = Stopwatch.GetTimestamp();
+                IArgumentCollection used = invocation.Arguments;
+                try
+                {
+                    var number = Interlocked.Increment(ref attempts);
+                    if (number > 1)
+                        Restore(invocation, initialArguments);
+                    if (cancellationToken is { } token && metadata.CancellationTokenIndex >= 0)
+                        invocation.Arguments.SetValue(metadata.CancellationTokenIndex, token);
+
+                    var result = InvokeNext(invocation, next);
+                    used = ArgumentsOf(invocation, result);
+                    lastArguments = used;
+
+                    if (result.Exception != null)
+                    {
+                        if (number == 1)
+                            firstSyncException = result.Exception;
+                        return Settle(ProceedOutcome.Failure(result.Exception, Elapsed(started), used));
+                    }
+
+                    if (awaitable == null)
+                        return Settle(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), used));
+
+                    if (result.ReturnValue is null)
+                    {
+                        return Settle(ProceedOutcome.Failure(
+                            new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name)),
+                            Elapsed(started),
+                            used));
+                    }
+
+                    return SettleAsync(result.ReturnValue, awaitable, started, used);
+                }
+                catch (Exception exception)
+                {
+                    return Settle(ProceedOutcome.Failure(exception, Elapsed(started), used));
+                }
             }
 
-            static IArgumentCollection CloneArguments(IArgumentCollection source)
+            ValueTask<ProceedOutcome> Settle(ProceedOutcome outcome)
             {
-                if (source.Count == 0)
-                    return ArgumentCollection.Empty;
-                if (source is ArgumentCollection concrete)
-                    return concrete.Clone();
-                return new ArgumentCollection(source.ToArray());
+                Volatile.Write(ref running, 0);
+                return new ValueTask<ProceedOutcome>(outcome);
             }
+
+            async ValueTask<ProceedOutcome> SettleAsync(object returned, Type awaitable, long started, IArgumentCollection used)
+            {
+                try
+                {
+                    var unwrapped = await AsyncRegistry.Unwrap(awaitable, returned).ConfigureAwait(false);
+                    return ToOutcome(unwrapped, Elapsed(started), used);
+                }
+                catch (Exception exception)
+                {
+                    return ProceedOutcome.Failure(exception, Elapsed(started), used);
+                }
+                finally
+                {
+                    Volatile.Write(ref running, 0);
+                }
+            }
+
+            static ValueTask<ProceedOutcome> Rejected(string message)
+                => new(ProceedOutcome.FromException(new InvalidOperationException(message)));
+        }
+
+        static IMethodReturn InvokeNext(IMethodInvocation invocation, NextHandler next)
+        {
+            try
+            {
+                return next(invocation);
+            }
+            catch (Exception exception)
+            {
+                return invocation.CreateExceptionReturn(exception);
+            }
+        }
+
+        static void Restore(IMethodInvocation invocation, IArgumentCollection initialArguments)
+        {
+            for (var i = 0; i < initialArguments.Count; i++)
+                invocation.Arguments.SetValue(i, initialArguments.GetValue(i));
+        }
+
+        static ProceedOutcome ToOutcome(UnwrappedOutcome unwrapped, TimeSpan elapsed, IArgumentCollection arguments)
+        {
+            if (unwrapped.IsCanceled)
+                return ProceedOutcome.Canceled(unwrapped.Error ?? new TaskCanceledException(), unwrapped.CancellationToken, elapsed, arguments);
+            if (unwrapped.Error != null)
+                return ProceedOutcome.Failure(unwrapped.Error, elapsed, arguments);
+            return ProceedOutcome.Success(unwrapped.Value, elapsed, arguments);
+        }
+
+        // The arguments of an attempt, with the outputs it returned, copied so that a later attempt
+        // does not change them.
+        static IArgumentCollection ArgumentsOf(IMethodInvocation invocation, IMethodReturn result)
+        {
+            if (invocation.Arguments.Count == 0 && result.Outputs.Count == 0)
+                return invocation.Arguments;
+
+            var merged = CloneArguments(invocation.Arguments);
+            foreach (Argument output in result.Outputs)
+                merged.SetValue(output.Parameter.Position, output.RawValue);
+            return merged;
+        }
+
+        static IArgumentCollection CloneArguments(IArgumentCollection source)
+        {
+            if (source.Count == 0)
+                return ArgumentCollection.Empty;
+            if (source is ArgumentCollection concrete)
+                return concrete.Clone();
+            return new ArgumentCollection(source.ToArray());
         }
 
         static Task<ProceedOutcome> Decision(ValueTask<ProceedOutcome> pending)

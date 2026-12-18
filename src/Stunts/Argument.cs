@@ -130,14 +130,14 @@ namespace Stunts
         static readonly PropertyInfo? isFunctionPointerProperty = typeof(Type).GetProperty("IsFunctionPointer");
 #endif
 
-        static bool IsByRefLike(Type type)
+        internal static bool IsByRefLike(Type type)
 #if NET8_0_OR_GREATER
             => type.IsByRefLike;
 #else
             => isByRefLikeProperty?.GetValue(type) is true;
 #endif
 
-        static bool IsFunctionPointer(Type type)
+        internal static bool IsFunctionPointer(Type type)
 #if NET8_0_OR_GREATER
             => type.IsFunctionPointer;
 #else

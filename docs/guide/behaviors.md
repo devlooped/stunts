@@ -257,6 +257,82 @@ settles into an outcome of its own, and the caller gets the `ref` and `out` valu
 the callback returns. The built-in exception
 mapping, observability and synchronization behaviors are written this way.
 
+### Working around each attempt
+
+`Proceed` runs the first attempt before its callback, so a behavior cannot await anything first: a
+rate limiter, a lock, a token. `ProceedAround` hands the callback an `attempt` delegate instead, and
+the outcome the callback returns is what the caller sees:
+
+```csharp
+public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
+    => invocation.ProceedAround(next, async attempt =>
+    {
+        using var lease = await limiter.AcquireAsync();
+        return lease.IsAcquired
+            ? await attempt()
+            : ProceedOutcome.FromException(new InvalidOperationException("Rate limited."));
+    });
+```
+
+The callback may call `attempt` zero, one or several times, one after the other, and each call
+settles into an outcome of its own: `attempt` never throws. An attempt after the first restores the
+arguments the call started with. `attempt(token)` replaces the value of the member's
+`CancellationToken` parameter for that attempt, which gives each attempt a timeout of its own; it
+changes nothing when the member has none, and fails when it has several. `attempt` stops working
+once the callback completes, and an attempt started while another one runs fails.
+
+A `Task` or `ValueTask` member returns a new awaitable of the same type at once, which completes
+with the outcome of the callback; an exception the callback throws faults it, and an
+`OperationCanceledException` cancels it, as in an `async` method. A synchronous member cannot wait:
+its callback must complete synchronously, or the call fails with an `InvalidOperationException`.
+
+Some arguments are only valid until the member returns to its caller: `ref` and `out` values,
+which reach the caller then, and `ref struct` and pointer arguments. `invocation.CanDefer()` is
+`false` for those members: an attempt started after the member returned fails at once, without
+running the rest of the pipeline. An attempt started before keeps its `ref` and `out` values, and
+the caller gets those of the attempt the callback returns.
+
+### Resilience with Polly
+
+`ProceedAround` is all a [Polly](https://www.pollydocs.org/) `ResiliencePipeline` needs to apply
+retries, timeouts, circuit breakers or rate limiters to the calls of a stunt. Polly gives each
+attempt a token linked to the caller's, so a timeout cancels the attempt it times out, and it
+decides on exceptions, so a failed attempt throws for Polly to see it:
+
+```csharp
+public sealed class ResilienceBehavior(ResiliencePipeline pipeline) : IStuntBehavior
+{
+    public bool AppliesTo(IMethodInvocation invocation) => !invocation.MethodBase.IsConstructor;
+
+    public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
+    {
+        var caller = invocation.Arguments.Select(x => x.RawValue).OfType<CancellationToken>().FirstOrDefault();
+
+        return invocation.ProceedAround(next, attempt => IsAwaitable(invocation.MethodBase)
+            ? pipeline.ExecuteAsync(static (attempt, token) => AttemptAsync(attempt, token), attempt, caller)
+            // The attempts of a synchronous member complete synchronously, and so must the pipeline.
+            : new(pipeline.Execute(static (attempt, token) => AttemptAsync(attempt, token).GetAwaiter().GetResult(), attempt, caller)));
+    }
+
+    static async ValueTask<ProceedOutcome> AttemptAsync(ProceedAttempt attempt, CancellationToken token)
+    {
+        var outcome = await attempt(token);
+        if (outcome.Exception is { } exception)
+            ExceptionDispatchInfo.Throw(exception);
+
+        return outcome;
+    }
+
+    static bool IsAwaitable(MethodBase method)
+        => method is MethodInfo { ReturnType: var type } &&
+           (typeof(Task).IsAssignableFrom(type) || type == typeof(ValueTask) ||
+            (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ValueTask<>)));
+}
+```
+
+The [resilience sample](https://github.com/devlooped/stunts/tree/main/samples/Samples/Resilience)
+tests it with retries, per-attempt timeouts and caller cancellation.
+
 ## Async streams
 
 On .NET 8 and later, use `call.ProceedStream(next, interceptor)` for members returning
