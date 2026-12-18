@@ -1,4 +1,5 @@
 #nullable enable
+Stunts.CompiledStuntFactory.TryCreateStunt(System.Reflection.Assembly! assembly, System.Type! baseType, System.Type![]! implementedInterfaces, object?[]! constructorArguments, out object? stunt) -> bool
 static Stunts.BehaviorPipeline.CreatePending() -> System.Collections.Generic.IList<Stunts.IStuntBehavior!>!
 static Stunts.BehaviorPipeline.Materialize(System.Collections.Generic.IEnumerable<Stunts.IStuntBehavior!>! behaviors, bool clone) -> System.Collections.Generic.IReadOnlyList<Stunts.IStuntBehavior!>!
 Stunts.BehaviorPipeline.TryGetDirectTarget(out object? target) -> bool

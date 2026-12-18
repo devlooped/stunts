@@ -157,7 +157,7 @@ services.GetService(typeof(string));    // null
 
 <h2 class="stunts-section-title">Packages</h2>
 <p class="stunts-section-lead">
-  <code>Stunts</code> is all most projects need. The others add behaviors or switch to run-time proxies.
+  <code>Stunts</code> is all most projects need. The others add behaviors, integrate Microsoft DI or switch to run-time proxies.
 </p>
 <div class="stunts-cards">
   <a class="stunts-card" href="https://www.nuget.org/packages/Stunts">
@@ -169,6 +169,11 @@ services.GetService(typeof(string));    // null
     <span class="stunts-card-title"><i class="bi bi-plug" aria-hidden="true"></i>Stunts.Extensions</span>
     <span class="stunts-card-package">dotnet add package Stunts.Extensions</span>
     <span class="stunts-card-note">Observability, caching, synchronization, data annotation and guard behaviors.</span>
+  </a>
+  <a class="stunts-card" href="https://www.nuget.org/packages/Stunts.DependencyInjection">
+    <span class="stunts-card-title"><i class="bi bi-diagram-2" aria-hidden="true"></i>Stunts.DependencyInjection</span>
+    <span class="stunts-card-package">dotnet add package Stunts.DependencyInjection</span>
+    <span class="stunts-card-note">Decorate Microsoft DI services and register targetless proxies.</span>
   </a>
   <a class="stunts-card" href="https://www.nuget.org/packages/Stunts.DynamicProxy">
     <span class="stunts-card-title"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Stunts.DynamicProxy</span>

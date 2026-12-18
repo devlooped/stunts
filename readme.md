@@ -90,6 +90,15 @@ Some commonly used behaviors that are generally useful are provided in the `Stun
 
 The companion `Stunts.Extensions` package (targeting .NET 10, Native AOT compatible) adds production behaviors: `ObservabilityBehavior` (structured `ILogger` logging, `Meter` duration histograms, and `ActivitySource` tracing with argument redaction), `SynchronizedBehavior` (serialization of overlapping sync and async calls with re-entrancy detection and optional shared sync root), `CacheBehavior` (per-stunt memoization or `IMemoryCache`-backed caching with stampede protection and `Task<T>`/`ValueTask<T>` unwrapping), `DataAnnotationsBehavior`, and `GuardBehavior`. See the [Stunts.Extensions guide](https://www.devlooped.com/stunts/guide/extensions/) for details.
 
+## Microsoft dependency injection
+
+[Stunts.DependencyInjection](https://www.devlooped.com/stunts/guide/dependency-injection/) decorates the registrations of an interface or delegate service with `Decorate<TService>` or `DecorateKeyed<TService>`, and adds stunts without a target, whose behaviors implement the service, with `AddStunt<TService>`. The container still creates and disposes the decorated services, which can be sealed or internal. The package targets .NET Standard 2.0 and .NET 8 and supports Native AOT.
+
+```csharp
+services.AddScoped<IOrders, SealedOrders>();
+services.Decorate<IOrders>(stunt => stunt.AddBehavior<RecordingBehavior>());
+```
+
 <!-- #annotations -->
 ## Data annotations
 

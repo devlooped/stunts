@@ -102,6 +102,20 @@ namespace Stunts
         /// <param name="constructorArguments">Optional additional constructor arguments for the stunt.</param>
         public object CreateStunt(Assembly assembly, Type baseType, Type[] implementedInterfaces, object?[] constructorArguments)
         {
+            if (TryCreateStunt(assembly, baseType, implementedInterfaces, constructorArguments, out var stunt))
+                return stunt!;
+
+            var type = StuntTypeName(baseType, implementedInterfaces);
+            throw new NotSupportedException(ThisAssembly.Strings.StuntNotRegistered(type, assembly.GetName().Name));
+        }
+
+        /// <summary>
+        /// Creates a registered stunt. Returns false only for a missing registration.
+        /// Constructor selection and invocation failures propagate to the caller.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public bool TryCreateStunt(Assembly assembly, Type baseType, Type[] implementedInterfaces, object?[] constructorArguments, out object? stunt)
+        {
             var key = (generator, new TypeSet(baseType, implementedInterfaces));
             var registration = Find(assembly, key);
             if (registration == null)
@@ -112,13 +126,8 @@ namespace Stunts
                 registration = Find(assembly, key);
             }
 
-            if (registration == null)
-            {
-                var type = StuntTypeName(baseType, implementedInterfaces);
-                throw new NotSupportedException(ThisAssembly.Strings.StuntNotRegistered(type, assembly.GetName().Name));
-            }
-
-            return registration.Create(constructorArguments ?? Array.Empty<object?>(), baseType, implementedInterfaces);
+            stunt = registration?.Create(constructorArguments ?? Array.Empty<object?>(), baseType, implementedInterfaces);
+            return registration != null;
         }
 
         static Registration? Find(Assembly assembly, (string Generator, TypeSet Types) key)

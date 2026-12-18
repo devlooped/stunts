@@ -1,0 +1,9 @@
+#nullable enable
+Stunts.StuntDecoration
+Stunts.StuntDecoration.AddBehavior(System.Func<System.IServiceProvider!, Stunts.IStuntBehavior!>! factory) -> Stunts.StuntDecoration!
+Stunts.StuntDecoration.AddBehavior<TBehavior>() -> Stunts.StuntDecoration!
+Stunts.StuntDecoration.Behaviors.get -> System.Collections.Generic.IList<Stunts.IStuntBehavior!>!
+Stunts.StuntServiceCollectionExtensions
+static Stunts.StuntServiceCollectionExtensions.AddStunt<TService>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, System.Action<Stunts.StuntDecoration!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Stunts.StuntServiceCollectionExtensions.Decorate<TService>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Stunts.StuntDecoration!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Stunts.StuntServiceCollectionExtensions.DecorateKeyed<TService>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, object! serviceKey, System.Action<Stunts.StuntDecoration!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

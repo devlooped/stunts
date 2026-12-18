@@ -4,6 +4,7 @@ guide:
   - {path: behaviors.md, title: "<i class='bi bi-diagram-3' aria-hidden='true'></i> Behavior pipeline"}
   - {path: built-in.md, title: "<i class='bi bi-boxes' aria-hidden='true'></i> Built-in behaviors"}
   - {path: extensions.md, title: "<i class='bi bi-plug' aria-hidden='true'></i> Stunts.Extensions"}
+  - {path: dependency-injection.md, title: "<i class='bi bi-diagram-2' aria-hidden='true'></i> Microsoft DI"}
   - {path: factories.md, title: "<i class='bi bi-tools' aria-hidden='true'></i> Custom factories"}
   - {path: generation.md, title: "<i class='bi bi-cpu' aria-hidden='true'></i> Compile time and run time"}
   - {path: aot.md, title: "<i class='bi bi-lightning-charge' aria-hidden='true'></i> Native AOT"}

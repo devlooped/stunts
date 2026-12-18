@@ -5,6 +5,7 @@
     <File Path="nuget.config" />
   </Folder>
   <Project Path="CompiledAot/CompiledAot.csproj" />
+  <Project Path="DependencyInjection/DependencyInjection.csproj" />
   <Project Path="Dynamic.Basic/Dynamic.Basic.vbproj" />
   <Project Path="Dynamic/Dynamic.csproj" />
   <Project Path="DynamicOnly/DynamicOnly.csproj" />

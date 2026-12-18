@@ -274,6 +274,45 @@ methods, whose context changes the runtime undoes when they return or suspend.
 `Scenarios/SynchronizedBehavior.cs` covers it on compiled and dynamic stunts, with signals rather than
 delays wherever the outcome is deterministic.
 
+## Microsoft dependency injection
+
+`Stunts.DependencyInjection` (`src/Stunts.DependencyInjection`) targets netstandard2.0 and net8.0
+with `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.0, and does not depend on
+`Stunts.Extensions`. It has no generator of its own: `Decorate<TService>`, `DecorateKeyed<TService>`
+and `AddStunt<TService>` carry `[StuntGenerator]`, and the package emits no `StuntDefinitions`, so
+`StuntClosure.FromMetadata` reads each as a leaf whose definition is `TService` under the assembly
+name `Stunts.DependencyInjection`. The consumer's generator emits the stunt of each `TService` it
+passes and registers it under that name, which is where `StuntDecoration` looks it up (the
+implementation is never proxied, so it can be sealed or internal).
+
+`StuntDecoration` finds the stunt with `CompiledStuntFactory.TryCreateStunt`, which returns false
+only when no registration exists (after a miss it runs the module constructor of the requesting
+assembly and looks again, as `CreateStunt` does) and lets construction failures propagate. It tries the
+`Stunts.DependencyInjection` name, then the assembly of `TService` and the entry assembly (for
+`[assembly: Stunt<T>]`), then an `IStuntFactory` registered in the container, then
+`Stunts.DynamicStuntFactory, Stunts.DynamicProxy`, probed once and cached behind
+`RuntimeFeature.IsDynamicCodeSupported` (a constant false in Native AOT, which removes the probe; the
+netstandard2.0 build always probes). It never reads `StuntFactory.Default`, whose registration
+depends on the `Stunt` class having run.
+
+`Decorate` and `DecorateKeyed` take interface and delegate services only, since a class stunt runs
+its non-virtual members on itself. They replace every closed descriptor of the exact service type and
+key in place (open generic descriptors never match; no match throws), so repeating a decoration wraps
+the previous stunts. Each replaced descriptor is registered again as `object` under a private sentinel
+key, with its lifetime, so the container still creates and disposes the decorated service, and an
+instance given at registration stays external. A keyed factory receives the original key. A type
+with a `[ServiceKey]` constructor parameter is activated by `Activate`, which selects the constructor
+as the container does and binds the key by position, since the container would inject the sentinel
+and `ActivatorUtilities` gives an explicit argument to the first compatible parameter.
+
+`StuntDecoration.Create` materializes `Behaviors` per service (`BehaviorPipeline.Materialize`
+clones `ICloneable` instances and runs factories), resolves the provider-based registrations, and
+appends `TargetBehavior.Borrowed(inner)`, which forwards and consumes parameterless
+`Dispose`/`DisposeAsync`, so the container disposes the inner service once. `AddStunt` appends
+`TargetBehavior.Route(_ => null, forwardDispose: false)` instead, which completes disposal that no
+behavior handled and passes every other call on. `src/Acceptance/DependencyInjection`, `Dynamic`,
+`Dynamic.Basic` and `CompiledAot` cover it from the packed packages.
+
 ## Caching and memoization
 
 `CacheBehavior` (`src/Stunts.Extensions`) unifies per-stunt memoization and `IMemoryCache`-backed
@@ -522,7 +561,7 @@ Note that calling members on the reference itself would target `StuntReference<T
 
 ### API baselines
 
-The public API of `Stunts`, `Stunts.Extensions`, `Stunts.DynamicProxy`, `Stunts.CompiledProxy`
+The public API of `Stunts`, `Stunts.DependencyInjection`, `Stunts.Extensions`, `Stunts.DynamicProxy`, `Stunts.CompiledProxy`
 and `Stunts.CodeAnalysis` is recorded by `Microsoft.CodeAnalysis.PublicApiAnalyzers`
 (`PrivateAssets="all"`, so no package depends on it; `Stunts.CompiledProxy.targets` takes its
 version from `PublicApiAnalyzersVersion`, since that project does not manage versions centrally).
@@ -546,8 +585,8 @@ a private field. A new or changed descriptor goes into the unshipped file. The M
 
 ## Packages and assembly identity
 
-The packages are `Stunts` (`src/Stunts.Package`), `Stunts.CompiledProxy`, `Stunts.DynamicProxy`
-and `Stunts.Extensions`. `Stunts.CodeAnalysis` and `Stunts.CodeFixes` are not
+The packages are `Stunts` (`src/Stunts.Package`), `Stunts.CompiledProxy`, `Stunts.DynamicProxy`,
+`Stunts.DependencyInjection` and `Stunts.Extensions`. `Stunts.CodeAnalysis` and `Stunts.CodeFixes` are not
 packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.CompiledProxy` ships
 `Stunts.CodeAnalysis.dll` in `lib/netstandard2.0` (see "Standalone package").
 
@@ -561,7 +600,7 @@ every file of the folder a `None` item: `Stunts.Package.msbuildproj` updates the
 including them again. The `netstandard2.0` polyfill packages of `Stunts.csproj` are dependencies
 of that framework only.
 
-`Stunts.Extensions` and `Stunts.DynamicProxy` compile against `Stunts.csproj` (`Pack="false"`) and
+`Stunts.DependencyInjection`, `Stunts.Extensions` and `Stunts.DynamicProxy` compile against `Stunts.csproj` (`Pack="false"`) and
 reference `Stunts.Package.msbuildproj` with `ReferenceOutputAssembly="false"`, which makes the
 `Stunts` package their dependency. `Stunts.Extensions` uses no internals of `Stunts`: its async
 behaviors call `AsyncRegistry.GetAwaitableType`, `FromException`, `FromOutcome`, and `Start`,
@@ -570,7 +609,7 @@ public and hidden from the editor. Its `Microsoft.Extensions.Caching.Abstraction
 `net10.0` consumer on the 10.0.x packages restores without `NU1605`; `src/Acceptance/Extensions`
 covers that from the packed package.
 
-The run-time assemblies `Stunts`, `Stunts.Extensions` and `Stunts.DynamicProxy` have the
+The run-time assemblies `Stunts`, `Stunts.DependencyInjection`, `Stunts.Extensions` and `Stunts.DynamicProxy` have the
 `AssemblyVersion` `1.0.0.0` in every 1.x release (`src/Directory.props`), so .NET Framework
 consumers need no binding redirects across 1.x; `_SetPinnedAssemblyFileVersion` keeps their
 `FileVersion` (and the `InformationalVersion`) at the full build version. The assemblies the compiler
@@ -1070,8 +1109,8 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
   A behavior, diagnostic, MSBuild property or package that users see is described there too.
   Each diagnostic row in `docs/guide/diagnostics.md` carries an `<a id="st###"></a>` anchor
   targeted by `StuntDiagnostics`' `helpLinkUri`.
-- The API reference (`/api/`) is generated from the XML documentation of `src/Stunts` and
-  `src/Stunts.Extensions`. `Stunt`, `StuntReference<T>` and `StuntBuilder` are content files compiled
+- The API reference (`/api/`) is generated from the XML documentation of `src/Stunts`,
+  `src/Stunts.DependencyInjection` and `src/Stunts.Extensions`. `Stunt`, `StuntReference<T>` and `StuntBuilder` are content files compiled
   into consumers, so only the guide documents them.
 - `docs/css/stunts.scss` holds the palette, taken from the logo: .NET purple and the violet-to-teal
   gradient of `docs/images/hero.jpg`. It overrides the theme's `--lunet-*` variables for both modes,

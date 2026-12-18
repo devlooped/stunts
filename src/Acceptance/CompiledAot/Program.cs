@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using Stunts;
 
 [assembly: Stunt<ISet<Guid>>]
@@ -218,6 +219,28 @@ await CheckFaultedOceAsync(faultedAsync.CountAsync(), faultedOce, "AOT Task<int>
 await CheckFaultedOceAsync(faultedAsync.FlushAsync().AsTask(), faultedOce, "AOT ValueTask faulted OCE");
 await CheckFaultedOceAsync(faultedAsync.MeasureAsync().AsTask(), faultedOce, "AOT ValueTask<int> faulted OCE");
 
+var services = new ServiceCollection();
+var disposal = new Disposal();
+services.AddSingleton(disposal);
+services.AddScoped<IOrders, Orders>();
+services.Decorate<IOrders>(stunt => stunt.AddBehavior<RecordingBehavior>());
+services.AddKeyedSingleton<IOrders, KeyedOrders>("west");
+services.DecorateKeyed<IOrders>("west", _ => { });
+services.AddStunt<IInventory>(ServiceLifetime.Transient, stunt =>
+    stunt.AddBehavior((call, next) => call.CreateValueReturn(42)));
+await using (var provider = services.BuildServiceProvider())
+{
+    await using (var scope = provider.CreateAsyncScope())
+    {
+        var orders = scope.ServiceProvider.GetRequiredService<IOrders>();
+        Check(orders is IStunt && orders.Region() == "local", "Decorated service");
+        Check(provider.GetRequiredKeyedService<IOrders>("west").Region() == "west", "Service key");
+        Check(provider.GetRequiredService<IInventory>().Count() == 42, "Targetless service");
+    }
+    Check(disposal.Scoped == 1 && disposal.Singleton == 0, "Scoped service disposal");
+}
+Check(disposal.Singleton == 1, "Singleton service disposal");
+
 Console.WriteLine("Native AOT stunt scenarios passed.");
 
 static void Check(bool condition, string scenario)
@@ -336,6 +359,39 @@ public class Buffer
     public virtual int First(Span<int> values) => values[0];
 #endif
     public virtual unsafe int Read(int* value) => *value;
+}
+
+public interface IOrders
+{
+    string Region();
+}
+
+public interface IInventory
+{
+    int Count();
+}
+
+sealed class Disposal
+{
+    public int Scoped;
+    public int Singleton;
+}
+
+sealed class Orders(Disposal disposal) : IOrders, IDisposable
+{
+    public string Region() => "local";
+    public void Dispose() => disposal.Scoped++;
+}
+
+sealed class KeyedOrders([ServiceKey] string key, Disposal disposal) : IOrders, IAsyncDisposable
+{
+    public string Region() => key;
+
+    public ValueTask DisposeAsync()
+    {
+        disposal.Singleton++;
+        return default;
+    }
 }
 
 public class CustomDefaults : DefaultValueProvider

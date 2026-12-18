@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Runs Lunet, which must be installed: dotnet tool install -g lunet.
-    The site is written to .lunet/build/www. The API reference builds src/Stunts and
+    The site is written to .lunet/build/www. The API reference builds src/Stunts, src/Stunts.DependencyInjection and
     src/Stunts.Extensions, so the .NET SDK of the repository must be installed too.
 
 .EXAMPLE

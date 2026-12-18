@@ -49,4 +49,6 @@ A stunt type built from a run-time `Type` is registered with `[assembly: Stunt<.
 generated throws a `NotSupportedException` whose message has the exact attribute to add.
 
 Stunts.Extensions is AOT compatible too: [data annotations](extensions.md#data-annotations) are
-checked by generated code rather than reflection.
+checked by generated code rather than reflection. So is
+[Stunts.DependencyInjection](dependency-injection.md): each `Decorate`, `DecorateKeyed` or
+`AddStunt` call generates the stunt of its service type.
