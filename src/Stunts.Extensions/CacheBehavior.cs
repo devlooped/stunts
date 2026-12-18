@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Reflection;
@@ -21,6 +22,7 @@ namespace Stunts
     /// Constructors, <see langword="void"/> methods, non-generic <see cref="Task"/> and
     /// <see cref="ValueTask"/> methods, property and event accessors, <see langword="ref"/>/<see langword="out"/>
     /// parameters, by-reference returns, and <see langword="ref struct"/> or pointer signatures are skipped.
+    /// Async streams and cursors are skipped, including when returned through an awaitable.
     /// Read-only <see langword="in"/> parameters are supported.
     /// </para>
     /// <para>
@@ -371,7 +373,8 @@ namespace Stunts
                 returnType.IsByRef ||
                 returnType.IsByRefLike ||
                 returnType.IsPointer ||
-                returnType.IsFunctionPointer)
+                returnType.IsFunctionPointer ||
+                IsStreamOrCursor(returnType))
             {
                 return false;
             }
@@ -388,6 +391,22 @@ namespace Stunts
             }
 
             return true;
+        }
+
+        static bool IsStreamOrCursor(Type type)
+        {
+            while (type.IsGenericType)
+            {
+                var definition = type.GetGenericTypeDefinition();
+                if (definition == typeof(IAsyncEnumerable<>) || definition == typeof(IAsyncEnumerator<>))
+                    return true;
+                if (definition != typeof(Task<>) && definition != typeof(ValueTask<>))
+                    break;
+
+                type = type.GenericTypeArguments[0];
+            }
+
+            return typeof(IEnumerator).IsAssignableFrom(type);
         }
 
         static object CreateDefaultKey(IMethodInvocation invocation)

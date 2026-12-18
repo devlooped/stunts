@@ -103,7 +103,8 @@ namespace Stunts
         /// <summary>
         /// Captures and redacts arguments when configured, starts an activity named for the member, and calls
         /// <paramref name="next"/> once through <c>Proceed</c>. A synchronous exception is recorded and then propagates.
-        /// An awaitable is returned immediately and observed when it settles.
+        /// An awaitable is returned immediately and observed when it settles. Each async stream enumeration
+        /// is observed from acquiring the enumerator until it completes or is disposed.
         /// </summary>
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
@@ -117,6 +118,30 @@ namespace Stunts
 
             var member = invocation.MethodBase.Name;
             var stuntType = StuntType(invocation.Target);
+            if (AsyncRegistry.GetStreamElementType(invocation.MethodBase) != null)
+            {
+                var started = Stopwatch.GetTimestamp();
+                var result = invocation.ProceedStream(next, () =>
+                {
+                    var ambient = Activity.Current;
+                    try
+                    {
+                        return new StreamObservation(this, StartActivity(stuntType, member, projection, ambient), stuntType, member, projection);
+                    }
+                    finally
+                    {
+                        Activity.Current = ambient;
+                    }
+                });
+
+                if (result.Exception is Exception failure)
+                {
+                    var failedCall = StartActivity(stuntType, member, projection, Activity.Current);
+                    Observe(failure, false, Stopwatch.GetElapsedTime(started), failedCall, stuntType, member, projection);
+                }
+                return result;
+            }
+
             var previous = Activity.Current;
             var activity = StartActivity(stuntType, member, projection, previous);
 
@@ -124,7 +149,7 @@ namespace Stunts
             {
                 var result = invocation.Proceed(next, (outcome, again) =>
                 {
-                    Observe(outcome, activity, stuntType, member, projection);
+                    Observe(outcome.Exception, outcome.IsCanceled, outcome.Elapsed, activity, stuntType, member, projection);
                     return new ValueTask<ProceedOutcome>(outcome);
                 });
 
@@ -169,12 +194,12 @@ namespace Stunts
             }
         }
 
-        void Observe(ProceedOutcome outcome, Activity? activity, string stuntType, string member, ObservabilityArguments? projection)
+        void Observe(Exception? exception, bool canceled, TimeSpan elapsed, Activity? activity,
+            string stuntType, string member, ObservabilityArguments? projection)
         {
-            var canceled = outcome.IsCanceled;
-            var failure = canceled ? null : outcome.Exception;
+            var failure = canceled ? null : exception;
             var errorType = canceled
-                ? outcome.Exception?.GetType().FullName ?? typeof(OperationCanceledException).FullName
+                ? exception?.GetType().FullName ?? typeof(OperationCanceledException).FullName
                 : failure?.GetType().FullName;
             try
             {
@@ -200,7 +225,7 @@ namespace Stunts
                 if (errorType != null)
                     tags.Add("error.type", errorType);
 
-                histogram.Record(outcome.Elapsed.TotalSeconds, tags);
+                histogram.Record(elapsed.TotalSeconds, tags);
             }
             catch
             {
@@ -220,7 +245,7 @@ namespace Stunts
                         stuntType,
                         member,
                         canceled ? "canceled" : failure == null ? "ok" : "error",
-                        outcome.Elapsed.TotalMilliseconds,
+                        elapsed.TotalMilliseconds,
                         projection?.Format() ?? string.Empty);
                 }
             }
@@ -236,6 +261,39 @@ namespace Stunts
             catch
             {
                 // Stopping the activity must not replace the invocation outcome.
+            }
+        }
+
+        sealed class StreamObservation(ObservabilityBehavior owner, Activity? activity, string stuntType, string member,
+            ObservabilityArguments? projection) : AsyncStreamInterceptor
+        {
+            public override ValueTask<bool> OnMoveNextAsync(IMethodInvocation invocation, Func<ValueTask<bool>> moveNext)
+                => InActivity(moveNext);
+
+            public override ValueTask OnDisposeAsync(IMethodInvocation invocation, Func<ValueTask> dispose)
+                => InActivity(dispose);
+
+            public override ValueTask<StreamOutcome> OnCompletedAsync(IMethodInvocation invocation, StreamOutcome outcome)
+            {
+                owner.Observe(outcome.Exception, outcome.IsCanceled, outcome.Elapsed, activity, stuntType, member, projection);
+                return new(outcome);
+            }
+
+            T InActivity<T>(Func<T> step)
+            {
+                if (activity == null)
+                    return step();
+
+                var ambient = Activity.Current;
+                Activity.Current = activity;
+                try
+                {
+                    return step();
+                }
+                finally
+                {
+                    Activity.Current = ambient;
+                }
             }
         }
 

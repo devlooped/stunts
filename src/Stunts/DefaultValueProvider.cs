@@ -68,6 +68,9 @@ namespace Stunts
             factories[typeof(Task<>)] = CreateTaskOf;
             factories[typeof(ValueTask<>)] = CreateValueTaskOf;
             factories[typeof(IEnumerable<>)] = CreateEnumerableOf;
+#if NET8_0_OR_GREATER
+            factories[typeof(IAsyncEnumerable<>)] = AsyncRegistry.GetEmptyStream;
+#endif
             factories[typeof(IQueryable)] = CreateQueryable;
             factories[typeof(IQueryable<>)] = CreateQueryableOf;
             factories[typeof(ValueTuple<>)] = CreateValueTupleOf;
@@ -172,7 +175,8 @@ namespace Stunts
                 return typeof(Array);
             var key = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
             if (key == typeof(Task) || key == typeof(ValueTask) || key == typeof(IEnumerable) || key == typeof(IQueryable) ||
-                key == typeof(Task<>) || key == typeof(ValueTask<>) || key == typeof(IEnumerable<>) || key == typeof(IQueryable<>) ||
+                key == typeof(Task<>) || key == typeof(ValueTask<>) || key == typeof(IEnumerable<>) ||
+                key == typeof(IAsyncEnumerable<>) || key == typeof(IQueryable<>) ||
                 key == typeof(ValueTuple<>) || key == typeof(ValueTuple<,>) || key == typeof(ValueTuple<,,>) ||
                 key == typeof(ValueTuple<,,,>) || key == typeof(ValueTuple<,,,,>) || key == typeof(ValueTuple<,,,,,>) ||
                 key == typeof(ValueTuple<,,,,,,>) || key == typeof(ValueTuple<,,,,,,,>))

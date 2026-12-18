@@ -18,6 +18,14 @@ Check(await sample.Load() == 0, "Task<int> defaults");
 var tuple = await sample.Read();
 Check(tuple.Item1 == 0 && tuple.Item2.Length == 0, "ValueTask tuple defaults");
 Check(!sample.Items().Any(), "Enumerable defaults");
+var streamObserver = new StreamCompletion();
+ISample streams = Stunt.For<ISample>()
+    .AddBehavior((call, next) => call.ProceedStream(next, streamObserver))
+    .AddBehavior(new DefaultValueBehavior())
+    .ToObject();
+await foreach (var item in streams.Stream())
+    throw new InvalidOperationException($"Unexpected stream item: {item}");
+Check(streamObserver.Completed, "Typed async stream interception and empty default");
 Check(sample.Grid().Length == 0, "Multidimensional array defaults");
 Check(sample.Jagged().Length == 0, "Jagged array defaults");
 try
@@ -263,6 +271,7 @@ public interface ISample
     Task<int> Load();
     ValueTask<(int, string[])> Read();
     IEnumerable<int> Items();
+    IAsyncEnumerable<Guid> Stream();
     int[,] Grid();
     int[][] Jagged();
     Array Untyped();
@@ -274,6 +283,17 @@ public interface ISample
     int Bump(ref int input, out int output);
     int Many(int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l, int m, int n, int o, int p, int q);
     int Default() => 7;
+}
+
+sealed class StreamCompletion : AsyncStreamInterceptor
+{
+    public bool Completed { get; private set; }
+
+    public override ValueTask<StreamOutcome> OnCompletedAsync(IMethodInvocation invocation, StreamOutcome outcome)
+    {
+        Completed = outcome.IsCompleted && outcome.Exception == null && outcome.Count == 0;
+        return new(outcome);
+    }
 }
 
 public class Greeter

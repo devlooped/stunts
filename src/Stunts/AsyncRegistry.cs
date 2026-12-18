@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -32,6 +33,83 @@ namespace Stunts
     public static class AsyncRegistry
     {
         static readonly ConcurrentDictionary<Type, Adapter> adapters = new();
+
+#if NET8_0_OR_GREATER
+        static readonly ConcurrentDictionary<Type, StreamAdapter> streams = new();
+
+        /// <summary>Registers typed adapters for an async stream's element type.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static void RegisterStream<T>() => streams.TryAdd(typeof(T), StreamAdapter<T>.Instance);
+
+        /// <summary>Gets the element type of a closed <see cref="IAsyncEnumerable{T}"/> return, or null.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static Type? GetStreamElementType(MethodBase method)
+        {
+            ArgumentNullException.ThrowIfNull(method);
+            if (method is MethodInfo { ReturnType: { IsConstructedGenericType: true } type } &&
+                type.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>) && !type.ContainsGenericParameters)
+                return type.GenericTypeArguments[0];
+
+            return null;
+        }
+
+        /// <summary>Returns the cached empty sequence for an async stream's element type.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static IAsyncEnumerable<T> EmptyStream<T>() => StreamAdapter<T>.Empty;
+
+        internal static object GetEmptyStream(Type stream) => RequireStream(stream.GenericTypeArguments[0]).GetEmpty();
+
+        internal static object DecorateStream(Type elementType, object source, IMethodInvocation invocation,
+            Func<AsyncStreamInterceptor> createInterceptor)
+            => RequireStream(elementType).Decorate(source, invocation, createInterceptor);
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "RegisterStream<T> is preserved and reflection runs only when dynamic code is supported.")]
+        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Reflection runs only when dynamic code is supported.")]
+        static StreamAdapter RequireStream(Type elementType)
+        {
+            if (streams.TryGetValue(elementType, out var adapter))
+                return adapter;
+
+            if (!RuntimeFeature.IsDynamicCodeSupported)
+                throw new NotSupportedException($"No stream adapter is registered for '{elementType}'. Call AsyncRegistry.RegisterStream<T>() for Native AOT.");
+
+            RegisterStreamDynamic(elementType);
+            return streams[elementType];
+        }
+
+        [DynamicDependency(nameof(RegisterStream), typeof(AsyncRegistry))]
+        [RequiresDynamicCode("Closed stream adapters are generated. Call AsyncRegistry.RegisterStream<T>() for Native AOT.")]
+        [RequiresUnreferencedCode("Closed stream adapters are generated. Call AsyncRegistry.RegisterStream<T>() for Native AOT.")]
+        static void RegisterStreamDynamic(Type elementType)
+            => typeof(AsyncRegistry).GetMethod(nameof(RegisterStream))!.MakeGenericMethod(elementType).Invoke(null, null);
+
+        abstract class StreamAdapter
+        {
+            public abstract object GetEmpty();
+            public abstract object Decorate(object source, IMethodInvocation invocation,
+                Func<AsyncStreamInterceptor> createInterceptor);
+        }
+
+        sealed class StreamAdapter<T> : StreamAdapter
+        {
+            public static readonly StreamAdapter<T> Instance = new();
+            public static readonly IAsyncEnumerable<T> Empty = new EmptySequence();
+
+            public override object GetEmpty() => Empty;
+
+            public override object Decorate(object source, IMethodInvocation invocation,
+                Func<AsyncStreamInterceptor> createInterceptor)
+                => new ProceedStreamExtensions.Stream<T>((IAsyncEnumerable<T>)source, invocation, createInterceptor);
+
+            sealed class EmptySequence : IAsyncEnumerable<T>, IAsyncEnumerator<T>
+            {
+                public T Current => default!;
+                public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+                public ValueTask<bool> MoveNextAsync() => new(false);
+                public ValueTask DisposeAsync() => default;
+            }
+        }
+#endif
 
         static AsyncRegistry()
         {
