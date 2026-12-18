@@ -33,6 +33,7 @@ namespace Stunts.Processors
             var asyncAdapters = new HashSet<string>();
             var registrations = new List<StatementSyntax>();
             var usesQueryable = false;
+            var streamDefinition = StreamRegistration.FindDefinition(context.Compilation);
             void RegisterAwaitable(ITypeSymbol type)
             {
                 if (type is not INamedTypeSymbol named || !named.IsGenericType)
@@ -102,6 +103,14 @@ namespace Stunts.Processors
                         needsRegistration = true;
                         expression = EmptyArray(context.Compilation.CreateArrayTypeSymbol(named.TypeArguments[0]));
                     }
+                    else if (StreamRegistration.GetElement(streamDefinition, named) is ITypeSymbol element)
+                    {
+                        needsRegistration = true;
+                        var argument = element.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                        expression = $"global::Stunts.AsyncRegistry.EmptyStream<{argument}>()";
+                        fallback += "!";
+                        registrations.Add(ParseStatement($"global::Stunts.AsyncRegistry.RegisterStream<{argument}>();"));
+                    }
                     else if (named.Name == "ValueTuple" && named.ContainingNamespace.ToDisplayString() == "System" && arguments.Length > 0)
                     {
                         needsRegistration = true;
@@ -128,8 +137,15 @@ namespace Stunts.Processors
                     registrations.Add(ParseStatement($"global::Stunts.DefaultValueProvider.RegisterGenerated<{name}>(provider => {expression}, () => {fallback});"));
             }
 
-            foreach (var method in symbol.GetMembers().OfType<IMethodSymbol>().Where(method => !method.IsGenericMethod && !method.IsStatic))
+            foreach (var method in symbol.GetMembers().OfType<IMethodSymbol>().Where(method => !method.IsStatic))
             {
+                if (method.IsGenericMethod)
+                {
+                    if (StreamRegistration.GetElement(streamDefinition, method.ReturnType) != null)
+                        Register(method.ReturnType);
+                    continue;
+                }
+
                 if (method.MethodKind == MethodKind.PropertyGet &&
                     method.ExplicitInterfaceImplementations.Length == 1 &&
                     method.ExplicitInterfaceImplementations[0].ContainingType.Name == nameof(IStunt) &&

@@ -139,6 +139,13 @@ namespace Stunts
                     .Append('|');
             }
 
+            var stream = StreamRegistration.FindDefinition(compilation);
+            if (stream != null)
+            {
+                hasSourceLookup |= stream.DeclaringSyntaxReferences.Length > 0;
+                builder.Append("stream=").Append(stream.ContainingAssembly.Identity.GetDisplayName()).Append('|');
+            }
+
             return builder.ToString();
         }
 

@@ -183,6 +183,27 @@ replays as canceled) so normal values (including `null` and `Exception` return v
 `CacheBehaviorTests` covers the pipeline and concurrency matrix; `Scenarios/CacheBehavior.cs`
 covers generated stunts end to end.
 
+## Async streams
+
+`ProceedStream` calls `next` once, preserves its outputs, and passes through synchronous
+failures and null streams. Each enumerator gets a typed async iterator and forwards its
+cancellation token. The terminal interceptor runs once after exhaustion, failure or disposal,
+even if the consumer never advances the enumerator. If both iteration and disposal fail, the
+first exception is reported. `StreamOutcome.WithException` replaces or clears the failure.
+The factory overload creates an interceptor at each `GetAsyncEnumerator` for per-enumeration
+state. `OnMoveNextAsync` and `OnDisposeAsync` wrap the actual source step through a continuation
+cached on the enumerator. Each hook calls its continuation once and awaits or returns the
+pending result. Hook failures, including omission of the continuation, settle as stream failures.
+The async iterator keeps ambient changes from leaking into the consumer's loop body.
+
+Both emitters check for `RegisterStream<T>()` in the consumer compilation, so a legacy consumer
+with an async-interface polyfill can compile against the `netstandard2.0` runtime.
+`StuntFingerprint` records this capability. The emitters register typed adapters and a cached
+empty stream default for Native AOT. JIT and dynamic stunts can create adapters on demand.
+`CacheBehavior` skips stream and cursor returns, including wrapped awaitable results.
+`ExceptionMappingBehavior` translates enumeration failures and ends a swallowed stream after
+the items already delivered. `Scenarios/AsyncStreams.cs` covers both backends.
+
 ## Data annotations
 
 `DataAnnotationsBehavior` (`src/Stunts.Extensions`) rejects a call when a built-in
@@ -232,6 +253,11 @@ with the tags `stunts.type`, `stunts.member` and, when the call fails or is canc
 milliseconds. Argument capture is opt-in: default constructors omit argument values; `.WithArguments()`
 captures all arguments, and passing a redactor or `.WithRedaction(...)` captures projected arguments.
 Library `NotImplementedException` messages format member signatures without argument values. `docs/guide/extensions.md` lists the same names.
+
+Each stream enumeration emits the same signals from `GetAsyncEnumerator` through completion
+or disposal. The stream observation sets its activity in the step hooks and the consumer retains its
+activity between items. Early disposal records success unless disposal fails. A synchronous
+stream-creation failure records a call failure immediately.
 
 ## Runtime API shape
 

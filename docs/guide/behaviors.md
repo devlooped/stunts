@@ -257,6 +257,36 @@ settles into an outcome of its own, and the caller gets the `ref` and `out` valu
 the callback returns. The built-in exception
 mapping, observability and synchronization behaviors are written this way.
 
+## Async streams
+
+On .NET 8 and later, use `call.ProceedStream(next, interceptor)` for members returning
+`IAsyncEnumerable<T>`. It acquires the stream once and forwards each enumerator's cancellation
+token to the source. An `AsyncStreamInterceptor` can run code before the source starts, transform
+items as they are yielded, and inspect the terminal `StreamOutcome`.
+
+```csharp
+sealed class SkipTimeout : AsyncStreamInterceptor
+{
+    public override ValueTask<StreamOutcome> OnCompletedAsync(IMethodInvocation call, StreamOutcome outcome)
+        => new(outcome.Exception is TimeoutException ? outcome.WithException(null) : outcome);
+}
+```
+
+Each enumeration has its own item count and elapsed time. The same interceptor instance can
+serve concurrent enumerations. Pass a `Func<AsyncStreamInterceptor>` to `ProceedStream` to create a
+separate interceptor for each `GetAsyncEnumerator` call.
+
+Override `OnMoveNextAsync` or `OnDisposeAsync` to wrap the corresponding source operation.
+Each hook calls its continuation once and awaits or returns the result. A thrown exception or
+omitted continuation becomes a stream failure. Ambient state set during a hook is available to
+the source step. Release any gate acquired by the hook before returning so the consumer can call
+another member of the stunt from the loop body.
+
+Completion runs once after exhaustion, failure, cancellation, or
+disposal. `IsCompleted` indicates that the source reached its end. It is false when the consumer
+breaks out of the loop. `WithException` can replace the exception or clear it and end the stream
+cleanly. A synchronous failure while acquiring the sequence remains a failure of the original call.
+
 ## Debugging
 
 Behaviors, invocations and their results have concise debugger displays: see [Debugging](debugging.md).

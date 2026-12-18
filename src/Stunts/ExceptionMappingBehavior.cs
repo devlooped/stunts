@@ -33,6 +33,9 @@ namespace Stunts
         readonly Func<Exception, Exception?> map;
         readonly bool swallow;
         readonly DefaultValueProvider defaults;
+#if NET8_0_OR_GREATER
+        readonly AsyncStreamInterceptor streams;
+#endif
 
         /// <summary>
         /// Initializes the behavior.
@@ -56,6 +59,9 @@ namespace Stunts
             this.map = map ?? throw new ArgumentNullException(nameof(map));
             this.swallow = swallow;
             this.defaults = defaults ?? new DefaultValueProvider();
+#if NET8_0_OR_GREATER
+            streams = new StreamMapping(map, swallow);
+#endif
         }
 
         /// <summary>Translates every invocation the pipeline dispatches.</summary>
@@ -65,7 +71,15 @@ namespace Stunts
         /// Runs <paramref name="next"/> through <c>Proceed</c> and applies <c>map</c> to a failure.
         /// </summary>
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
-            => invocation.Proceed(next, (outcome, again) =>
+        {
+#if NET8_0_OR_GREATER
+            if (AsyncRegistry.GetStreamElementType(invocation.MethodBase) != null)
+            {
+                var continuation = next;
+                next = call => call.ProceedStream(continuation, streams);
+            }
+#endif
+            return invocation.Proceed(next, (outcome, again) =>
             {
                 if (outcome.Exception == null)
                     return new ValueTask<ProceedOutcome>(outcome);
@@ -84,6 +98,23 @@ namespace Stunts
 
                 return new ValueTask<ProceedOutcome>(ProceedOutcome.FromException(translated, outcome.Elapsed));
             });
+        }
+
+#if NET8_0_OR_GREATER
+        sealed class StreamMapping(Func<Exception, Exception?> map, bool swallow) : AsyncStreamInterceptor
+        {
+            public override ValueTask<StreamOutcome> OnCompletedAsync(IMethodInvocation invocation, StreamOutcome outcome)
+            {
+                if (outcome.Exception is Exception failure)
+                {
+                    var translated = map(failure);
+                    outcome = outcome.WithException(translated ?? (swallow ? null : failure));
+                }
+
+                return new(outcome);
+            }
+        }
+#endif
 
         object? Default(IMethodInvocation invocation)
         {

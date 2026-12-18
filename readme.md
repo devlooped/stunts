@@ -65,6 +65,11 @@ public interface IStuntBehavior
 }
 ```
 
+On .NET 8 and later, `ProceedStream` intercepts each enumeration of an `IAsyncEnumerable<T>`
+return. Built-in defaults supply an empty stream, exception mapping handles iteration failures,
+and observability measures each enumeration through completion or disposal.
+See [async stream interception](https://www.devlooped.com/stunts/guide/behaviors/#async-streams).
+
 ## Common Behaviors
 
 Some commonly used behaviors that are generally useful are provided in the `Stunts` package and can be added to stunts as needed:

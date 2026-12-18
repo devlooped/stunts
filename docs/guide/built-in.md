@@ -36,6 +36,8 @@ greet(); // "Hello!"
 A factory for an exact array type, such as `defaults.Register<int[]>(...)`, wins over the default
 for the `Array` family, and `Unregister<int[]>()` brings that family default back. `Unregister`
 removes a factory, and a subclass can override `GetFallbackDefaultValue` for types with no factory.
+On .NET 8 and later, the provider also returns a reusable empty `IAsyncEnumerable<T>`. Register
+a closed factory to override it, or unregister `typeof(IAsyncEnumerable<>)` to remove the family default.
 
 ## DefaultEqualityBehavior
 
@@ -76,6 +78,11 @@ returned awaitable, with the mapped exception, even when that exception is an
 `OperationCanceledException`. A canceled one stays canceled, unless the map replaces its exception,
 which faults it, or `swallow` turns it into a value. Behaviors added before this one are outside the
 translated call.
+
+On .NET 8 and later, the behavior also translates exceptions during async enumeration, including
+exceptions from disposing the source. With `swallow: true`, a null map result ends the current
+enumeration cleanly after any items already yielded. A failure while acquiring the sequence uses
+the normal synchronous mapping and defaults.
 
 ## NotifyPropertyChangeBehavior
 

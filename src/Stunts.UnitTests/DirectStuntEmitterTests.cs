@@ -855,6 +855,7 @@ namespace Stunts.UnitTests
                     ValueTask<int> GetValueIntAsync();
                     (string Name, int Count) GetTuple();
                     Task<(string Name, int Count)> GetTupleAsync();
+                    System.Collections.Generic.IAsyncEnumerable<string?> OpenStream();
                 }
 
                 public static class Consumer
@@ -901,6 +902,9 @@ namespace Stunts.UnitTests
             Assert.Contains("new global::System.Threading.Tasks.ValueTask<string>(provider.GetDefault<string>()!)", stuntSource);
             Assert.Contains("new global::System.Threading.Tasks.ValueTask<int>(provider.GetDefault<int>())", stuntSource);
             Assert.Contains("new global::System.ValueTuple<string, int>(provider.GetDefault<string>()!, provider.GetDefault<int>())", stuntSource);
+            Assert.Contains("global::Stunts.AsyncRegistry.RegisterStream<string>()", stuntSource);
+            Assert.Contains("global::Stunts.DefaultValueProvider.RegisterGenerated<global::System.Collections.Generic.IAsyncEnumerable<string>>(", stuntSource);
+            Assert.Contains("global::Stunts.AsyncRegistry.EmptyStream<string>()", stuntSource);
         }
 
         static ImmutableArray<DiscoveredTree> DiscoverNodes(Compilation compilation)

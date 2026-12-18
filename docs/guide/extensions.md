@@ -42,6 +42,12 @@ ends canceled is a cancellation; a faulted one is a failure, even when its excep
 `OperationCanceledException`. Successful calls log at `Information`, cancellations at `Warning` and
 failures at `Error`, with the exception.
 
+For `IAsyncEnumerable<T>`, each enumeration produces a set of signals. The measurement runs from
+`GetAsyncEnumerator` through exhaustion or disposal, including time between items. An early break
+is successful if disposal succeeds. An `OperationCanceledException` during enumeration records a
+cancellation. The activity is current during producer steps and the consumer retains its own
+activity between items. A synchronous failure while obtaining the stream records a call failure immediately.
+
 Argument values, constructor arguments included, are not captured by default: the behavior logs
 and tags the member, the duration and the outcome. `WithArguments()` logs and tags every argument
 as passed:
@@ -137,6 +143,9 @@ to skip caching a call.
 - `Task<T>` and `ValueTask<T>` methods store the unwrapped result. Concurrent callers await the
   in-flight execution without blocking, and cache hits return a completed awaitable of the declared
   kind via `AsyncRegistry` (keeping the behavior valid for Native AOT).
+- Async streams and cursors (`IAsyncEnumerable<T>`, `IAsyncEnumerator<T>` and the synchronous
+  enumerator interfaces) skip caching, including through `Task<T>` or `ValueTask<T>`.
+  A materialized `IEnumerable<T>` remains cacheable.
 - Failures stay uncached unless `cacheException` returns `true` for the exception. A canceled call
   is cached only when it returns `true` for its `OperationCanceledException`, and replays as
   canceled. Place

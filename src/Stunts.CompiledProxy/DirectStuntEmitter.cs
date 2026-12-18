@@ -1684,6 +1684,7 @@ namespace Stunts
             readonly IAssemblySymbol assembly;
             readonly HashSet<INamedTypeSymbol> defaults = new(SymbolEqualityComparer.Default);
             readonly HashSet<ITypeSymbol> aotTypes = new(SymbolEqualityComparer.Default);
+            readonly INamedTypeSymbol? streamDefinition;
             readonly HashSet<string> asyncAdapters = new(StringComparer.Ordinal);
             readonly List<string> aotRegistrations = new();
 
@@ -1727,6 +1728,7 @@ namespace Stunts
                 this.unimplemented = unimplemented;
                 this.defaultImplMembers = defaultImplMembers;
                 assembly = context.Compilation.Assembly;
+                streamDefinition = StreamRegistration.FindDefinition(context.Compilation);
             }
 
             public DirectEmitResult Emit()
@@ -2142,6 +2144,8 @@ namespace Stunts
                 if (method.TypeParameters.Length > 0)
                 {
                     flags |= StuntCacheFlags.GenericMethods;
+                    if (StreamRegistration.GetElement(streamDefinition, method.ReturnType) != null)
+                        RegisterAot(method.ReturnType);
                 }
                 else
                 {
@@ -3815,6 +3819,14 @@ namespace Stunts
                     {
                         needsRegistration = true;
                         expression = EmptyArray(context.Compilation.CreateArrayTypeSymbol(named.TypeArguments[0]));
+                    }
+                    else if (StreamRegistration.GetElement(streamDefinition, named) is ITypeSymbol element)
+                    {
+                        needsRegistration = true;
+                        var argument = element.FmtAot();
+                        expression = "global::Stunts.AsyncRegistry.EmptyStream<" + argument + ">()";
+                        fallback += "!";
+                        aotRegistrations.Add("global::Stunts.AsyncRegistry.RegisterStream<" + argument + ">();");
                     }
                     else if (named.Name == "ValueTuple" && named.ContainingType == null &&
                         IsNamespace(named.ContainingNamespace, "System") && named.TypeArguments.Length > 0)

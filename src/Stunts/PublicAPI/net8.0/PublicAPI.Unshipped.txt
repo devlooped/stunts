@@ -1,1 +1,23 @@
 #nullable enable
+Stunts.AsyncStreamInterceptor
+Stunts.AsyncStreamInterceptor.AsyncStreamInterceptor() -> void
+Stunts.ProceedStreamExtensions
+Stunts.StreamOutcome
+Stunts.StreamOutcome.CancellationToken.get -> System.Threading.CancellationToken
+Stunts.StreamOutcome.Count.get -> long
+Stunts.StreamOutcome.Elapsed.get -> System.TimeSpan
+Stunts.StreamOutcome.Exception.get -> System.Exception?
+Stunts.StreamOutcome.IsCanceled.get -> bool
+Stunts.StreamOutcome.IsCompleted.get -> bool
+Stunts.StreamOutcome.StreamOutcome() -> void
+Stunts.StreamOutcome.WithException(System.Exception? exception) -> Stunts.StreamOutcome
+static Stunts.AsyncRegistry.EmptyStream<T>() -> System.Collections.Generic.IAsyncEnumerable<T>!
+static Stunts.AsyncRegistry.GetStreamElementType(System.Reflection.MethodBase! method) -> System.Type?
+static Stunts.AsyncRegistry.RegisterStream<T>() -> void
+static Stunts.ProceedStreamExtensions.ProceedStream(this Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next, Stunts.AsyncStreamInterceptor! interceptor) -> Stunts.IMethodReturn!
+static Stunts.ProceedStreamExtensions.ProceedStream(this Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next, System.Func<Stunts.AsyncStreamInterceptor!>! createInterceptor) -> Stunts.IMethodReturn!
+virtual Stunts.AsyncStreamInterceptor.OnCompletedAsync(Stunts.IMethodInvocation! invocation, Stunts.StreamOutcome outcome) -> System.Threading.Tasks.ValueTask<Stunts.StreamOutcome>
+virtual Stunts.AsyncStreamInterceptor.OnDisposeAsync(Stunts.IMethodInvocation! invocation, System.Func<System.Threading.Tasks.ValueTask>! dispose) -> System.Threading.Tasks.ValueTask
+virtual Stunts.AsyncStreamInterceptor.OnItemAsync<T>(Stunts.IMethodInvocation! invocation, T item, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<T>
+virtual Stunts.AsyncStreamInterceptor.OnMoveNextAsync(Stunts.IMethodInvocation! invocation, System.Func<System.Threading.Tasks.ValueTask<bool>>! moveNext) -> System.Threading.Tasks.ValueTask<bool>
+virtual Stunts.AsyncStreamInterceptor.OnStartAsync(Stunts.IMethodInvocation! invocation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
