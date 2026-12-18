@@ -69,3 +69,22 @@ Stunts.TargetBehavior.TryGetTarget(out object? target) -> bool
 static Stunts.TargetBehavior.Borrowed(object! target) -> Stunts.TargetBehavior!
 static Stunts.TargetBehavior.Borrowed(System.Func<object?>! factory) -> Stunts.TargetBehavior!
 static Stunts.TargetBehavior.Route(System.Func<Stunts.IMethodInvocation!, object?>! selector, bool forwardDispose = true) -> Stunts.TargetBehavior!
+Stunts.AppliesTo
+static Stunts.AppliesTo.And(this Stunts.AppliesToHandler! first, Stunts.AppliesToHandler! second) -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.AsyncStreams.get -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Attribute<T>() -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Awaitables.get -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Contract<T>() -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Events.get -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.ExcludingConstructors.get -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Methods.get -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Not(this Stunts.AppliesToHandler! predicate) -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Or(this Stunts.AppliesToHandler! first, Stunts.AppliesToHandler! second) -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.Properties.get -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.PropertyGetters.get -> Stunts.AppliesToHandler!
+static Stunts.AppliesTo.PropertySetters.get -> Stunts.AppliesToHandler!
+static Stunts.StuntExtensions.When(this Stunts.IStuntBehavior! behavior, Stunts.AppliesToHandler! appliesTo) -> Stunts.IStuntBehavior!
+static Stunts.StuntExtensions.AddBehavior<TStunt>(this TStunt stunt, Stunts.IStuntBehavior! behavior, Stunts.AppliesToHandler! appliesTo) -> TStunt
+static Stunts.StuntExtensions.AddBehavior<TStunt>(this TStunt stunt, System.Func<Stunts.IStuntBehavior!>! factory, Stunts.AppliesToHandler! appliesTo) -> TStunt
+static Stunts.StuntExtensions.InsertBehavior<TStunt>(this TStunt stunt, int index, Stunts.IStuntBehavior! behavior, Stunts.AppliesToHandler! appliesTo) -> TStunt
+static Stunts.StuntExtensions.InsertBehavior<TStunt>(this TStunt stunt, int index, System.Func<Stunts.IStuntBehavior!>! factory, Stunts.AppliesToHandler! appliesTo) -> TStunt

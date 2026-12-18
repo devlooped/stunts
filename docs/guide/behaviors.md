@@ -87,6 +87,49 @@ The `next` parameter is a `NextHandler`. Call `next(invocation)` to run the rest
 You can pass a different invocation or call it more than once. Each call starts with the same
 remaining behaviors, even if another behavior edits the pipeline.
 
+## Scoping behaviors
+
+Any behavior—including sealed built-in and extension behaviors—can be scoped to a subset of calls
+with `.When(...)` or the `AddBehavior` / `InsertBehavior` overloads that take an `AppliesToHandler`.
+The scope predicate runs before the behavior's own `AppliesTo`:
+
+```csharp
+var reads = AppliesTo.Methods.And(AppliesTo.Contract<ICatalog>());
+
+var catalog = Stunt.For<ICatalog, IDisposable>()
+    .AddBehavior(new CacheBehavior().When(reads))
+    .AddBehavior(new RecordingBehavior(), AppliesTo.ExcludingConstructors)
+    .ToObject();
+```
+
+`AddBehavior` and `InsertBehavior` also accept a behavior factory with an `AppliesToHandler`. On
+`StuntBuilder` and before `ToObject()`, the factory stays deferred until the pipeline is seeded,
+and `StuntBuilder` still clones `ICloneable` behaviors inside a `.When(...)` wrapper per stunt.
+`invocation.SkipBehavior<T>()` continues to match the inner behavior type (for example
+`SkipBehavior<CacheBehavior>()`).
+
+`AppliesTo` provides cached predicates over member metadata and `ContractType` (never runtime
+argument values), plus `.And`, `.Or`, and `.Not` combinators on `AppliesToHandler`:
+
+{.table}
+| Predicate | Matches |
+| --- | --- |
+| `AppliesTo.Methods` | Regular methods (including generic methods and delegate `Invoke`), excluding constructors and property or event accessors. |
+| `AppliesTo.Properties` | Property and indexer getters and setters, including `init` accessors. |
+| `AppliesTo.PropertyGetters` | Property and indexer getters. |
+| `AppliesTo.PropertySetters` | Property and indexer setters, including `init` accessors. |
+| `AppliesTo.Events` | Event `add` and `remove` accessors. |
+| `AppliesTo.ExcludingConstructors` | Everything except constructors. |
+| `AppliesTo.Awaitables` | Members returning `Task`, `Task<T>`, `ValueTask`, or `ValueTask<T>`. |
+| `AppliesTo.AsyncStreams` | Members returning `IAsyncEnumerable<T>`. |
+| `AppliesTo.Contract<T>()` | Members whose `ContractType` is `T` or a base interface or class inherited by `T` (excluding `object` unless `T` is `object`). |
+| `AppliesTo.Attribute<T>()` | Calls where `T` is defined on the member (including its owning property or event for accessors) or on `ContractType`, with inheritance. |
+
+> [!NOTE]
+> Inside a class that implements `IStuntBehavior`, the unqualified name `AppliesTo` refers to
+> the interface method `AppliesTo(IMethodInvocation)`. Qualify the static class as
+> `Stunts.AppliesTo.Methods` there.
+
 ## Failures
 
 `next` never throws. A failed call comes back with `result.Exception` set; return it unchanged to

@@ -32,7 +32,7 @@ version may add members to them. Use them, but don't implement them.
 
 The extension methods this guide documents are a source contract: `CreateValueReturn`,
 `CreateReturn`, `SkipBehavior<T>`, `Get<T>`, `GetNullable<T>`, `Set<T>`, `AddBehavior`,
-`InsertBehavior`, `Proceed`, `ProceedAround` and `CanDefer`. Their static classes are hidden from
+`InsertBehavior`, `When`, `And`, `Or`, `Not`, `Proceed`, `ProceedAround` and `CanDefer`. Their static classes are hidden from
 IntelliSense, which doesn't change that.
 
 ## Infrastructure for generated code

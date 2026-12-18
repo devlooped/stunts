@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -14,9 +15,13 @@ namespace Stunts
     sealed class MethodMetadata
     {
         static readonly ConditionalWeakTable<MethodBase, MethodMetadata> cache = new();
+        readonly MethodBase method;
+        bool associatedResolved;
+        MemberInfo? associatedMember;
 
         MethodMetadata(MethodBase method)
         {
+            this.method = method;
             ContractType = method switch
             {
                 ConstructorInfo => null,
@@ -82,6 +87,19 @@ namespace Stunts
         /// </summary>
         public int CancellationTokenIndex { get; }
 
+        public MemberInfo? AssociatedMember
+        {
+            get
+            {
+                if (!Volatile.Read(ref associatedResolved))
+                {
+                    associatedMember = FindAssociatedMember(method);
+                    Volatile.Write(ref associatedResolved, true);
+                }
+                return associatedMember;
+            }
+        }
+
         public static MethodMetadata Get(MethodBase method)
             => cache.GetValue(method, static m => new MethodMetadata(m));
 
@@ -122,6 +140,33 @@ namespace Stunts
             }
 
             return index;
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Compiled stunt types are preserved with DynamicallyAccessedMemberTypes.All by CompiledStuntFactory.Register.")]
+        static MemberInfo? FindAssociatedMember(MethodBase method)
+        {
+            if (method is not MethodInfo { IsSpecialName: true } info || info.DeclaringType is not Type declaringType)
+                return null;
+
+            var name = info.Name;
+            if (AppliesTo.HasAccessorPrefix(name, "get_") || AppliesTo.HasAccessorPrefix(name, "set_"))
+            {
+                foreach (var property in declaringType.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (Equals(property.GetGetMethod(nonPublic: true), info) || Equals(property.GetSetMethod(nonPublic: true), info))
+                        return property;
+                }
+            }
+            else if (AppliesTo.HasAccessorPrefix(name, "add_") || AppliesTo.HasAccessorPrefix(name, "remove_"))
+            {
+                foreach (var @event in declaringType.GetEvents(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (Equals(@event.GetAddMethod(nonPublic: true), info) || Equals(@event.GetRemoveMethod(nonPublic: true), info))
+                        return @event;
+                }
+            }
+
+            return null;
         }
     }
 
