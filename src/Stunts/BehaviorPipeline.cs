@@ -153,6 +153,8 @@ namespace Stunts
         public bool TryGetDirectTarget(out object? target)
         {
             var snapshot = behaviors.Snapshot;
+            // A ScopedBehavior is intentionally not unwrapped: this fast path has no invocation
+            // to evaluate its scope predicate, so a scoped TargetBehavior must run through the pipeline.
             if (snapshot.Length == 1 && snapshot[0] is TargetBehavior forward)
                 return forward.TryGetDirectTarget(out target);
 
@@ -198,8 +200,8 @@ namespace Stunts
                 {
                     var candidate = snapshot[i];
                     var skipped = invocation is MethodInvocation mi
-                        ? mi.HasSkipBehaviors && mi.SkipBehaviors.Contains(candidate.GetType())
-                        : invocation.SkipBehaviors.Contains(candidate.GetType());
+                        ? mi.HasSkipBehaviors && mi.SkipBehaviors.Contains(ScopedBehavior.Unwrap(candidate).GetType())
+                        : invocation.SkipBehaviors.Contains(ScopedBehavior.Unwrap(candidate).GetType());
                     if (!skipped && candidate.AppliesTo(invocation))
                     {
                         var nextIndex = i + 1;

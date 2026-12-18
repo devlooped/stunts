@@ -32,6 +32,41 @@ The overloads that create the behavior with its parameterless constructor
 `StuntReference<T>` and `StuntBuilder` declare instance methods of the same shape that call them
 and return the reference or the builder, which keeps chaining on them.
 
+`When` (`IStuntBehavior.When(AppliesToHandler)`) and the `AddBehavior`/`InsertBehavior` overloads
+taking `IStuntBehavior` or `Func<IStuntBehavior>` with a required `AppliesToHandler` (omitting `= null`
+keeps the existing lambda overloads unambiguous) wrap the behavior in an internal `ScopedBehavior`
+(`ICloneable`). Chained `.When` calls flatten onto the underlying behavior and evaluate predicates in
+order before calling `inner.AppliesTo`. For factory overloads, the wrapper runs *inside*
+`BehaviorFactory`, so deferred factories still defer until pipeline seeding. `ScopedBehavior.Clone()`
+recursively clones `ICloneable` inner behaviors (preserving per-stunt state in `StuntBuilder`) and
+shares non-cloneable ones. `BehaviorPipeline.ExecuteFrom` checks `SkipBehaviors` against
+`ScopedBehavior.Unwrap(candidate).GetType()` only when `MethodInvocation.HasSkipBehaviors` is true,
+leaving `SkipBehaviors` unallocated when empty. `BehaviorPipeline.TryGetDirectTarget` intentionally
+does not unwrap `ScopedBehavior`, because it has no `IMethodInvocation` to evaluate the scope
+predicate: a sole scoped `TargetBehavior` runs through the pipeline.
+
+`AppliesTo` (`src/Stunts/AppliesTo.cs`) provides cached member-metadata predicates and `.And`/`.Or`/`.Not`
+extension combinators on `AppliesToHandler`:
+- `Methods` matches `MethodInfo` with `!IsSpecialName` (excludes constructors and property/indexer/event accessors).
+- `Properties`, `PropertyGetters`, `PropertySetters`, and `Events` match `IsSpecialName` accessors
+  by local name after the last `.` (`get_`, `set_` including `init`, `add_`, `remove_`), covering
+  indexers and explicit interface implementations on both backends.
+- `ExcludingConstructors` matches `!MethodBase.IsConstructor`.
+- `Awaitables` delegates to `AsyncRegistry.GetAwaitableType` (`Task`, `Task<T>`, `ValueTask`, `ValueTask<T>`).
+- `AsyncStreams` matches `IAsyncEnumerable<T>` returns by metadata (`typeof(IAsyncEnumerable<>)` on
+  `NET8_0_OR_GREATER`, namespace and `IAsyncEnumerable`1` name on `netstandard2.0` with no extra dependency).
+- `Contract<T>()` matches `ContractType == typeof(T)` or a base interface/class inherited by `T`
+  (excluding `typeof(object)` unless `T` is `object`), cached per `T`.
+- `Attribute<T>()` checks `MethodBase`, the owning `PropertyInfo`/`EventInfo` (lazily resolved via
+  `MethodMetadata.AssociatedMember` from `MethodBase.DeclaringType`, preserved on compiled stunts by
+  `CompiledStuntFactory.Register`'s `DynamicallyAccessedMemberTypes.All`), and `ContractType` with
+  `inherit: true`, cached per attribute type in `ConditionalWeakTable`.
+
+Known wart: inside a class implementing `IStuntBehavior`, the unqualified name `AppliesTo` binds
+to the `IStuntBehavior.AppliesTo(IMethodInvocation)` method, so callers there must qualify static
+helpers as `Stunts.AppliesTo.Methods` (while `.And`/`.Or`/`.Not` still resolve as extension methods).
+`BehaviorScopingTests` and `Scenarios/BehaviorScoping.cs` cover pipeline semantics and both backends.
+
 ## `Stunt.Of` vs `Stunt.For` vs `Stunt.Get`
 
 `src/Stunts.Package/Stunt.cs` ships as content into consuming projects and is the
