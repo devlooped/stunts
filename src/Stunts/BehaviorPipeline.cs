@@ -154,10 +154,7 @@ namespace Stunts
         {
             var snapshot = behaviors.Snapshot;
             if (snapshot.Length == 1 && snapshot[0] is TargetBehavior forward)
-            {
-                target = forward.Target;
-                return true;
-            }
+                return forward.TryGetDirectTarget(out target);
 
             target = null;
             return snapshot.Length == 0;

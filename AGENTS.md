@@ -159,6 +159,53 @@ The scenario at `src/Stunts.UnitTests/Scenarios/StuntBuilder.cs` covers all of t
 the real source generator (it uses the namespace `Stunts.Scenarios.Builders` because a
 `StuntBuilder` namespace segment would shadow the type).
 
+### Mixins, dynamic target routing, and target lifecycle
+
+`MixinBehavior<TContract>` (`src/Stunts/MixinBehavior.cs`) requires `TContract` to be an interface
+(`ArgumentException` otherwise). `AppliesTo` checks
+`invocation.ContractType is { IsInterface: true } contract && contract.IsAssignableFrom(typeof(TContract))`,
+so exact and inherited interface slots route to the mixin without instantiating lazy factories, while
+derived interface slots, unrelated interfaces, base class members, constructors, and `System.Object`
+identity members fall through. Forwarding delegates to `invocation.Invoke(target)` via an internal
+`TargetBehavior`, requiring no reflection on compiled stunts (Native AOT safe) and sharing the same
+`forwardDispose`, `IsTargetCreated`, `TryGetTarget`, and race-free lazy disposal semantics.
+`MixinBehavior<TContract>` is excluded from `BehaviorPipeline.TryGetDirectTarget`, which has no
+invocation or `ContractType`.
+
+`StuntBuilder.Mixin<TContract>(instance)` and `Mixin<TContract>(Func<TContract>)` (mirrored in
+`src/Stunts.Package/Stunt.cs` and `Stunt.vb`, using closed `Func<IStuntBehavior>` factories so no
+reflection is needed) attach mixins whose contract relates to at least one requested type of the
+`Build` call (`(requested.IsInterface && requested.IsAssignableFrom(contract)) || contract.IsAssignableFrom(requested)`).
+Pipeline order is deterministic: builder `Behaviors` outermost, then matched mixins in registration
+order, then a matched `Forward` `TargetBehavior` innermost. When `Forward` is combined with mixins,
+`Forward` only requires assignability to requested types not already covered by a matched mixin
+(`requested.IsInterface && requested.IsAssignableFrom(mixin.ContractType)`), and skips matching
+altogether when mixins cover every requested type.
+
+`TargetBehavior` (`src/Stunts/TargetBehavior.cs`) supports:
+- `TargetBehavior.Route(Func<IMethodInvocation, object?>, bool forwardDispose = true)`: selects the
+  target per call (hot-swap). A `null` result falls through to `next(invocation)`. Excluded from
+  `BehaviorPipeline.TryGetDirectTarget` (fixed and lazy targets keep the fast path).
+- `IsTargetCreated` and `TryGetTarget(out object?)`: lock-free inspection of fixed or lazy targets
+  without invoking a lazy factory or route selector (`TryGetTarget` returns `true` only when created
+  and non-null; `IsTargetCreated` is `true` once a lazy factory has completed even if it returned
+  `null`, and `false` for routed or disposed-before-creation behaviors).
+- `forwardDispose: false` and `TargetBehavior.Borrowed(target|factory)`: forwards normal calls while
+  consuming parameterless `IDisposable.Dispose()` (`CreateReturn()`) and `IAsyncDisposable.DisposeAsync()`
+  (`CreateValueReturn(default(ValueTask), invocation.Arguments)`), matching both implicit and explicit
+  interface method names and checking `ContractType` assignability (using `FullName` on
+  `netstandard2.0` where `System.IAsyncDisposable` is not in the reference assembly) without swallowing
+  non-`IDisposable` `Dispose()` methods or parameterized `Dispose(bool)`.
+- Synchronized lazy creation and disposal: a lazy `TargetBehavior` serializes creation and disposal
+  under a private gate (with re-entrancy detection). Disposing before first use marks the behavior
+  disposed and completes without invoking the factory; subsequent calls throw `ObjectDisposedException`
+  instead of leaking a new instance, while a race where first use wins guarantees disposal forwards to
+  the single created instance.
+
+`TargetBehaviorTests`, `MixinBehaviorTests`, `Scenarios/MixinsAndTargets.cs` (covering both compiled
+and `DynamicStuntFactory`), and `Phase4CoverageTests.VisualBasicContentFiles_CompileCleanlyWithOptionStrictOn`
+cover the runtime, builder, and VB contracts.
+
 ## Caching and memoization
 
 `CacheBehavior` (`src/Stunts.Extensions`) unifies per-stunt memoization and `IMemoryCache`-backed

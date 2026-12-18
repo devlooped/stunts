@@ -53,3 +53,19 @@ Stunts.ProceedAttempt
 virtual Stunts.ProceedAttempt.Invoke(System.Threading.CancellationToken? cancellationToken = null) -> System.Threading.Tasks.ValueTask<Stunts.ProceedOutcome>
 static Stunts.ProceedExtensions.CanDefer(this Stunts.IMethodInvocation! invocation) -> bool
 static Stunts.ProceedExtensions.ProceedAround(this Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next, System.Func<Stunts.ProceedAttempt!, System.Threading.Tasks.ValueTask<Stunts.ProceedOutcome>>! around) -> Stunts.IMethodReturn!
+Stunts.MixinBehavior<TContract>
+Stunts.MixinBehavior<TContract>.AppliesTo(Stunts.IMethodInvocation! invocation) -> bool
+Stunts.MixinBehavior<TContract>.Execute(Stunts.IMethodInvocation! invocation, Stunts.NextHandler! next) -> Stunts.IMethodReturn!
+Stunts.MixinBehavior<TContract>.IsTargetCreated.get -> bool
+Stunts.MixinBehavior<TContract>.MixinBehavior(System.Func<TContract?>! factory) -> void
+Stunts.MixinBehavior<TContract>.MixinBehavior(System.Func<TContract?>! factory, bool forwardDispose) -> void
+Stunts.MixinBehavior<TContract>.MixinBehavior(TContract! target) -> void
+Stunts.MixinBehavior<TContract>.MixinBehavior(TContract! target, bool forwardDispose) -> void
+Stunts.MixinBehavior<TContract>.TryGetTarget(out TContract? target) -> bool
+Stunts.TargetBehavior.IsTargetCreated.get -> bool
+Stunts.TargetBehavior.TargetBehavior(object! target, bool forwardDispose) -> void
+Stunts.TargetBehavior.TargetBehavior(System.Func<object?>! factory, bool forwardDispose) -> void
+Stunts.TargetBehavior.TryGetTarget(out object? target) -> bool
+static Stunts.TargetBehavior.Borrowed(object! target) -> Stunts.TargetBehavior!
+static Stunts.TargetBehavior.Borrowed(System.Func<object?>! factory) -> Stunts.TargetBehavior!
+static Stunts.TargetBehavior.Route(System.Func<Stunts.IMethodInvocation!, object?>! selector, bool forwardDispose = true) -> Stunts.TargetBehavior!

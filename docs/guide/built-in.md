@@ -100,8 +100,8 @@ instance, so the builder clones it for each stunt.
 
 ## TargetBehavior
 
-Forwards every call to the same member of another object, or of an object a factory creates on the
-first call:
+Forwards every call to the same member of another object, of an object a factory creates on the
+first call, or of an object chosen per call:
 
 ```csharp
 var stunt = Stunt.For<ICalculator>()
@@ -109,8 +109,48 @@ var stunt = Stunt.For<ICalculator>()
     .AddBehavior(new TargetBehavior(new Calculator()));
 ```
 
-Constructors, `Equals`, `GetHashCode` and `ToString` go to the rest of the pipeline, and so does
-everything when the factory returns null. The target's exceptions propagate unchanged.
+Constructors, `Equals`, `GetHashCode` and `ToString` declared on `System.Object` go to the rest of
+the pipeline, and so does any call when a lazy factory or route selector returns `null`. The
+target's exceptions propagate unchanged.
+
+- **Per-call routing (`TargetBehavior.Route`):** picks the target on each invocation, enabling
+  atomic hot-swap without replacing the proxy:
+
+  ```csharp
+  var routed = Stunt.For<ICatalog>()
+      .AddBehavior(TargetBehavior.Route(call => Volatile.Read(ref activeCatalog)))
+      .ToObject();
+  ```
+
+  Returning `null` from the selector falls through to `next`.
+- **Borrowed targets (`TargetBehavior.Borrowed` / `forwardDispose: false`):** forwards normal calls
+  while consuming parameterless `IDisposable.Dispose()` and `IAsyncDisposable.DisposeAsync()` as
+  completed returns instead of forwarding them to the target (or falling through to `next`), so an
+  external owner disposes the target once.
+- **Lazy creation and disposal:** disposing a stunt whose lazy `TargetBehavior(Func<object?>)` target
+  was never created completes without invoking the factory, and concurrent first use and disposal are
+  synchronized so the factory neither leaks nor runs twice.
+- **Inspection:** `IsTargetCreated` and `TryGetTarget(out object?)` inspect a fixed or lazy target
+  without forcing a lazy factory or invoking a route selector.
+
+## MixinBehavior&lt;TContract&gt;
+
+Forwards calls declared on an interface `TContract` (and any interface `TContract` inherits) to a
+dedicated instance or lazy factory:
+
+```csharp
+var stunt = Stunt.For<IAccount, IAuditable>()
+    .AddBehavior(new MixinBehavior<IAccount>(accountService))
+    .AddBehavior(new MixinBehavior<IAuditable>(() => new AuditService()))
+    .ToObject();
+```
+
+`TContract` must be an interface. Matching checks `IMethodInvocation.ContractType` without running
+lazy factories: inherited interface slots route to the mixin, while derived interface slots,
+unrelated interfaces, base class members, constructors, and `System.Object` identity members fall
+through to the rest of the pipeline. Compiled stunts dispatch through typed casts with no reflection
+(Native AOT safe). `MixinBehavior<TContract>` supports `forwardDispose`, `IsTargetCreated`,
+`TryGetTarget(out TContract?)`, and synchronized lazy disposal just like `TargetBehavior`.
 
 ## More behaviors
 

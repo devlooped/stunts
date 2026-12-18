@@ -192,8 +192,9 @@ namespace Stunts
     /// extension methods available for any <see cref="IStunt"/>, and each <c>Build</c> 
     /// call creates the stunt with a pipeline initialized with a snapshot of the 
     /// behaviors configured at that point, via <see cref="BehaviorPipelineFactory.UseAmbient"/>.
-    /// A target registered with <c>Forward</c> is appended to that snapshot when exactly one
-    /// registration is assignable to every type the build requests.
+    /// Mixins registered with <c>Mixin</c> that match the build are appended next in registration
+    /// order, followed by a target registered with <c>Forward</c> when exactly one registration
+    /// is assignable to every requested type not already covered by those mixins.
     /// </remarks>
     [CompilerGenerated]
     [ExcludeFromCodeCoverage]
@@ -205,6 +206,7 @@ namespace Stunts
         public IList<IStuntBehavior> Behaviors { get; } = BehaviorPipeline.CreatePending();
 
         readonly List<ForwardRegistration> forwards = new List<ForwardRegistration>();
+        readonly List<MixinRegistration> mixins = new List<MixinRegistration>();
 
         /// <summary>
         /// Adds a behavior of the given type to this builder, creating a new instance
@@ -279,12 +281,75 @@ namespace Stunts
             return this;
         }
 
+        /// <summary>
+        /// Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
+        /// on each built stunt to <paramref name="instance"/> when that build requests
+        /// <typeparamref name="TContract"/> or a related interface.
+        /// </summary>
+        /// <remarks>
+        /// Matched mixins run after the builder's <see cref="Behaviors"/>, in registration order,
+        /// and before any target matched by <c>Forward</c>. When combined with <c>Forward</c>,
+        /// <c>Forward</c> only requires assignability to the requested types not already covered
+        /// by registered mixins. Registering the same contract interface twice throws.
+        /// </remarks>
+        /// <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
+        /// <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
+        /// <exception cref="ArgumentNullException"><paramref name="instance"/> is <see langword="null"/>.</exception>
+        /// <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
+        public StuntBuilder Mixin<TContract>(TContract instance) where TContract : class
+        {
+            if (!typeof(TContract).IsInterface)
+                throw new ArgumentException(typeof(TContract) + " must be an interface.");
+            if (instance == null)
+                throw new ArgumentNullException(nameof(instance));
+
+            return AddMixin(typeof(TContract), () => new MixinBehavior<TContract>(instance));
+        }
+
+        /// <summary>
+        /// Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
+        /// on each built stunt to the object returned by <paramref name="factory"/>.
+        /// </summary>
+        /// <remarks>
+        /// The factory is not invoked while matching and runs at most once per built stunt, on the
+        /// first matching call. Matched mixins run after the builder's <see cref="Behaviors"/>,
+        /// in registration order, and before any target matched by <c>Forward</c>.
+        /// A lambda binds to this overload. An existing <see cref="Func{T}"/> is ambiguous with
+        /// <see cref="Mixin{TContract}(TContract)"/>; specify the type argument to choose.
+        /// </remarks>
+        /// <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
+        /// <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
+        /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
+        /// <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
+        public StuntBuilder Mixin<TContract>(Func<TContract> factory) where TContract : class
+        {
+            if (!typeof(TContract).IsInterface)
+                throw new ArgumentException(typeof(TContract) + " must be an interface.");
+            if (factory == null)
+                throw new ArgumentNullException(nameof(factory));
+
+            return AddMixin(typeof(TContract), () => new MixinBehavior<TContract>(() => factory()));
+        }
+
+        StuntBuilder AddMixin(Type contractType, Func<IStuntBehavior> createBehavior)
+        {
+            if (mixins.Exists(registration => registration.ContractType == contractType))
+                throw new InvalidOperationException(contractType + " is already registered.");
+
+            mixins.Add(new MixinRegistration(contractType, createBehavior));
+            return this;
+        }
+
         T Create<T>(object?[] constructorArgs, params Type[] interfaces)
         {
             // The pipeline factory only sees the generated stunt class, so the requested
             // interfaces have to be matched here, before that class is constructed.
             var behaviors = new List<IStuntBehavior>(Behaviors);
-            var match = Match(typeof(T), interfaces);
+            var matchedMixins = MatchMixins(typeof(T), interfaces);
+            for (var i = 0; i < matchedMixins.Count; i++)
+                behaviors.Add(matchedMixins[i].CreateBehavior());
+
+            var match = MatchForward(typeof(T), interfaces, matchedMixins);
             if (match != null)
                 behaviors.Add(match.CreateBehavior());
 
@@ -295,12 +360,77 @@ namespace Stunts
                 return Stunt.Create<T>(constructorArgs, interfaces);
         }
 
-        ForwardRegistration? Match(Type primary, Type[] interfaces)
+        List<MixinRegistration> MatchMixins(Type primary, Type[] interfaces)
         {
+            var matched = new List<MixinRegistration>();
+            for (var i = 0; i < mixins.Count; i++)
+            {
+                var candidate = mixins[i];
+                if (AppliesToBuild(candidate.ContractType, primary, interfaces))
+                    matched.Add(candidate);
+            }
+
+            return matched;
+        }
+
+        static bool AppliesToBuild(Type contractType, Type primary, Type[] interfaces)
+        {
+            if ((primary.IsInterface && primary.IsAssignableFrom(contractType)) || contractType.IsAssignableFrom(primary))
+                return true;
+
+            for (var i = 0; i < interfaces.Length; i++)
+            {
+                var iface = interfaces[i];
+                if ((iface.IsInterface && iface.IsAssignableFrom(contractType)) || contractType.IsAssignableFrom(iface))
+                    return true;
+            }
+
+            return false;
+        }
+
+        static bool IsCoveredByMixins(Type requested, List<MixinRegistration> matchedMixins)
+        {
+            if (!requested.IsInterface)
+                return false;
+
+            for (var i = 0; i < matchedMixins.Count; i++)
+            {
+                if (requested.IsAssignableFrom(matchedMixins[i].ContractType))
+                    return true;
+            }
+
+            return false;
+        }
+
+        ForwardRegistration? MatchForward(Type primary, Type[] interfaces, List<MixinRegistration> matchedMixins)
+        {
+            if (forwards.Count == 0)
+                return null;
+
+            List<Type>? uncovered = null;
+            if (matchedMixins.Count > 0)
+            {
+                uncovered = new List<Type>();
+                if (!IsCoveredByMixins(primary, matchedMixins))
+                    uncovered.Add(primary);
+
+                for (var i = 0; i < interfaces.Length; i++)
+                {
+                    if (!IsCoveredByMixins(interfaces[i], matchedMixins))
+                        uncovered.Add(interfaces[i]);
+                }
+
+                if (uncovered.Count == 0)
+                    return null;
+            }
+
             ForwardRegistration? found = null;
             foreach (var candidate in forwards)
             {
-                if (!Stunt.AssignableToAll(candidate.Type, primary, interfaces))
+                var matches = uncovered == null
+                    ? Stunt.AssignableToAll(candidate.Type, primary, interfaces)
+                    : AssignableToAll(candidate.Type, uncovered);
+                if (!matches)
                     continue;
 
                 if (found != null)
@@ -310,6 +440,17 @@ namespace Stunts
             }
 
             return found;
+        }
+
+        static bool AssignableToAll(Type candidate, List<Type> types)
+        {
+            for (var i = 0; i < types.Count; i++)
+            {
+                if (!types[i].IsAssignableFrom(candidate))
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -396,6 +537,21 @@ namespace Stunts
         /// </summary>
         [StuntGenerator]
         public T Build<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
+
+        sealed class MixinRegistration
+        {
+            readonly Func<IStuntBehavior> createBehavior;
+
+            public MixinRegistration(Type contractType, Func<IStuntBehavior> createBehavior)
+            {
+                ContractType = contractType;
+                this.createBehavior = createBehavior;
+            }
+
+            public Type ContractType { get; }
+
+            public IStuntBehavior CreateBehavior() => createBehavior();
+        }
 
         sealed class ForwardRegistration
         {
