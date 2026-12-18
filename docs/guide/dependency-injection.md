@@ -20,15 +20,15 @@ using Stunts;
 services.AddScoped<IOrders, SealedOrders>();
 
 services.Decorate<IOrders>(stunt => stunt
-    .AddBehavior<ObservabilityBehavior>()
+    .AddBehavior<AuditBehavior>()
     .AddBehavior(new CacheBehavior().When(AppliesTo.Methods)));
 
 services.AddStunt<IInventoryClient>(ServiceLifetime.Singleton, stunt => stunt
     .AddBehavior<RpcChannelBehavior>());
 ```
 
-`ObservabilityBehavior` and `CacheBehavior` come from [Stunts.Extensions](extensions.md),
-which this package does not depend on. `RpcChannelBehavior` stands for a behavior of your own.
+`CacheBehavior` comes from [Stunts.Extensions](extensions.md), which this package does not depend
+on. `AuditBehavior` and `RpcChannelBehavior` stand for behaviors of your own.
 
 ## Decorate a service
 

@@ -32,15 +32,17 @@ version may add members to them. Use them, but don't implement them.
 
 The extension methods this guide documents are a source contract: `CreateValueReturn`,
 `CreateReturn`, `SkipBehavior<T>`, `Get<T>`, `GetNullable<T>`, `Set<T>`, `AddBehavior`,
-`InsertBehavior`, `When`, `And`, `Or`, `Not`, `Proceed`, `ProceedAround` and `CanDefer`. Their static classes are hidden from
-IntelliSense, which doesn't change that.
+`InsertBehavior`, `When`, `And`, `Or`, `Not`, `Proceed`, `ProceedAround`, `CanDefer`, `ProceedStream`,
+`WithReturnValue`, `WithArguments`, `Decorate`, `DecorateKeyed` and `AddStunt`. The static classes of
+some of them are hidden from IntelliSense, which doesn't change that.
 
 ## Infrastructure for generated code
 
 The members that generated code calls are hidden from the editor
 (`[EditorBrowsable(EditorBrowsableState.Never)]`): `AsyncRegistry`, `BehaviorPipeline.CreatePending`,
-`BehaviorPipeline.Materialize(behaviors, clone)`, `Ref.SkipInit`, `Ref.ThrowIfAliased`, and the
-constructors, `Invalidate` and `Value` of the ref-struct holders `StructRef<T>`, `SpanRef<T>` and
+`BehaviorPipeline.Materialize(behaviors, clone)`, `BehaviorPipeline.TryGetDirectTarget`,
+`CompiledStuntFactory.TryCreateStunt`, `MethodInvocation.WithContract`, `Ref.SkipInit`,
+`Ref.ThrowIfAliased`, and the constructors, `Invalidate` and `Value` of the ref-struct holders `StructRef<T>`, `SpanRef<T>` and
 `ReadOnlySpanRef<T>`, among others.
 
 They are binary compatible through 1.x: a library compiled against 1.0 runs on the runtime of any
@@ -82,6 +84,7 @@ that assembly as an analyzer reference for the compiler that runs on .NET Framew
 | `Stunts` | `netstandard2.0`, `net8.0` or `net9.0` (and later) |
 | `Stunts.DependencyInjection` | `netstandard2.0` or `net8.0` and Microsoft DI abstractions 8.0.0 or later |
 | `Stunts.Extensions` | `net10.0` |
+| Async streams (`ProceedStream`, `AsyncStreamInterceptor`, `StreamOutcome`) | `net8.0` or later |
 | The `Stunt` class | C# 8 or later ([`ST028`](diagnostics.md#st028)) |
 | Compile-time stunts | C# 9 or later ([`ST020`](diagnostics.md#st020)) |
 | Ref structs in signatures | C# 13 or later and .NET 9 or later ([`ST023`](diagnostics.md#st023)) |

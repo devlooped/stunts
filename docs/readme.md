@@ -135,7 +135,7 @@ services.GetService(typeof(string));    // null
   </a>
   <a class="stunts-card" href="{{site.basepath}}/guide/built-in/">
     <span class="stunts-card-title"><i class="bi bi-boxes" aria-hidden="true"></i>Built-in behaviors</span>
-    <span class="stunts-card-note">Default values, equality, recording, exception mapping, property change notifications, forwarding.</span>
+    <span class="stunts-card-note">Default values, equality, recording, exception mapping, property change notifications, forwarding and mixins.</span>
   </a>
   <a class="stunts-card" href="{{site.basepath}}/guide/extensions/">
     <span class="stunts-card-title"><i class="bi bi-plug" aria-hidden="true"></i>Production behaviors</span>
