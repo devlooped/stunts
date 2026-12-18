@@ -805,11 +805,14 @@ uses the `Stunt` API. `GenericWrapperAnalyzer`
 is C#-only and is skipped when `EnableCompileTimeStunts` is explicitly false.
 
 `src/Acceptance/CompiledAot` is published and executed as a native binary in CI, for `net8.0`
-and `net10.0`. It references the packed `Stunts` package, same as the other projects in
-`Acceptance.slnx`, and covers generic wrappers, assembly registrations and the unregistered-stunt
-message. It stays out of the package-building solution. On Windows, initialize the Visual C++
-environment (with `vswhere.exe` on `PATH`; it is in `C:\Program Files (x86)\Microsoft Visual Studio\Installer`)
-before publishing.
+and `net10.0`. It references the packed `Stunts` and `Stunts.DependencyInjection` packages, same as
+the other projects in `Acceptance.slnx`, and covers generic wrappers, assembly registrations, the
+unregistered-stunt message, `ProceedStream`, `ProceedAround`, `MixinBehavior<TContract>`,
+`StuntBuilder.Mixin<TContract>`, `TargetBehavior.Route` and `Borrowed`, `When` with `AppliesTo`
+(`Methods`, `Properties`, `Contract<T>()`, and `Attribute<T>()` on methods and properties),
+`WithArguments`/`WithReturnValue`, and `Stunts.DependencyInjection`. It stays out of the
+package-building solution. On Windows, initialize the Visual C++ environment (with `vswhere.exe` on
+`PATH`; it is in `C:\Program Files (x86)\Microsoft Visual Studio\Installer`) before publishing.
 
 `DependencyResolver` accepts simple-name assembly probes (their `Version` is null),
 and keeps registered paths in an immutable snapshot for concurrent compiler runs.
