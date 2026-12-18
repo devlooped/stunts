@@ -293,7 +293,9 @@ namespace Stunts.Processors
             else
                 declaration = Event((IEventSymbol)member, isOverride, explicitInterface, defaultInstance, assembly);
 
-            return WithForward(declaration, member, explicitInterface, stunt);
+            return WithForward(declaration, member, explicitInterface, stunt)
+                .WithAdditionalAnnotations(new SyntaxAnnotation(Annotations.ContractKind,
+                    member.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
         }
 
         // The rewrite casts another invocation target to this type. Interface members use

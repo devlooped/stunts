@@ -64,12 +64,6 @@ does not provide that proxy-serialization infrastructure.
 
 `Stunt.Of<SomeDelegate>()` returns a delegate bound to a generated `Invoke`, and `Stunt.Of<SomeDelegate>(implementation)` forwards `next` to that delegate. A delegate combined with a class or another interface is `ST010`. Castle can also mix a delegate `Invoke` onto some other proxy (`AsDelegate` is the missing cast).
 
-### Cannot distinguish identical interface slots
-
-Identical signatures from two interfaces share one generated implementation. Both calls
-are intercepted, but a behavior cannot tell which interface slot was called. Castle can
-emit explicit implementations so `IInvocation.Method` differs.
-
 ### Fixed additional-interface arity
 
 `Stunt.Of` accepts at most eight additional interfaces. Castle takes a `Type[]`.

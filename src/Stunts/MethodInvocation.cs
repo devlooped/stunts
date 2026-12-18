@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -42,7 +43,9 @@ namespace Stunts
             MethodBase = method ?? throw new ArgumentNullException(nameof(method));
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
-            var paramCount = MethodMetadata.Get(method).Parameters.Count;
+            var metadata = MethodMetadata.Get(method);
+            ContractType = metadata.ContractType;
+            var paramCount = metadata.Parameters.Count;
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
@@ -89,7 +92,9 @@ namespace Stunts
             MethodBase = method ?? throw new ArgumentNullException(nameof(method));
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
-            var paramCount = MethodMetadata.Get(method).Parameters.Count;
+            var metadata = MethodMetadata.Get(method);
+            ContractType = metadata.ContractType;
+            var paramCount = metadata.Parameters.Count;
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
@@ -102,6 +107,7 @@ namespace Stunts
             this.source = source.source ?? source;
             Target = source.Target;
             MethodBase = source.MethodBase;
+            ContractType = source.ContractType;
             Arguments = arguments;
 
             var paramCount = MethodMetadata.Get(MethodBase).Parameters.Count;
@@ -119,7 +125,27 @@ namespace Stunts
         public IDictionary<string, object> Context => (source ?? this).context ??= new Dictionary<string, object>();
 
         /// <inheritdoc />
+        public Type? ContractType { get; }
+
+        /// <inheritdoc />
         public MethodBase MethodBase { get; }
+
+        /// <summary>
+        /// Registers the declaring contract when generated code caches a proxy method.
+        /// Returns the same method for use by subsequent invocations.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static MethodBase WithContract(MethodBase method, Type contractType)
+        {
+            if (method == null)
+                throw new ArgumentNullException(nameof(method));
+            if (contractType == null)
+                throw new ArgumentNullException(nameof(contractType));
+
+            if (!method.IsConstructor)
+                MethodMetadata.Get(method).ContractType = contractType;
+            return method;
+        }
 
         /// <inheritdoc />
         public object Target { get; }
@@ -157,7 +183,7 @@ namespace Stunts
             => implementation.Invoke(Target, arguments == null || ReferenceEquals(arguments, Arguments) ? this : new MethodInvocation(this, arguments));
 
         /// <summary>
-        /// Creates an invocation with other arguments that shares the target, the member body, 
+        /// Creates an invocation with other arguments that shares the target, the member body, <see cref="ContractType"/>,
         /// <see cref="HasImplementation"/>, <see cref="Context"/> and <see cref="SkipBehaviors"/> 
         /// with this one, which it leaves unchanged.
         /// </summary>

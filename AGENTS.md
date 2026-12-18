@@ -252,6 +252,14 @@ Their XML documentation states the contract: a holder is valid only while its in
 use after `Invalidate` throws `InvalidOperationException`. `PointerRef` stays a source contract for
 behaviors that supply pointer returns or `out` values. `Ref.Create(Type, object?)` returns `Ref`.
 
+`IMethodInvocation.ContractType` identifies the declaring interface or class, the delegate type for
+a delegate, and is null for constructors. Generated methods register `member.ContainingType` with
+`MethodInvocation.WithContract` when caching their `MethodBase`. The syntax path carries it in
+`Annotations.ContractKind` separately from the forwarding cast, which can use a derived class.
+`MethodMetadata` inherits the registration from a generic method definition and otherwise defaults
+to `DeclaringType`, which Castle supplies directly except for delegate mixins.
+`Scenarios/ContractType.cs` checks both generation paths and Castle.
+
 `HasImplementation` is `false` when the stunt has no body for the member: an abstract member, an
 interface member without a default implementation, a delegate stunt without an implementation.
 Its invoker may still run the member on another instance (`Invoke(target)`, which `TargetBehavior`
@@ -301,8 +309,8 @@ of the `MethodReturn` record, which keeps `Outputs` and the invocation behind `C
 `IMethodReturn` implementation. `IMethodInvocation.WithArguments` (`MethodInvocationExtensions`)
 copies the argument slots (`ArgumentCollection.CopyOf`), runs `configure` on the copy and returns
 `MethodInvocation.WithArguments(copy)`, the same private copy constructor `CreateInvokeReturn` uses
-with substituted arguments: it shares the target, the member invoker, `HasImplementation`, `Context`
-and `SkipBehaviors` through the invocation itself, so state added there is carried without a change
+with substituted arguments: it shares the target, the member invoker, `ContractType`, `HasImplementation`,
+`Context` and `SkipBehaviors` through the invocation itself, so state added there is carried without a change
 in the helper. It throws `NotSupportedException` for another `IMethodInvocation` implementation.
 `Scenarios/InvocationErgonomics.cs` and `Castle/InvocationErgonomicsTests.cs` cover both backends.
 

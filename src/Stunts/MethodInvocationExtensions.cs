@@ -19,7 +19,7 @@ namespace Stunts
 
         /// <summary>
         /// Creates an invocation whose arguments are a copy of the current ones, changed by 
-        /// <paramref name="configure"/>, that keeps the target, the member body, 
+        /// <paramref name="configure"/>, that keeps the target, the member body, <see cref="IMethodInvocation.ContractType"/>,
         /// <see cref="IMethodInvocation.HasImplementation"/>, <see cref="IMethodInvocation.Context"/> and 
         /// <see cref="IMethodInvocation.SkipBehaviors"/>. The arguments of this invocation are not changed.
         /// </summary>

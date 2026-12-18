@@ -463,7 +463,7 @@ namespace Stunts.UnitTests
                             .ToObject();
                         Assert.Equal(42, interceptedWithBody());
                         Assert.True(seenWithBody);
-                        Assert.Single(recorderWithBody.Invocations);
+                        Assert.Equal(typeof(Func<int>), Assert.Single(recorderWithBody.Invocations).Invocation.ContractType);
                         Assert.Equal(0, implCalls);
 
                         bool? seenWithoutBody = null;

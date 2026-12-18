@@ -50,7 +50,7 @@ the debugger:
 ```csharp
 stunt.AddBehavior(
     (call, next) => call.CreateValueReturn(42),
-    appliesTo: call => call.MethodBase.Name == nameof(ICalculator.Add) && call.Arguments.Count == 2,
+    appliesTo: call => call.ContractType == typeof(ICalculator) && call.MethodBase.Name == nameof(ICalculator.Add) && call.Arguments.Count == 2,
     name: "Add returns 42");
 ```
 
@@ -112,6 +112,7 @@ away and throw what it throws.
 {.table}
 | Member | What it is |
 | --- | --- |
+| `ContractType` | The interface or class that declares the member, the delegate type for a delegate call, or `null` for a constructor. |
 | `MethodBase` | The member called: a method, a property or event accessor, or a constructor. |
 | `Arguments` | Read values by name or position with `Get<T>` or `GetNullable<T>`. Change them with `Set` or `SetValue`. |
 | `Target` | The stunt that received the call. |
@@ -119,6 +120,11 @@ away and throw what it throws.
 | `SkipBehaviors` | Behavior types to skip for this call (`invocation.SkipBehavior<T>()`). |
 | `HasImplementation` | Whether the member has a body to run at the end of the pipeline: `false` for an abstract member, an interface member without a default implementation and a delegate stunt without an implementation. |
 | `Invoke(target)` | Runs the member on another instance, or its body on the stunt (`NotImplementedException` when it has none), and throws what the member throws. |
+
+Use `ContractType` to distinguish identical signatures on different interfaces. A call through
+`ILeft.Run()` reports `typeof(ILeft)`, and one through `IRight.Run()` reports `typeof(IRight)`.
+If `IDerived` inherits `Run` from `ILeft`, calling it through `IDerived` still reports `typeof(ILeft)`.
+On compiled stunts, `MethodBase.DeclaringType` identifies the generated class.
 
 Parameter definitions are read-only. To copy a value while keeping both parameter names and
 output positions, use `args.SetValue("a", args.GetValue("b"))`.
@@ -184,7 +190,7 @@ stunt.AddBehavior(
 through its `CreateInvokeReturn`. A `MethodInvocation` you construct has no body of the stunt
 member to run, so to reach the member with other values change `call.Arguments`, or let
 `WithArguments` copy the call: the copy has the arguments you set, keeps the target, the member
-body, `Context` and `SkipBehaviors`, and leaves `call.Arguments` as it was:
+body, `ContractType`, `Context` and `SkipBehaviors`, and leaves `call.Arguments` as it was:
 
 ```csharp
 // Task<Page> GetPageAsync(int pageSize): never more than 50 per page.

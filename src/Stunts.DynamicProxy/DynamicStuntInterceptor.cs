@@ -66,7 +66,12 @@ namespace Stunts
             // Proceed continues from the interceptor that runs it, and restarts at this interceptor once
             // the call returned. The captured position lets Invoke run the body after the call too.
             var proceed = hasImplementation ? invocation.CaptureProceedInfo() : null;
-            var input = new MethodInvocation(invocation.Proxy, invocation.Method,
+            // Castle exposes the declaring method directly except for a delegate mixin.
+            var method = invocation.Method;
+            if (forwardedMethod != null && method.Name == forwardedMethod.Name)
+                MethodInvocation.WithContract(method, forwardedMethod.DeclaringType!);
+
+            var input = new MethodInvocation(invocation.Proxy, method,
                 (target, m) =>
                 {
                     if (!ReferenceEquals(target, invocation.Proxy))
