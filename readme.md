@@ -205,9 +205,11 @@ var cache = Stunt.For<ICache>()
     .ToObject();
 ```
 
-Add it first, so the lock covers every behavior after it. A `Task` or `ValueTask` member keeps the
-lock until it completes. Re-entering from the thread that holds the lock throws
-`InvalidOperationException` instead of deadlocking; other threads wait. The parameterless
+Add it first, so the lock covers every behavior after it. A `Task` or `ValueTask` member waits for
+the lock without blocking a thread and keeps it until it completes; a synchronous member blocks until
+the lock is free. An `IAsyncEnumerable<T>` takes the lock for each step of its enumeration, not across
+the loop body. A call back into the stunt from the call that holds the lock, before or after an
+`await`, throws `InvalidOperationException` instead of deadlocking. The parameterless
 constructor gives each stunt its own lock (a builder clones it per stunt), and
 `new SynchronizedBehavior(syncRoot)` shares one lock across every behavior created with that object.
 <!-- #synchronized -->

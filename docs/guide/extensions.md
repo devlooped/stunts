@@ -94,10 +94,27 @@ var cache = Stunt.For<ICache>()
     .ToObject();
 ```
 
-Add it first, so the lock covers every behavior after it. A `Task` or `ValueTask` member keeps the
-lock until it completes. Re-entering from the thread that holds the lock throws
-`InvalidOperationException` instead of deadlocking; other threads wait. The parameterless
-constructor gives each stunt its own lock (the builder clones it per stunt), and
+Add it first, so the lock covers every behavior after it.
+
+- A `Task` or `ValueTask` member waits for the lock without blocking a thread: it returns its
+  awaitable at once and keeps the lock until that awaitable completes, so
+  `Task.WhenAll(cache.LoadAsync(a), cache.LoadAsync(b))` runs the loads one after the other. A
+  `CancellationToken` argument cancels the wait, and the call then does not run. A call that has to
+  wait resumes on a thread-pool thread.
+- A synchronous member blocks its thread until the lock is free. So does an awaitable member with
+  `ref` or `out`, `ref struct` or pointer parameters, which must run before it returns.
+- A member that returns an `IAsyncEnumerable<T>` takes the lock for each step of the enumeration and
+  holds nothing while the loop body runs, so
+  `await foreach (var x in stunt.ReadAsync()) { await stunt.AckAsync(x); }` neither deadlocks nor
+  runs two calls at once.
+
+The lock belongs to the call that holds it, across its awaits, not to a thread. A call back into the
+stunt from that call (from the target, before or after an `await`) throws
+`InvalidOperationException` instead of deadlocking; for an awaitable member, the awaitable it returns
+fails with it. Once the call has completed, a task or continuation it started is a caller like any
+other and waits for the lock.
+
+The parameterless constructor gives each stunt its own lock (the builder clones it per stunt), and
 `new SynchronizedBehavior(syncRoot)` shares one lock across every behavior constructed with the
 same object.
 

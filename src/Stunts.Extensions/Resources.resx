@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="ReentrantCall" xml:space="preserve">
-    <value>Re-entrant call on the thread that holds this synchronized lock. Constructor logic and the target must not call back into a member guarded by this behavior.</value>
+    <value>Re-entrant call from the flow that holds this synchronized lock. Constructor logic and the target must not call back into a member guarded by this behavior, before or after an await, until the call that holds the lock completes.</value>
   </data>
   <data name="ReentrantCacheCall" xml:space="preserve">
     <value>Re-entrant call for the same cache key on the thread that is computing it. The target must not call back into the same cached key synchronously.</value>

@@ -241,6 +241,39 @@ altogether when mixins cover every requested type.
 and `DynamicStuntFactory`), and `Phase4CoverageTests.VisualBasicContentFiles_CompileCleanlyWithOptionStrictOn`
 cover the runtime, builder, and VB contracts.
 
+## Synchronization
+
+`SynchronizedBehavior` (`src/Stunts.Extensions`) holds a `Gate`: a `SemaphoreSlim(1, 1)` and an
+`AsyncLocal<Lease?>` of its own, so stunts with different gates never see each other's leases. The
+parameterless constructor makes a private gate and `Clone()` a fresh one; `new SynchronizedBehavior(syncRoot)`
+takes the gate of a `ConditionalWeakTable` keyed by the object, which `Clone()` keeps.
+
+The holder of the gate is the asynchronous flow of the call: the call that acquires it sets a new active
+`Lease` in the `AsyncLocal`, and the release deactivates the lease before it releases the semaphore. A call
+whose flow sees an active lease of the same gate is re-entrant (a callback from the target or the constructor,
+before or after an `await`) and fails with `InvalidOperationException` (`CreateExceptionReturn` for a
+synchronous member, `AsyncRegistry.FromException` for an awaitable one) instead of deadlocking. A flow that
+outlives the call (a `Task.Run` or a continuation started inside) carries an inactive lease and waits like any
+caller. A continuation that runs before the release, such as one the target attached to the task it returns,
+is still in the holder's flow. The lease never reaches the caller: the synchronous path restores the outer
+`AsyncLocal` value in a `finally` before `Execute` returns, and the asynchronous paths set it inside async
+methods, whose context changes the runtime undoes when they return or suspend.
+
+- `Task`/`ValueTask` members whose `CanDefer()` holds go through `ProceedAround`: `WaitAsync` (ended by the
+  member's `CancellationToken` arguments, which cancel the call without running it), then one attempt, then
+  the release in a `finally`. When the gate is free, the attempt runs on the caller's thread before the member
+  returns; a call that waits returns its awaitable at once and resumes on a thread-pool thread, so overlapping
+  calls from one thread queue instead of blocking it.
+- Synchronous members, and awaitable members that cannot defer (their arguments are only valid until they
+  return), block in `Wait()`. The latter run through `Proceed` and keep the gate until the awaitable settles.
+- `IAsyncEnumerable<T>` members hold the gate (blocking) while the stream is created, then `ProceedStream` with
+  one `StreamSteps` interceptor per enumeration takes it for each `OnMoveNextAsync` (honoring the token of
+  `GetAsyncEnumerator`) and `OnDisposeAsync` (not cancelable, so the source is always disposed). Nothing is held
+  between steps, so the consumer can call the stunt from its `await foreach` body.
+
+`Scenarios/SynchronizedBehavior.cs` covers it on compiled and dynamic stunts, with signals rather than
+delays wherever the outcome is deterministic.
+
 ## Caching and memoization
 
 `CacheBehavior` (`src/Stunts.Extensions`) unifies per-stunt memoization and `IMemoryCache`-backed

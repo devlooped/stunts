@@ -146,16 +146,10 @@ namespace Stunts.UnitTests
 
             var target = new object();
             var first = pipeline.Invoke(MethodInvocation.Create(target, Sample(methodName)));
-            if (badReturn is null)
-            {
-                Assert.IsType(expectedExceptionType, first.Exception);
-                Assert.Null(first.ReturnValue);
-            }
-            else
-            {
-                Assert.Null(first.Exception);
-                await AssertFaultedAwaitableAsync(methodName, first.ReturnValue, expectedExceptionType);
-            }
+            // The behavior waits for its lock through ProceedAround, which faults the awaitable it
+            // returns, a null one included.
+            Assert.Null(first.Exception);
+            await AssertFaultedAwaitableAsync(methodName, first.ReturnValue, expectedExceptionType);
 
             // Subsequent call on another thread must not deadlock.
             var followUp = Task.Factory.StartNew(async () =>
