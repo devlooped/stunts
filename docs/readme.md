@@ -119,6 +119,127 @@ services.GetService(typeof(string));    // null
   </div>
 </div>
 
+<h2 class="stunts-section-title">Scope, await, compose, inject</h2>
+<p class="stunts-section-lead">
+  The same pipeline covers what a proxy is used for in an application: a behavior for some members only,
+  work awaited around a call or a stream, one object made of several implementations, and the services of
+  a container.
+</p>
+<div class="stunts-tabs">
+  <ul class="nav nav-tabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" id="feature-tab-scoped" data-bs-toggle="tab" data-bs-target="#feature-scoped" type="button" role="tab" aria-controls="feature-scoped" aria-selected="true">Scoped</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="feature-tab-async" data-bs-toggle="tab" data-bs-target="#feature-async" type="button" role="tab" aria-controls="feature-async" aria-selected="false">Async</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="feature-tab-streams" data-bs-toggle="tab" data-bs-target="#feature-streams" type="button" role="tab" aria-controls="feature-streams" aria-selected="false">Streams</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="feature-tab-mixins" data-bs-toggle="tab" data-bs-target="#feature-mixins" type="button" role="tab" aria-controls="feature-mixins" aria-selected="false">Mixins and targets</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" id="feature-tab-di" data-bs-toggle="tab" data-bs-target="#feature-di" type="button" role="tab" aria-controls="feature-di" aria-selected="false">Microsoft DI</button>
+    </li>
+  </ul>
+  <div class="tab-content">
+    <div class="tab-pane show active" id="feature-scoped" role="tabpanel" aria-labelledby="feature-tab-scoped" tabindex="0">
+
+```csharp
+// The methods of ICatalog are cached, and every call but the constructor is recorded.
+var reads = AppliesTo.Methods.And(AppliesTo.Contract<ICatalog>());
+var recorder = new RecordingBehavior();
+
+ICatalog catalog = Stunt.For<ICatalog, IDisposable>()
+    .AddBehavior(recorder, AppliesTo.ExcludingConstructors)
+    .AddBehavior(new CacheBehavior().When(reads))   // from Stunts.Extensions
+    .AddBehavior(new DefaultValueBehavior())
+    .ToObject();
+```
+
+</div>
+    <div class="tab-pane" id="feature-async" role="tabpanel" aria-labelledby="feature-tab-async" tabindex="0">
+
+```csharp
+var limiter = new SemaphoreSlim(4);
+
+IInventory inventory = Stunt.For<IInventory>()
+    .AddBehavior((call, next) => call.ProceedAround(next, async attempt =>
+    {
+        await limiter.WaitAsync();      // before the call runs, without blocking the caller
+        try
+        {
+            var outcome = await attempt();
+            // once more, with the arguments the call started with
+            return outcome.Exception is TimeoutException ? await attempt() : outcome;
+        }
+        finally
+        {
+            limiter.Release();
+        }
+    }), AppliesTo.Awaitables)
+    .AddBehavior(new TargetBehavior(new InventoryClient()))
+    .ToObject();
+```
+
+</div>
+    <div class="tab-pane" id="feature-streams" role="tabpanel" aria-labelledby="feature-tab-streams" tabindex="0">
+
+```csharp
+// IAsyncEnumerable<Order> GetOrdersAsync(CancellationToken token):
+// a timeout ends the stream after the orders already delivered.
+sealed class EndOnTimeout : AsyncStreamInterceptor
+{
+    public override ValueTask<StreamOutcome> OnCompletedAsync(IMethodInvocation call, StreamOutcome outcome)
+        => new(outcome.Exception is TimeoutException ? outcome.WithException(null) : outcome);
+}
+
+stunt.AddBehavior(
+    (call, next) => call.ProceedStream(next, new EndOnTimeout()),
+    AppliesTo.AsyncStreams);
+```
+
+</div>
+    <div class="tab-pane" id="feature-mixins" role="tabpanel" aria-labelledby="feature-tab-mixins" tabindex="0">
+
+```csharp
+// One object from two implementations, with a recorder in front of both.
+IAccount account = Stunt.Builder()
+    .AddBehavior(new RecordingBehavior())
+    .Mixin<IAccount>(new AccountService())
+    .Mixin<IAuditable>(() => new AuditService())    // created on the first IAuditable call
+    .Build<IAccount, IAuditable>();
+
+account.Deposit(100);
+var entries = ((IAuditable)account).Entries;
+
+// Or one target, chosen for each call.
+IAccount routed = Stunt.For<IAccount>()
+    .AddBehavior(TargetBehavior.Route(call => useReplica ? replica : primary))
+    .ToObject();
+```
+
+</div>
+    <div class="tab-pane" id="feature-di" role="tabpanel" aria-labelledby="feature-tab-di" tabindex="0">
+
+```csharp
+services.AddScoped<IOrders, SealedOrders>();
+
+// Every IOrders the container resolves runs these behaviors, then the SealedOrders it created.
+services.Decorate<IOrders>(stunt => stunt
+    .AddBehavior<AuditBehavior>()                   // resolved or created by the container
+    .AddBehavior(new CacheBehavior().When(AppliesTo.Methods)));
+
+// A service without an implementation: its behaviors answer the calls.
+services.AddStunt<IInventoryClient>(ServiceLifetime.Singleton, stunt => stunt
+    .AddBehavior<RpcChannelBehavior>());
+```
+
+</div>
+  </div>
+</div>
+
 <h2 class="stunts-section-title">What you get</h2>
 <div class="stunts-cards">
   <a class="stunts-card" href="{{site.basepath}}/guide/generation/">
@@ -133,13 +254,29 @@ services.GetService(typeof(string));    // null
     <span class="stunts-card-title"><i class="bi bi-diagram-3" aria-hidden="true"></i>Behavior pipeline</span>
     <span class="stunts-card-note">A chain of responsibility you configure with lambdas or reusable IStuntBehavior classes.</span>
   </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/behaviors/#scoping-behaviors">
+    <span class="stunts-card-title"><i class="bi bi-funnel" aria-hidden="true"></i>Scoped behaviors</span>
+    <span class="stunts-card-note">Limit any behavior to methods, properties, events, awaitables, a contract or an attribute with When and AppliesTo.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/behaviors/#asynchronous-members">
+    <span class="stunts-card-title"><i class="bi bi-hourglass-split" aria-hidden="true"></i>Async and streams</span>
+    <span class="stunts-card-note">Act on the settled result of a Task, await before each attempt, retry it, and intercept IAsyncEnumerable&lt;T&gt; step by step.</span>
+  </a>
   <a class="stunts-card" href="{{site.basepath}}/guide/built-in/">
     <span class="stunts-card-title"><i class="bi bi-boxes" aria-hidden="true"></i>Built-in behaviors</span>
     <span class="stunts-card-note">Default values, equality, recording, exception mapping, property change notifications, forwarding and mixins.</span>
   </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/creating/#composing-mixins">
+    <span class="stunts-card-title"><i class="bi bi-puzzle" aria-hidden="true"></i>Mixins and targets</span>
+    <span class="stunts-card-note">Build one object from several implementations, forward to a target created on first use, or choose it for each call.</span>
+  </a>
   <a class="stunts-card" href="{{site.basepath}}/guide/extensions/">
     <span class="stunts-card-title"><i class="bi bi-plug" aria-hidden="true"></i>Production behaviors</span>
     <span class="stunts-card-note">Logging, metrics and tracing, caching, synchronization, data annotations and guards, in Stunts.Extensions.</span>
+  </a>
+  <a class="stunts-card" href="{{site.basepath}}/guide/dependency-injection/">
+    <span class="stunts-card-title"><i class="bi bi-diagram-2" aria-hidden="true"></i>Microsoft DI</span>
+    <span class="stunts-card-note">Decorate the services of a container with behaviors, keyed ones included, or register a service that behaviors implement.</span>
   </a>
   <a class="stunts-card" href="{{site.basepath}}/guide/factories/">
     <span class="stunts-card-title"><i class="bi bi-tools" aria-hidden="true"></i>Your own API</span>
