@@ -593,8 +593,9 @@ packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.Com
 The `Stunts` package has `lib` (`netstandard2.0`, `net8.0` and `net9.0`), `analyzers/dotnet`, `tools/5.0`,
 `build/netstandard2.0` (`Stunts.props`, `Stunts.targets`, `Stunts.Version.props`,
 `Stunt.StaticFactory.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
-`Stunt.vb`, see "The Stunt API and transitive consumers"), and `contentFiles` for `Stunt.cs` and
-`Stunt.vb`. NuGet imports `buildTransitive` for direct references too when the package has it. NuGetizer packs every `None` item of
+`Stunt.vb`, see "The Stunt API and transitive consumers"), `contentFiles` for `Stunt.cs` and
+`Stunt.vb`, and `skills/stunts` (`skills/stunts/SKILL.md` and `references/` at the repo root,
+packed via NuGetizer's `<PackageSkill>` and directly installable from the repo via `npx skills`). NuGet imports `buildTransitive` for direct references too when the package has it. NuGetizer packs every `None` item of
 a packaging project, at the package root unless it has a `PackFolder`, and the NoTargets SDK makes
 every file of the folder a `None` item: `Stunts.Package.msbuildproj` updates them instead of
 including them again. The `netstandard2.0` polyfill packages of `Stunts.csproj` are dependencies

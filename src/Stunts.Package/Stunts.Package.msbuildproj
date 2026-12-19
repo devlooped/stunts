@@ -26,6 +26,7 @@ The proxy behavior is configured in code using what we call a behavior pipeline.
     <None Update="Stunt.cs;Stunt.vb" PackFolder="buildTransitive\netstandard2.0" />
     <None Update="Stunt.StaticFactory.cs;Stunts.props;Stunts.targets" PackFolder="build\netstandard2.0" />
     <PackageFile Include="Stunt.StaticFactory.cs;Stunts.props;Stunts.targets" PackFolder="buildTransitive\netstandard2.0" />
+    <PackageSkill Include="..\..\skills\stunts\SKILL.md" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Update="NuGetizer" Version="$(DogfoodingVersion)" Visible="false" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\nugetizer\bin\')" />
