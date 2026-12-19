@@ -1,5 +1,60 @@
 # Changelog
 
+## [v1.0.0-rc.1](https://github.com/devlooped/stunts/tree/v1.0.0-rc.1) (2026-12-19)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc...v1.0.0-rc.1)
+
+:sparkles: Implemented enhancements:
+
+- Add cache and memoization behaviors [\#267](https://github.com/devlooped/stunts/issues/267)
+- Bundle Agent Skill in Stunts package and bump NuGetizer to 1.6.0 [\#449](https://github.com/devlooped/stunts/pull/449) (@kzu)
+- Add Stunts.DependencyInjection for decorating Microsoft DI services [\#445](https://github.com/devlooped/stunts/pull/445) (@kzu)
+- Make SynchronizedBehavior wait for its lock without blocking [\#444](https://github.com/devlooped/stunts/pull/444) (@kzu)
+- Add composable behavior scoping via When and AppliesTo [\#443](https://github.com/devlooped/stunts/pull/443) (@kzu)
+- Add MixinBehavior, StuntBuilder.Mixin, and TargetBehavior routing and disposal lifecycle [\#442](https://github.com/devlooped/stunts/pull/442) (@kzu)
+- Add ProceedAround for async work around each attempt [\#441](https://github.com/devlooped/stunts/pull/441) (@kzu)
+- Intercept async stream enumeration [\#440](https://github.com/devlooped/stunts/pull/440) (@kzu)
+- Expose the declaring contract on stunt invocations [\#439](https://github.com/devlooped/stunts/pull/439) (@kzu)
+- Add WithReturnValue and WithArguments invocation helpers [\#438](https://github.com/devlooped/stunts/pull/438) (@kzu)
+- Return Ref from Ref.Create\(Type, object?\) [\#435](https://github.com/devlooped/stunts/pull/435) (@kzu)
+- Pin runtime AssemblyVersion to 1.0.0.0 across 1.x [\#432](https://github.com/devlooped/stunts/pull/432) (@kzu)
+- Document and hide ref-struct holder infrastructure members [\#431](https://github.com/devlooped/stunts/pull/431) (@kzu)
+- Close Argument record hierarchy to external assemblies [\#426](https://github.com/devlooped/stunts/pull/426) (@kzu)
+- Document 1.0.0-rc migration, release review behavior updates, and extend Native AOT checks [\#417](https://github.com/devlooped/stunts/pull/417) (@kzu)
+- Simplify behavior continuations and protect parameter identity [\#411](https://github.com/devlooped/stunts/pull/411) (@kzu)
+- Add regression tests for Stunts 1.0 release blockers [\#410](https://github.com/devlooped/stunts/pull/410) (@kzu)
+- Add CacheBehavior for caching and memoization [\#408](https://github.com/devlooped/stunts/pull/408) (@kzu)
+
+:bug: Fixed bugs:
+
+- Unify argument binding, strict Get\<T\>, generator GetNullable\<T\> reads, and conversion errors [\#434](https://github.com/devlooped/stunts/pull/434) (@kzu)
+- Preserve behavior instances in Stunt.For\<T\>\(\) without cloning [\#433](https://github.com/devlooped/stunts/pull/433) (@kzu)
+- Avoid ThreadPool starvation in ProceedSettlementTests concurrency cases [\#430](https://github.com/devlooped/stunts/pull/430) (@kzu)
+- Unify MethodReturn.Outputs and dynamic write-back on writable OutputIndices [\#429](https://github.com/devlooped/stunts/pull/429) (@kzu)
+- Emit explicit implementations for added interfaces over non-overridable base members [\#428](https://github.com/devlooped/stunts/pull/428) (@kzu)
+- Reject null argument collection in MethodInvocation.CreateValueReturn [\#427](https://github.com/devlooped/stunts/pull/427) (@kzu)
+- Settle every Proceed call and preserve selected attempt outputs [\#425](https://github.com/devlooped/stunts/pull/425) (@kzu)
+- Pin Stunts.Extensions Microsoft.Extensions dependencies to 10.0.0 [\#424](https://github.com/devlooped/stunts/pull/424) (@kzu)
+- Implement cross-kind colliding interface members explicitly [\#423](https://github.com/devlooped/stunts/pull/423) (@kzu)
+- Return pipeline failures from next instead of throwing [\#422](https://github.com/devlooped/stunts/pull/422) (@kzu)
+- Fix non-deterministic array fingerprinting in StuntFingerprint [\#418](https://github.com/devlooped/stunts/pull/418) (@kzu)
+- Scope construction seeding and fix runtime invocation, recording, and output helpers [\#416](https://github.com/devlooped/stunts/pull/416) (@kzu)
+- Preserve async outcomes, retry outputs, and opt-in observability arguments [\#415](https://github.com/devlooped/stunts/pull/415) (@kzu)
+- Support init-only accessors and required-member struct defaults [\#414](https://github.com/devlooped/stunts/pull/414) (@kzu)
+- Honor selected delegate target in compiled and dynamic stunts [\#413](https://github.com/devlooped/stunts/pull/413) (@kzu)
+- Preserve managed references in generated stunts [\#412](https://github.com/devlooped/stunts/pull/412) (@kzu)
+- Emit TargetBehavior forwarding for held interface and abstract members [\#409](https://github.com/devlooped/stunts/pull/409) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- Show scoping, async, streams, mixins and DI on the site home page [\#448](https://github.com/devlooped/stunts/pull/448) (@kzu)
+- Expand Native AOT acceptance coverage for 1.0 behaviors [\#447](https://github.com/devlooped/stunts/pull/447) (@kzu)
+- Make the docs read as written once after the 1.x feature slices [\#446](https://github.com/devlooped/stunts/pull/446) (@kzu)
+- Avoid CS8619 in generated AOT Task\<T\> default registrations [\#437](https://github.com/devlooped/stunts/pull/437) (@kzu)
+- Document 1.0 compatibility promise, migration guide, and runtime contracts [\#436](https://github.com/devlooped/stunts/pull/436) (@kzu)
+- Stop packing and publishing ManualStunts [\#403](https://github.com/devlooped/stunts/pull/403) (@kzu)
+- Bump files with dotnet-file sync [\#400](https://github.com/devlooped/stunts/pull/400) (@kzu)
+
 ## [v1.0.0-rc](https://github.com/devlooped/stunts/tree/v1.0.0-rc) (2026-12-15)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.9...v1.0.0-rc)
