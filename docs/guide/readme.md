@@ -119,6 +119,16 @@ calc.Add(2, 3); // 0
 | [Stunts.DependencyInjection](https://www.nuget.org/packages/Stunts.DependencyInjection) | [Decorate services and register targetless proxies](dependency-injection.md) in Microsoft DI. |
 | [Stunts.DynamicProxy](https://www.nuget.org/packages/Stunts.DynamicProxy) | Run-time proxies on Castle.Core, for Visual Basic and projects that can't use compile-time stunts. |
 
+## Agent skill
+
+The `Stunts` package bundles an [Agent Skill](https://agentskills.io/) (`skills/stunts/SKILL.md`)
+covering stunt creation, the behavior pipeline, built-in and extension behaviors, Microsoft DI,
+Native AOT, and diagnostics. You can also install it directly from the repository:
+
+```bash
+npx skills add devlooped/stunts
+```
+
 ## Next
 
 - [Creating stunts](creating.md): `Stunt.Of`, `Stunt.For`, `Stunt.Get` and `Stunt.Builder`, for interfaces, classes and delegates.
