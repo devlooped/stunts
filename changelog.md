@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.0.0-rc.3](https://github.com/devlooped/stunts/tree/v1.0.0-rc.3) (2026-12-21)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.2...v1.0.0-rc.3)
+
+:sparkles: Implemented enhancements:
+
+- Defer StuntRegistrations via lazy type-set hash resolvers [\#455](https://github.com/devlooped/stunts/pull/455) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- Bump files with dotnet-file sync [\#450](https://github.com/devlooped/stunts/pull/450) (@kzu)
+
 ## [v1.0.0-rc.2](https://github.com/devlooped/stunts/tree/v1.0.0-rc.2) (2026-12-21)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.1...v1.0.0-rc.2)
