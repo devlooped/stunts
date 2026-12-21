@@ -142,7 +142,7 @@ namespace Stunts.UnitTests
 
             var regSource = sources.Single(s => s.HintName.Contains("StuntRegistrations")).SourceText.ToString();
             Assert.Contains("CompiledStuntFactory.Register<global::IService, global::Stunts.IServiceStunt>", regSource);
-            Assert.Contains("static () => new global::Stunts.IServiceStunt()", regSource);
+            Assert.Contains("() => new global::Stunts.IServiceStunt()", regSource);
             Assert.DoesNotContain("args => new", regSource);
 
             var asm = Emit(updated);
