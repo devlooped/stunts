@@ -41,7 +41,8 @@ some of them are hidden from IntelliSense, which doesn't change that.
 The members that generated code calls are hidden from the editor
 (`[EditorBrowsable(EditorBrowsableState.Never)]`): `AsyncRegistry`, `BehaviorPipeline.CreatePending`,
 `BehaviorPipeline.Materialize(behaviors, clone)`, `BehaviorPipeline.TryGetDirectTarget`,
-`CompiledStuntFactory.TryCreateStunt`, `MethodInvocation.WithContract`, `Ref.SkipInit`,
+`CompiledStuntFactory.RegisterResolver`, `CompiledStuntFactory.TryCreateStunt`,
+`MethodInvocation.WithContract`, `Ref.SkipInit`,
 `Ref.ThrowIfAliased`, and the constructors, `Invalidate` and `Value` of the ref-struct holders `StructRef<T>`, `SpanRef<T>` and
 `ReadOnlySpanRef<T>`, among others.
 

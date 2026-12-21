@@ -1425,6 +1425,187 @@ public class BaseTypeInternalCtor
             Assert.Empty(diagnostics);
         }
 
+        [Fact]
+        public void LazyRegistration_UsesBucketedResolversAtScale()
+        {
+            var interfaces = string.Join("\n", Enumerable.Range(0, 40).Select(i => $"public interface IScale{i} {{ int Value(); }}"));
+            var calls = string.Join("\n", Enumerable.Range(0, 40).Select(i => $"    public static IScale{i} Create{i}() => Stunt.Of<IScale{i}>();"));
+
+            var (diagnostics, compilation) = GetGeneratedOutput($$"""
+                using Stunts;
+                {{interfaces}}
+                public static class ScaleTest
+                {
+                {{calls}}
+                }
+                """);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            var registration = string.Join("\n", compilation.SyntaxTrees
+                .Select(tree => tree.ToString())
+                .Where(text => text.Contains("class StuntRegistrations")));
+
+            Assert.Contains("CompiledStuntFactory.RegisterResolver(", registration);
+            Assert.Contains("static class B", registration);
+            // Initialize() only registers the lazy resolver and never eagerly calls Register(...).
+            var initStart = registration.IndexOf("internal static void Initialize()", StringComparison.Ordinal);
+            var initEnd = registration.IndexOf("}", initStart, StringComparison.Ordinal);
+            var initBody = registration.Substring(initStart, initEnd - initStart);
+            Assert.Contains("RegisterResolver(", initBody);
+            Assert.DoesNotContain("CompiledStuntFactory.Register(", initBody);
+
+            var assembly = compilation.Emit(false);
+            var factory = new CompiledStuntFactory();
+            for (var i = 0; i < 40; i++)
+            {
+                var iface = assembly.GetType("IScale" + i)!;
+                var stunt = factory.CreateStunt(assembly, iface, Type.EmptyTypes, Array.Empty<object>());
+                Assert.True(iface.IsInstanceOfType(stunt));
+                Assert.IsAssignableFrom<IStunt>(stunt);
+            }
+        }
+
+        [Fact]
+        public void LazyRegistration_DoesNotLoadUnusedDependencyAssembly()
+        {
+            var depCompilation = CSharpCompilation.Create(
+                "LazyUnusedDependency",
+                new[] { CSharpSyntaxTree.ParseText("namespace LazyDep { public interface IUnusedContract { int Value(); } }") },
+                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) },
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            using var depStream = new MemoryStream();
+            depCompilation.Emit(depStream).AssertSuccess();
+            var depBytes = depStream.ToArray();
+
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using Stunts;
+                public interface IUsedContract { int Value(); }
+                public static class LazyLoadTest
+                {
+                    public static IUsedContract Used() => Stunt.Of<IUsedContract>();
+                    public static LazyDep.IUnusedContract Unused() => Stunt.Of<LazyDep.IUnusedContract>();
+                }
+                """, references: new[] { MetadataReference.CreateFromImage(depBytes) });
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            var depLoadCount = 0;
+            ResolveEventHandler resolve = (_, args) =>
+            {
+                if (new AssemblyName(args.Name).Name == "LazyUnusedDependency")
+                {
+                    depLoadCount++;
+                    return Assembly.Load(depBytes);
+                }
+                return null;
+            };
+
+            AppDomain.CurrentDomain.AssemblyResolve += resolve;
+            try
+            {
+                var assembly = compilation.Emit(false);
+                var test = assembly.GetType("LazyLoadTest")!;
+
+                // Running module initializer and instantiating IUsedContract must never load LazyUnusedDependency.
+                var used = Assert.IsAssignableFrom<IStunt>(test.GetMethod("Used")!.Invoke(null, null));
+                Assert.NotNull(used);
+                Assert.Equal(0, depLoadCount);
+
+                // Requesting IUnusedContract triggers lazy resolution and loads LazyUnusedDependency on demand.
+                var unused = Assert.IsAssignableFrom<IStunt>(test.GetMethod("Unused")!.Invoke(null, null));
+                Assert.NotNull(unused);
+                Assert.True(depLoadCount > 0);
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.AssemblyResolve -= resolve;
+            }
+        }
+
+        [Fact]
+        public void LazyRegistration_MatchesComplexTypeHashesAcrossCompileAndRuntime()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System;
+                using System.Collections.Generic;
+                using Stunts;
+
+                public interface IGlobalContract { int Id { get; } }
+
+                namespace ComplexHashes
+                {
+                    public partial class Outer
+                    {
+                        public class Mid
+                        {
+                            public interface ILeaf { void Run(); }
+                        }
+
+                        class Hidden { public virtual int Value() => 7; }
+                        public static object CreateHidden() => Stunt.Of<Hidden>();
+                    }
+
+                    public class OuterGeneric<T>
+                    {
+                        public interface INested { T Get(); }
+                    }
+
+                    public class OuterGeneric<T1, T2>
+                    {
+                        public interface INestedGeneric<T3> { (T1, T2, T3) Tuple(); }
+                    }
+
+                    public static class Test
+                    {
+                        public static object Global() => Stunt.Of<IGlobalContract>();
+                        public static object DeepNested() => Stunt.Of<Outer.Mid.ILeaf>();
+                        public static object GenericDict() => Stunt.Of<IDictionary<string, int>>();
+                        public static object NestedInGeneric() => Stunt.Of<OuterGeneric<int>.INested>();
+                        public static object NestedGenericInGeneric() => Stunt.Of<OuterGeneric<int, string>.INestedGeneric<bool>>();
+                        public static object SzArray() => Stunt.Of<IList<int[]>>();
+                        public static object MultiDimArray() => Stunt.Of<IList<int[,]>>();
+                        public static object JaggedArray() => Stunt.Of<IList<int[][]>>();
+                        public static object JaggedOfMultiDim() => Stunt.Of<IList<int[][,]>>();
+                        public static object MultiDimOfJagged() => Stunt.Of<IList<int[,][]>>();
+                        public static object NullableValue() => Stunt.Of<IList<int?>>();
+                        public static object NullableRef() => Stunt.Of<IList<string?>>();
+                        public static object DynamicArg() => Stunt.Of<Func<dynamic, int>>(x => 1);
+                        public static object NativeInt() => Stunt.Of<IList<nint>>();
+                        public static object NativeUInt() => Stunt.Of<IList<nuint>>();
+                        public static object LongTuple() => Stunt.Of<IList<(int, int, int, int, int, int, int, int)>>();
+                        public static object MultiInterface() => Stunt.Of<IDisposable, IComparable>();
+                        public static object DelegateStunt() => Stunt.Of<Func<int, string>>(x => x.ToString());
+                    }
+                }
+                """);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            var assembly = compilation.Emit(false);
+            var test = assembly.GetType("ComplexHashes.Test")!;
+            foreach (var method in test.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            {
+                var created = method.Invoke(null, null);
+                Assert.NotNull(created);
+                var stunt = created is Delegate d ? d.Target : created;
+                Assert.IsAssignableFrom<IStunt>(stunt);
+            }
+
+            var outer = assembly.GetType("ComplexHashes.Outer")!;
+            Assert.IsAssignableFrom<IStunt>(outer.GetMethod("CreateHidden")!.Invoke(null, null));
+
+            // Order-insensitive multi-interface lookup via CompiledStuntFactory directly.
+            var factory = new CompiledStuntFactory();
+            var reversed = factory.CreateStunt(assembly, typeof(IComparable), new[] { typeof(IDisposable) }, Array.Empty<object>());
+            Assert.IsAssignableFrom<IDisposable>(reversed);
+            Assert.IsAssignableFrom<IComparable>(reversed);
+        }
+
         static (ImmutableArray<Diagnostic>, Compilation) GetGeneratedOutput(string source, string[] additionalSources = null, [CallerMemberName] string? test = null, string aotProperty = null, bool aotEnabled = true,
             LanguageVersion languageVersion = LanguageVersion.Latest, MetadataReference[] references = null, ISourceGenerator[] generators = null)
         {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -43,8 +44,8 @@ namespace Stunts
     }
 
     /// <summary>
-    /// Emits the module initializer that registers the typed factories of generated stunts
-    /// with the <c>CompiledStuntFactory</c>, and the stunt definitions of the externally visible
+    /// Emits the module initializer that registers lazy type-set resolvers with the
+    /// <c>CompiledStuntFactory</c>, and the stunt definitions of the externally visible
     /// generic wrappers so referencing projects can close them. A generator with its own
     /// generator attribute adds the <see cref="StuntClosure.GeneratedSuffix"/> to the names
     /// it emits and registers under its <see cref="StuntClosure.GeneratorName"/>, so it can
@@ -62,7 +63,46 @@ namespace Stunts
         static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
             .WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions & ~SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-        const int BatchSize = 256;
+        const int DirectSwitchThreshold = 32;
+        const int TargetPerBucket = 24;
+        const int MinBuckets = 16;
+        const int MaxBuckets = 512;
+
+        readonly struct ConstructorSpec
+        {
+            public ConstructorSpec(string parameterTypes, string body)
+                => (ParameterTypes, Body) = (parameterTypes, body);
+
+            public string ParameterTypes { get; }
+
+            public string Body { get; }
+        }
+
+        readonly struct RegistrationEntry
+        {
+            public RegistrationEntry(string requester, ulong hash, string prefix, ConstructorSpec[] constructors)
+                => (Requester, Hash, Prefix, Constructors, GenericStuntName, DirectCall) = (requester, hash, prefix, constructors, null, null);
+
+            public RegistrationEntry(string requester, ulong hash, string genericPrefix, string genericStuntName)
+                => (Requester, Hash, Prefix, Constructors, GenericStuntName, DirectCall) = (requester, hash, genericPrefix, null, genericStuntName, null);
+
+            public RegistrationEntry(string requester, ulong hash, string directCall)
+                => (Requester, Hash, Prefix, Constructors, GenericStuntName, DirectCall) = (requester, hash, null, null, null, directCall);
+
+            public string Requester { get; }
+
+            public ulong Hash { get; }
+
+            public string? Prefix { get; }
+
+            public ConstructorSpec[]? Constructors { get; }
+
+            public string? GenericStuntName { get; }
+
+            public string? DirectCall { get; }
+
+            public bool IsDirectCall => DirectCall != null;
+        }
 
         /// <summary>
         /// Adds the registration of each stunt, nesting forwarders in the containing types
@@ -76,7 +116,7 @@ namespace Stunts
             var options = (CSharpParseOptions)context.ParseOptions;
             var assemblyName = context.Compilation.Assembly.Name;
             var canRegisterGeneric = SupportsGenericRegister(context.Compilation);
-            var statements = new List<string>(stunts.Count);
+            var entries = new List<RegistrationEntry>(stunts.Count);
             var fast = new List<GeneratedStunt>(stunts.Count);
             var slow = new List<GeneratedStunt>();
             // The default generator keeps the overloads without a generator name.
@@ -98,23 +138,23 @@ namespace Stunts
 
             if (fast.Count >= 32)
             {
-                var slots = new List<string>?[fast.Count];
+                var slots = new List<RegistrationEntry>?[fast.Count];
                 var parallel = new ParallelOptions { CancellationToken = context.CancellationToken };
                 Parallel.For(0, fast.Count, parallel, index =>
-                    slots[index] = Statements(context.Compilation, null, fast[index], assemblyName, generator, canRegisterGeneric, typeNames, requiredMembers));
+                    slots[index] = Entries(context.Compilation, null, fast[index], assemblyName, generator, canRegisterGeneric, useSharedAssembly: true, typeNames, requiredMembers));
 
                 for (var index = 0; index < slots.Length; index++)
                 {
-                    if (slots[index] is List<string> list)
-                        statements.AddRange(list);
+                    if (slots[index] is List<RegistrationEntry> list)
+                        entries.AddRange(list);
                 }
             }
             else
             {
                 for (var index = 0; index < fast.Count; index++)
                 {
-                    if (Statements(context.Compilation, null, fast[index], assemblyName, generator, canRegisterGeneric, typeNames, requiredMembers) is List<string> list)
-                        statements.AddRange(list);
+                    if (Entries(context.Compilation, null, fast[index], assemblyName, generator, canRegisterGeneric, useSharedAssembly: true, typeNames, requiredMembers) is List<RegistrationEntry> list)
+                        entries.AddRange(list);
                 }
             }
 
@@ -125,15 +165,15 @@ namespace Stunts
                     : SyntaxTree(stunt.Syntax, options));
                 var compilation = context.Compilation.AddSyntaxTrees(trees.Values);
                 for (var index = 0; index < slow.Count; index++)
-                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, canRegisterGeneric, statements,
+                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, canRegisterGeneric, entries,
                         closure.GeneratedSuffix.Length == 0 ? "__RegisterStunt" + index : $"__RegisterStunt{closure.GeneratedSuffix}_{index}",
                         typeNames, requiredMembers);
             }
 
-            if (statements.Count == 0)
+            if (entries.Count == 0)
                 return null;
 
-            return RegistrationText(context, ClassName(closure), statements);
+            return RegistrationText(context, ClassName(closure), assemblyName, generator, entries);
         }
 
         /// <summary>The name of the class that registers the stunts of a generator, in <c>Stunts.Generated</c>.</summary>
@@ -175,7 +215,7 @@ namespace Stunts
             string assemblyName,
             string generator,
             bool canRegisterGeneric,
-            List<string> target,
+            List<RegistrationEntry> target,
             string method,
             ConcurrentDictionary<ITypeSymbol, string> typeNames,
             ConcurrentDictionary<INamedTypeSymbol, bool> requiredMembers)
@@ -187,23 +227,24 @@ namespace Stunts
                 compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol symbol)
                 return;
 
-            var statements = Statements(compilation, symbol, stunt, assemblyName, generator, canRegisterGeneric, typeNames, requiredMembers);
-            if (statements == null || statements.Count == 0)
+            var containers = declaration.Ancestors().OfType<TypeDeclarationSyntax>().ToArray();
+            var generatedEntries = Entries(compilation, symbol, stunt, assemblyName, generator, canRegisterGeneric, useSharedAssembly: containers.Length == 0, typeNames, requiredMembers);
+            if (generatedEntries == null || generatedEntries.Count == 0)
                 return;
 
-            var containers = declaration.Ancestors().OfType<TypeDeclarationSyntax>().ToArray();
             if (containers.Length == 0)
             {
-                target.AddRange(statements);
+                target.AddRange(generatedEntries);
                 return;
             }
 
+            var body = string.Join(" ", generatedEntries.Select(static e => FormatLambdaRegister(e) + ";"));
             var updated = root.ReplaceNodes(containers, (original, rewritten) =>
             {
                 var inner = Array.IndexOf(containers, original) - 1;
                 var member = inner < 0
-                    ? $"internal static void {method}() {{ {string.Join(" ", statements)} }}"
-                    : $"internal static void {method}() => {containers[inner].Identifier.ValueText}.{method}();";
+                    ? $"[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] internal static void {method}() {{ {body} }}"
+                    : $"[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] internal static void {method}() => {containers[inner].Identifier.ValueText}.{method}();";
                 // Cached stunts are written without re-emitting, so the member brings its own line break.
                 return rewritten.AddMembers(((MemberDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration(member, options: (CSharpParseOptions)context.ParseOptions)!)
                     .WithLeadingTrivia(SyntaxFactory.LineFeed));
@@ -215,45 +256,136 @@ namespace Stunts
             while (outermost.ContainingType != null)
                 outermost = outermost.ContainingType;
 
-            target.Add(FormatType(outermost, typeNames) + "." + method + "();");
+            var call = FormatType(outermost, typeNames) + "." + method + "()";
+            var hash = generatedEntries[0].Hash;
+            for (var i = 0; i < generatedEntries.Count; i++)
+                target.Add(new RegistrationEntry(generatedEntries[i].Requester, hash, call));
         }
 
-        static string RegistrationText(ProcessorContext context, string className, List<string> statements)
+        static string FormatLambdaRegister(RegistrationEntry entry)
         {
-            var code = new StringBuilder(statements.Count * 220 + 512)
+            var sb = new StringBuilder(256);
+            sb.Append(entry.Prefix);
+            var ctors = entry.Constructors!;
+            for (var i = 0; i < ctors.Length; i++)
+            {
+                if (i > 0)
+                    sb.Append(", ");
+                sb.Append("new global::Stunts.StuntConstructor(")
+                    .Append(ctors[i].ParameterTypes)
+                    .Append(", args => ")
+                    .Append(ctors[i].Body)
+                    .Append(')');
+            }
+            sb.Append(')');
+            return sb.ToString();
+        }
+
+        static string RegistrationText(
+            ProcessorContext context,
+            string className,
+            string assemblyName,
+            string generator,
+            List<RegistrationEntry> entries)
+        {
+            // Group entries by requesting assembly (current assembly first, then sorted by name).
+            var byRequester = new Dictionary<string, List<RegistrationEntry>>(StringComparer.Ordinal);
+            var hasSelf = false;
+            var needsNoInlining = false;
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (entry.Requester == assemblyName)
+                    hasSelf = true;
+                if (!entry.IsDirectCall)
+                    needsNoInlining = true;
+
+                if (!byRequester.TryGetValue(entry.Requester, out var list))
+                    byRequester.Add(entry.Requester, list = new List<RegistrationEntry>());
+                list.Add(entry);
+            }
+
+            var groups = new List<(string Requester, List<RegistrationEntry> Entries)>(byRequester.Count);
+            if (byRequester.TryGetValue(assemblyName, out var selfEntries))
+                groups.Add((assemblyName, selfEntries));
+
+            var otherRequesters = new List<string>(byRequester.Count);
+            foreach (var requester in byRequester.Keys)
+            {
+                if (requester != assemblyName)
+                    otherRequesters.Add(requester);
+            }
+            otherRequesters.Sort(StringComparer.Ordinal);
+            for (var i = 0; i < otherRequesters.Count; i++)
+                groups.Add((otherRequesters[i], byRequester[otherRequesters[i]]));
+
+            if (!needsNoInlining)
+            {
+                for (var i = 0; i < groups.Count; i++)
+                {
+                    if (groups[i].Entries.Count > DirectSwitchThreshold)
+                    {
+                        needsNoInlining = true;
+                        break;
+                    }
+                }
+            }
+
+            var code = new StringBuilder(entries.Count * 240 + 1024)
                 .Append("// <auto-generated />\n")
                 .Append("#nullable disable\n")
-                .Append("#pragma warning disable CA2255\n")
-                .Append("namespace Stunts.Generated\n")
+                .Append("#pragma warning disable CA2255\n");
+
+            if (needsNoInlining)
+            {
+                code.Append("using __MI = global::System.Runtime.CompilerServices.MethodImplAttribute;\n")
+                    .Append("using __MO = global::System.Runtime.CompilerServices.MethodImplOptions;\n");
+            }
+
+            code.Append("namespace Stunts.Generated\n")
                 .Append("{\n")
                 .Append("    static partial class ").Append(className).Append('\n')
-                .Append("    {\n")
-                .Append("        [global::System.Runtime.CompilerServices.ModuleInitializer]\n")
+                .Append("    {\n");
+
+            if (hasSelf)
+                code.Append("        static readonly global::System.Reflection.Assembly Assembly = typeof(").Append(className).Append(").Assembly;\n\n");
+
+            code.Append("        [global::System.Runtime.CompilerServices.ModuleInitializer]\n")
                 .Append("        internal static void Initialize()\n")
                 .Append("        {\n");
 
-            if (statements.Count <= BatchSize)
+            for (var g = 0; g < groups.Count; g++)
             {
-                AppendBatchBody(code, className, statements, 0, statements.Count);
-                code.Append("        }\n");
-            }
-            else
-            {
-                var batches = (statements.Count + BatchSize - 1) / BatchSize;
-                for (var batch = 0; batch < batches; batch++)
-                    code.Append("            Initialize").Append(batch).Append("();\n");
-                code.Append("        }\n");
+                var resolveName = groups.Count == 1 ? "Resolve" : "Resolve" + g;
+                var requesterArg = groups[g].Requester == assemblyName
+                    ? "Assembly"
+                    : SymbolDisplay.FormatLiteral(groups[g].Requester, true);
 
-                for (var batch = 0; batch < batches; batch++)
+                code.Append("            global::Stunts.CompiledStuntFactory.RegisterResolver(")
+                    .Append(generator)
+                    .Append(requesterArg)
+                    .Append(", ")
+                    .Append(resolveName)
+                    .Append(");\n");
+            }
+
+            code.Append("        }\n");
+
+            var helperIndex = 0;
+            var ctorIndex = 0;
+            for (var g = 0; g < groups.Count; g++)
+            {
+                var resolveName = groups.Count == 1 ? "Resolve" : "Resolve" + g;
+                var groupEntries = groups[g].Entries;
+
+                if (groupEntries.Count <= DirectSwitchThreshold)
                 {
-                    code.Append('\n')
-                        .Append("        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]\n")
-                        .Append("        static void Initialize").Append(batch).Append("()\n")
-                        .Append("        {\n");
-                    var start = batch * BatchSize;
-                    var end = Math.Min(start + BatchSize, statements.Count);
-                    AppendBatchBody(code, className, statements, start, end);
-                    code.Append("        }\n");
+                    AppendDirectResolve(code, resolveName, groupEntries, ref helperIndex, ref ctorIndex);
+                }
+                else
+                {
+                    var bucketPrefix = groups.Count == 1 ? "B" : "G" + g + "B";
+                    AppendBucketedResolve(code, resolveName, bucketPrefix, groupEntries);
                 }
             }
 
@@ -269,25 +401,219 @@ namespace Stunts
             return code.ToString();
         }
 
-        const string SelfAssemblyToken = "__stunt_asm";
-
-        static void AppendBatchBody(StringBuilder code, string className, List<string> statements, int start, int end)
+        static void AppendDirectResolve(StringBuilder code, string resolveName, List<RegistrationEntry> entries, ref int helperIndex, ref int ctorIndex)
         {
-            var usesSelfAssembly = false;
-            for (var i = start; i < end; i++)
+            var helpers = new List<(string Name, RegistrationEntry Entry)>();
+            var cases = GroupByHash(entries);
+
+            code.Append('\n')
+                .Append("        static void ").Append(resolveName).Append("(ulong hash)\n")
+                .Append("        {\n");
+
+            if (cases.Count == 1)
             {
-                if (statements[i].IndexOf(SelfAssemblyToken, StringComparison.Ordinal) >= 0)
+                code.Append("            if (hash == 0x").Append(cases[0].Hash.ToString("X16", CultureInfo.InvariantCulture)).Append("UL)\n")
+                    .Append("            {\n");
+                AppendCaseCalls(code, "                ", cases[0].Items, helpers, ref helperIndex);
+                code.Append("            }\n");
+            }
+            else
+            {
+                code.Append("            switch (hash)\n")
+                    .Append("            {\n");
+                for (var c = 0; c < cases.Count; c++)
                 {
-                    usesSelfAssembly = true;
-                    break;
+                    code.Append("                case 0x").Append(cases[c].Hash.ToString("X16", CultureInfo.InvariantCulture)).Append("UL: ");
+                    AppendInlineCaseCalls(code, cases[c].Items, helpers, ref helperIndex);
+                    code.Append(" break;\n");
+                }
+                code.Append("            }\n");
+            }
+
+            code.Append("        }\n");
+
+            for (var i = 0; i < helpers.Count; i++)
+                AppendRegisterHelper(code, "        ", helpers[i].Name, helpers[i].Entry, ref ctorIndex);
+        }
+
+        static void AppendBucketedResolve(StringBuilder code, string resolveName, string bucketPrefix, List<RegistrationEntry> entries)
+        {
+            var buckets = MinBuckets;
+            while (buckets < MaxBuckets && entries.Count / buckets > TargetPerBucket)
+                buckets <<= 1;
+
+            var mask = (ulong)(buckets - 1);
+            var partitioned = new List<RegistrationEntry>?[buckets];
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var bucket = (int)(entries[i].Hash & mask);
+                (partitioned[bucket] ??= new List<RegistrationEntry>()).Add(entries[i]);
+            }
+
+            code.Append('\n')
+                .Append("        static void ").Append(resolveName).Append("(ulong hash)\n")
+                .Append("        {\n")
+                .Append("            switch ((int)(hash & ").Append(mask).Append("UL))\n")
+                .Append("            {\n");
+
+            for (var b = 0; b < buckets; b++)
+            {
+                if (partitioned[b] != null)
+                    code.Append("                case ").Append(b).Append(": ").Append(bucketPrefix).Append(b).Append(".Resolve(hash); break;\n");
+            }
+
+            code.Append("            }\n")
+                .Append("        }\n");
+
+            for (var b = 0; b < buckets; b++)
+            {
+                if (partitioned[b] is not List<RegistrationEntry> bucketEntries)
+                    continue;
+
+                var helpers = new List<(string Name, RegistrationEntry Entry)>(bucketEntries.Count);
+                var localIndex = 0;
+                var localCtorIndex = 0;
+                var cases = GroupByHash(bucketEntries);
+
+                code.Append('\n')
+                    .Append("        static class ").Append(bucketPrefix).Append(b).Append('\n')
+                    .Append("        {\n")
+                    .Append("            [__MI(__MO.NoInlining)]\n")
+                    .Append("            internal static void Resolve(ulong hash)\n")
+                    .Append("            {\n");
+
+                if (cases.Count == 1)
+                {
+                    code.Append("                if (hash == 0x").Append(cases[0].Hash.ToString("X16", CultureInfo.InvariantCulture)).Append("UL)\n")
+                        .Append("                {\n");
+                    AppendCaseCalls(code, "                    ", cases[0].Items, helpers, ref localIndex);
+                    code.Append("                }\n");
+                }
+                else
+                {
+                    code.Append("                switch (hash)\n")
+                        .Append("                {\n");
+                    for (var c = 0; c < cases.Count; c++)
+                    {
+                        code.Append("                    case 0x").Append(cases[c].Hash.ToString("X16", CultureInfo.InvariantCulture)).Append("UL: ");
+                        AppendInlineCaseCalls(code, cases[c].Items, helpers, ref localIndex);
+                        code.Append(" break;\n");
+                    }
+                    code.Append("                }\n");
+                }
+
+                code.Append("            }\n");
+
+                for (var i = 0; i < helpers.Count; i++)
+                    AppendRegisterHelper(code, "            ", helpers[i].Name, helpers[i].Entry, ref localCtorIndex);
+
+                code.Append("        }\n");
+            }
+        }
+
+        static void AppendRegisterHelper(StringBuilder code, string indent, string methodName, RegistrationEntry entry, ref int ctorIndex)
+        {
+            if (entry.GenericStuntName is string genericStuntName)
+            {
+                var ctorName = "C" + ctorIndex++;
+                code.Append('\n')
+                    .Append(indent).Append("[__MI(__MO.NoInlining)]\n")
+                    .Append(indent).Append("static void ").Append(methodName).Append("() => ").Append(entry.Prefix)
+                    .Append("new global::System.Func<").Append(genericStuntName).Append(">(").Append(ctorName).Append("));\n")
+                    .Append(indent).Append("static ").Append(genericStuntName).Append(' ').Append(ctorName).Append("() => new ").Append(genericStuntName).Append("();\n");
+                return;
+            }
+
+            var ctors = entry.Constructors!;
+            var startCtor = ctorIndex;
+
+            code.Append('\n')
+                .Append(indent).Append("[__MI(__MO.NoInlining)]\n")
+                .Append(indent).Append("static void ").Append(methodName).Append("() => ").Append(entry.Prefix);
+
+            for (var i = 0; i < ctors.Length; i++)
+            {
+                if (i > 0)
+                    code.Append(", ");
+                var name = "C" + ctorIndex++;
+                code.Append("new global::Stunts.StuntConstructor(")
+                    .Append(ctors[i].ParameterTypes)
+                    .Append(", new global::System.Func<object[], object>(")
+                    .Append(name)
+                    .Append("))");
+            }
+
+            code.Append(");\n");
+
+            for (var i = 0; i < ctors.Length; i++)
+            {
+                var body = ctors[i].Body;
+                code.Append(indent).Append("static object C").Append(startCtor + i).Append("(object[] args)");
+                if (body.Length > 0 && body[0] == '{')
+                    code.Append(' ').Append(body).Append('\n');
+                else
+                    code.Append(" => ").Append(body).Append(";\n");
+            }
+        }
+
+        static List<(ulong Hash, List<RegistrationEntry> Items)> GroupByHash(List<RegistrationEntry> entries)
+        {
+            var result = new List<(ulong Hash, List<RegistrationEntry> Items)>(entries.Count);
+            var lookup = new Dictionary<ulong, int>(entries.Count);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (lookup.TryGetValue(entry.Hash, out var slot))
+                {
+                    result[slot].Items.Add(entry);
+                }
+                else
+                {
+                    lookup.Add(entry.Hash, result.Count);
+                    result.Add((entry.Hash, new List<RegistrationEntry>(1) { entry }));
                 }
             }
 
-            if (usesSelfAssembly)
-                code.Append("            var ").Append(SelfAssemblyToken).Append(" = typeof(").Append(className).Append(").Assembly;\n");
+            return result;
+        }
 
-            for (var i = start; i < end; i++)
-                code.Append("            ").Append(statements[i]).Append('\n');
+        static void AppendCaseCalls(StringBuilder code, string indent, List<RegistrationEntry> items, List<(string Name, RegistrationEntry Entry)> helpers, ref int helperIndex)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                if (item.IsDirectCall)
+                {
+                    code.Append(indent).Append(item.DirectCall).Append(";\n");
+                }
+                else
+                {
+                    var name = "R" + helperIndex++;
+                    helpers.Add((name, item));
+                    code.Append(indent).Append(name).Append("();\n");
+                }
+            }
+        }
+
+        static void AppendInlineCaseCalls(StringBuilder code, List<RegistrationEntry> items, List<(string Name, RegistrationEntry Entry)> helpers, ref int helperIndex)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (i > 0)
+                    code.Append(' ');
+
+                var item = items[i];
+                if (item.IsDirectCall)
+                {
+                    code.Append(item.DirectCall).Append(';');
+                }
+                else
+                {
+                    var name = "R" + helperIndex++;
+                    helpers.Add((name, item));
+                    code.Append(name).Append("();");
+                }
+            }
         }
 
         // The scaffold already has a syntax tree. Re-parsing its normalized text just to
@@ -365,13 +691,14 @@ namespace Stunts
         static string FormatType(ITypeSymbol type, ConcurrentDictionary<ITypeSymbol, string> typeNames)
             => typeNames.GetOrAdd(type, static t => t.ToDisplayString(TypeFormat));
 
-        static List<string>? Statements(
+        static List<RegistrationEntry>? Entries(
             Compilation compilation,
             INamedTypeSymbol? symbol,
             GeneratedStunt stunt,
             string assemblyName,
             string generator,
             bool canRegisterGeneric,
+            bool useSharedAssembly,
             ConcurrentDictionary<ITypeSymbol, string> typeNames,
             ConcurrentDictionary<INamedTypeSymbol, bool> requiredMembers)
         {
@@ -380,10 +707,10 @@ namespace Stunts
             var unsafeInvoke = HasUnsafeInvoke(stunt.Types[0]);
             var within = (ISymbol?)symbol?.ContainingType ?? compilation.Assembly;
 
-            var constructors = new List<string>(2);
+            var constructors = new List<ConstructorSpec>(2);
             var singleParameterlessPublic = false;
             HashSet<string>? signatures = null;
-            List<(string Signature, string Constructor)>? expanded = null;
+            List<(string Signature, ConstructorSpec Constructor)>? expanded = null;
 
             var ctors = symbol?.InstanceConstructors ?? BaseConstructors(compilation, stunt);
             for (var c = 0; c < ctors.Length; c++)
@@ -454,7 +781,7 @@ namespace Stunts
                         Array.Copy(parameterTypes, head, headLen);
                     var headSig = headLen == 0 ? "" : string.Join(", ", head);
                     var emptyArray = "global::System.Array.Empty<" + FormatType(array.ElementType, typeNames) + ">()";
-                    (expanded ??= new List<(string, string)>(1)).Add((headSig, BuildConstructor(stuntName, delegateType, unsafeInvoke, head, emptyArray)));
+                    (expanded ??= new List<(string, ConstructorSpec)>(1)).Add((headSig, BuildConstructor(stuntName, delegateType, unsafeInvoke, head, emptyArray)));
                 }
             }
 
@@ -470,18 +797,21 @@ namespace Stunts
             if (constructors.Count == 0)
                 return null;
 
+            var hash = TypeHash.Compute(stunt.Types);
+
             if (canRegisterGeneric && symbol == null && stunt.Types.Length == 1 && delegateType == null &&
                 constructors.Count == 1 && singleParameterlessPublic)
             {
                 var contractName = FormatType(stunt.Types[0], typeNames);
-                var genericResult = new List<string>(stunt.Assemblies.Count);
+                var genericResult = new List<RegistrationEntry>(stunt.Assemblies.Count);
                 foreach (var assembly in stunt.Assemblies)
                 {
                     var requester = assembly == assemblyName
-                        ? SelfAssemblyToken
+                        ? "Assembly"
                         : SymbolDisplay.FormatLiteral(assembly, true);
 
-                    genericResult.Add($"global::Stunts.CompiledStuntFactory.Register<{contractName}, {stuntName}>({generator}{requester}, static () => new {stuntName}());");
+                    var genericPrefix = $"global::Stunts.CompiledStuntFactory.Register<{contractName}, {stuntName}>({generator}{requester}, ";
+                    genericResult.Add(new RegistrationEntry(assembly, hash, genericPrefix, stuntName));
                 }
 
                 return genericResult;
@@ -498,40 +828,43 @@ namespace Stunts
             typesBuilder.Append(" }");
             var types = typesBuilder.ToString();
 
-            var joinedConstructors = constructors.Count == 1 ? constructors[0] : string.Join(", ", constructors);
-            var result = new List<string>(stunt.Assemblies.Count);
+            var ctorArray = constructors.ToArray();
+            var result = new List<RegistrationEntry>(stunt.Assemblies.Count);
             foreach (var assembly in stunt.Assemblies)
             {
                 var requester = assembly == assemblyName
-                    ? (symbol == null ? SelfAssemblyToken : $"typeof({stuntName}).Assembly")
+                    ? (useSharedAssembly ? "Assembly" : $"typeof({stuntName}).Assembly")
                     : SymbolDisplay.FormatLiteral(assembly, true);
 
-                result.Add($"global::Stunts.CompiledStuntFactory.Register({generator}{requester}, typeof({stuntName}), {types}, {joinedConstructors});");
+                var prefix = $"global::Stunts.CompiledStuntFactory.Register({generator}{requester}, typeof({stuntName}), {types}, ";
+                result.Add(new RegistrationEntry(assembly, hash, prefix, ctorArray));
             }
 
             return result;
         }
 
-        static string BuildConstructor(string stuntName, string? delegateType, bool unsafeInvoke, string[] parameterTypes, string? extraArg)
+        static ConstructorSpec BuildConstructor(string stuntName, string? delegateType, bool unsafeInvoke, string[] parameterTypes, string? extraArg)
         {
-            var sb = new StringBuilder(128);
-            sb.Append("new global::Stunts.StuntConstructor(");
+            string paramTypes;
             if (parameterTypes.Length == 0)
             {
-                sb.Append("global::System.Type.EmptyTypes");
+                paramTypes = "global::System.Type.EmptyTypes";
             }
             else
             {
-                sb.Append("new global::System.Type[] { ");
+                var pt = new StringBuilder(64);
+                pt.Append("new global::System.Type[] { ");
                 for (var i = 0; i < parameterTypes.Length; i++)
                 {
                     if (i > 0)
-                        sb.Append(", ");
-                    sb.Append("typeof(").Append(parameterTypes[i]).Append(')');
+                        pt.Append(", ");
+                    pt.Append("typeof(").Append(parameterTypes[i]).Append(')');
                 }
-                sb.Append(" }");
+                pt.Append(" }");
+                paramTypes = pt.ToString();
             }
-            sb.Append(", args => ");
+
+            var sb = new StringBuilder(96);
             if (unsafeInvoke)
                 sb.Append("{ unsafe { return ");
             if (delegateType != null)
@@ -554,8 +887,154 @@ namespace Stunts
                 sb.Append(".Invoke)");
             if (unsafeInvoke)
                 sb.Append("; } }");
-            sb.Append(')');
-            return sb.ToString();
+            return new ConstructorSpec(paramTypes, sb.ToString());
+        }
+
+        // Deterministic 64-bit FNV-1a over runtime-independent type metadata names,
+        // matching CompiledStuntFactory.TypeHash at run time.
+        struct TypeHash
+        {
+            const ulong OffsetBasis = 14695981039346656037UL;
+            const ulong Prime = 1099511628211UL;
+
+            ulong hash;
+
+            public static ulong Compute(INamedTypeSymbol[] types)
+            {
+                if (types.Length == 1)
+                    return Compute(types[0]);
+
+                ulong result = 0;
+                for (var i = 0; i < types.Length; i++)
+                {
+                    var current = types[i];
+                    var duplicate = false;
+                    for (var j = 0; j < i; j++)
+                    {
+                        if (SymbolEqualityComparer.Default.Equals(types[j], current))
+                        {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+
+                    if (!duplicate)
+                        result ^= Compute(current);
+                }
+
+                return result;
+            }
+
+            public static ulong Compute(ITypeSymbol type)
+            {
+                var hasher = new TypeHash { hash = OffsetBasis };
+                hasher.AppendType(type);
+                return hasher.hash;
+            }
+
+            void Append(char c)
+            {
+                hash ^= c;
+                hash *= Prime;
+            }
+
+            void Append(string value)
+            {
+                for (var i = 0; i < value.Length; i++)
+                {
+                    hash ^= value[i];
+                    hash *= Prime;
+                }
+            }
+
+            void AppendType(ITypeSymbol type)
+            {
+                if (type.TypeKind == TypeKind.Dynamic)
+                {
+                    Append("System.Object");
+                    return;
+                }
+
+                if (type is IArrayTypeSymbol array)
+                {
+                    AppendType(array.ElementType);
+                    Append('[');
+                    if (array.Rank == 1 && !array.IsSZArray)
+                    {
+                        Append('*');
+                    }
+                    else
+                    {
+                        for (var i = 1; i < array.Rank; i++)
+                            Append(',');
+                    }
+                    Append(']');
+                    return;
+                }
+
+                if (type is IPointerTypeSymbol pointer)
+                {
+                    AppendType(pointer.PointedAtType);
+                    Append('*');
+                    return;
+                }
+
+                if (type is INamedTypeSymbol named)
+                {
+                    if (named.TupleUnderlyingType is INamedTypeSymbol underlying)
+                        named = underlying;
+
+                    AppendDeclaringChain(named);
+
+                    var opened = false;
+                    AppendTypeArguments(named, ref opened);
+                    if (opened)
+                        Append(']');
+                }
+            }
+
+            void AppendDeclaringChain(INamedTypeSymbol type)
+            {
+                if (type.ContainingType is INamedTypeSymbol containing)
+                {
+                    AppendDeclaringChain(containing);
+                    Append('+');
+                    Append(type.MetadataName);
+                }
+                else
+                {
+                    if (type.ContainingNamespace is { IsGlobalNamespace: false } ns)
+                    {
+                        AppendNamespace(ns);
+                        Append('.');
+                    }
+                    Append(type.MetadataName);
+                }
+            }
+
+            void AppendNamespace(INamespaceSymbol ns)
+            {
+                if (ns.ContainingNamespace is { IsGlobalNamespace: false } parent)
+                {
+                    AppendNamespace(parent);
+                    Append('.');
+                }
+                Append(ns.Name);
+            }
+
+            void AppendTypeArguments(INamedTypeSymbol type, ref bool opened)
+            {
+                if (type.ContainingType is INamedTypeSymbol containing)
+                    AppendTypeArguments(containing, ref opened);
+
+                var args = type.TypeArguments;
+                for (var i = 0; i < args.Length; i++)
+                {
+                    Append(opened ? ',' : '[');
+                    opened = true;
+                    AppendType(args[i]);
+                }
+            }
         }
 
         /// <summary>

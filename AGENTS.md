@@ -734,20 +734,29 @@ reserved ids.
 
 ### Native AOT
 
-The generator emits a `[ModuleInitializer]` on `Stunts.Generated.StuntRegistrations.Initialize()`.
-Accessible single-contract stunts with one public parameterless constructor can use
-`CompiledStuntFactory.Register<TContract, TStunt>(requester, static () => new TStunt())`.
-The generated delegate directly invokes the concrete constructor. Other shapes use
-`CompiledStuntFactory.Register(requester, typeof(TStunt), types, new StuntConstructor(parameterTypes, args => new TStunt(...)))`.
-Registration requires C# 9 (`ST020`) and includes a `ModuleInitializerAttribute` polyfill when
-missing. When a compilation has more than 256 registration statements,
-`StuntRegistrations` splits them into `[MethodImpl(MethodImplOptions.NoInlining)]` helper methods
-(`Initialize0()`..`InitializeN()`) so large assemblies (such as `Acceptance/Static`) do not hit
-a JIT/Debug stack overflow on Windows. Delegate stunts register `new TDelegate(new TStunt(...).Invoke)`. A params
+Instantiation never goes through reflection: the generator emits a
+`[ModuleInitializer]` `Stunts.Generated.StuntRegistrations.Initialize()` (requires C# 9, `ST020`;
+a `ModuleInitializerAttribute` polyfill is emitted when missing) that registers one lazy
+`Action<ulong>` resolver per requesting assembly via `CompiledStuntFactory.RegisterResolver`,
+avoiding eager loading and JIT compilation of generated stunt types during `<Module>..cctor`.
+Each resolver dispatches on an allocation-free 64-bit FNV-1a hash over runtime-independent type
+metadata names (XORed across the deduplicated `TypeSet` so interface order matches), switching
+directly for up to 32 stunts or through power-of-two nested bucket classes (`B0`..`Bn`) for larger
+assemblies into `[MethodImpl(MethodImplOptions.NoInlining)]` per-stunt helpers (`R0`..`Rk`) with
+direct static constructor methods (`C0`..`Cm`, avoiding `<>c` display classes and static delegate
+cache fields). Accessible single-contract stunts with one public parameterless constructor call
+`CompiledStuntFactory.Register<TContract, TStunt>(requester, new Func<TStunt>(C0))`; other shapes
+call `CompiledStuntFactory.Register(requester, typeof(TStunt), types, new StuntConstructor(...))`
+on first use, so unused stunt types and their referenced assemblies are never loaded while Native
+AOT and trimming still trace every stunt statically from `Initialize()` through `Register`'s
+`[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]` `stuntType`. Any hypothetical
+hash collision registers all stunts sharing that hash, and `CompiledStuntFactory` disambiguates by
+exact `TypeSet` identity. Delegate stunts register `new TDelegate(new TStunt(...).Invoke)`. A params
 array constructor also registers the form without the array, unless another constructor has that
-signature. Inaccessible nested stunts get `__RegisterStunt{n}` forwarders injected into their
-containers; they cannot be nested in generic types (`ST021`). `Register`'s `stuntType` preserves all
-members, which roots invocation metadata for trimming.
+signature. Inaccessible nested stunts get `[MethodImpl(MethodImplOptions.NoInlining)]`
+`__RegisterStunt{n}` forwarders injected into their containers; they cannot be nested in generic
+types (`ST021`). `Register`'s `stuntType` preserves all members, which roots invocation metadata
+for trimming.
 
 `StuntFactory.Register(Assembly, IStuntFactory)` / `Unregister` / `GetFactory` scope factory
 registration per requesting assembly so assemblies using compile-time stunts and assemblies using
@@ -757,14 +766,16 @@ class with the shape of `BehaviorPipelineFactory`: `UseAmbient` sets an async-lo
 restores the previous one on dispose, and the `Default` setters and both `UseAmbient` reject null.
 The first `Register` also sets `Default` while it is still `NotImplemented`.
 
-`CompiledStuntFactory` keeps an order-insensitive base+interfaces registry per requesting
-assembly (and by assembly name for cross-assembly registrations), partitioned by generator (see
-"Several generators"). On a miss it runs the
-requester's module constructor once and retries, then throws `NotSupportedException` with the
-exact `[assembly: Stunt<...>]` line to add (formatted by `CSharpTypeName`). No matching or
-multiple matching constructors throw `MissingMethodException`/`AmbiguousMatchException`.
-`IStuntFactory.CreateStunt` intentionally stays `Type`-based: downstream libraries (e.g.
-Moq-like recursive mocks) create stunts from runtime `Type`s.
+`CompiledStuntFactory` keeps an order-insensitive base+interfaces registry and lazy resolver list
+per requesting assembly (and lock-free by assembly name for cross-assembly registrations, with
+assembly names cached per `Assembly`), partitioned by generator (see "Several generators"), and
+allocates `Registration`'s overload cache lazily so parameterless stunts avoid a per-stunt
+`ConcurrentDictionary`. On a miss it invokes any registered resolvers for the generator, and if
+still missing runs the requester's module constructor once and retries, then throws
+`NotSupportedException` with the exact `[assembly: Stunt<...>]` line to add (formatted by
+`CSharpTypeName`). No matching or multiple matching constructors throw
+`MissingMethodException`/`AmbiguousMatchException`. `IStuntFactory.CreateStunt` intentionally stays
+`Type`-based: downstream libraries (e.g. Moq-like recursive mocks) create stunts from runtime `Type`s.
 
 For ordinary interface members with unique names, the direct emitter can use
 `StuntDispatch` and a lazily initialized `StuntMethod[]` with a shared forwarding switch.
