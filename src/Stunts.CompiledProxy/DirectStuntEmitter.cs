@@ -3843,7 +3843,7 @@ namespace Stunts
                         flags |= StuntCacheFlags.AotQueryable;
                         expression = "throw new global::System.NotSupportedException(\"Queryable defaults require dynamic code. Register a typed DefaultValueProvider factory for Native AOT.\")";
                     }
-                    else if (named.IsValueType)
+                    else if (named.IsValueType && !IsBuiltInAotValueType(named))
                     {
                         needsRegistration = true;
                         if (StuntFingerprint.CanConstructValueType(named, assembly))
@@ -3856,6 +3856,48 @@ namespace Stunts
 
                 if (needsRegistration)
                     aotRegistrations.Add("global::Stunts.DefaultValueProvider.RegisterGenerated<" + name + ">(provider => " + expression + ", () => " + fallback + ");");
+            }
+
+            static bool IsBuiltInAotValueType(INamedTypeSymbol named)
+            {
+                if (named.TypeKind == TypeKind.Enum)
+                    return false;
+
+                if (named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                    return true;
+
+                switch (named.SpecialType)
+                {
+                    case SpecialType.System_Boolean:
+                    case SpecialType.System_Char:
+                    case SpecialType.System_SByte:
+                    case SpecialType.System_Byte:
+                    case SpecialType.System_Int16:
+                    case SpecialType.System_UInt16:
+                    case SpecialType.System_Int32:
+                    case SpecialType.System_UInt32:
+                    case SpecialType.System_Int64:
+                    case SpecialType.System_UInt64:
+                    case SpecialType.System_Decimal:
+                    case SpecialType.System_Single:
+                    case SpecialType.System_Double:
+                    case SpecialType.System_IntPtr:
+                    case SpecialType.System_UIntPtr:
+                    case SpecialType.System_DateTime:
+                        return true;
+                }
+
+                if (named.ContainingType == null)
+                {
+                    if (IsNamespace(named.ContainingNamespace, "System") &&
+                        named.Name is "Guid" or "TimeSpan" or "DateTimeOffset")
+                        return true;
+                    if (IsNamespace(named.ContainingNamespace, "System", "Threading") &&
+                        named.Name == "CancellationToken")
+                        return true;
+                }
+
+                return false;
             }
 
             static string EmptyArray(IArrayTypeSymbol array)

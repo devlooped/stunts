@@ -907,6 +907,60 @@ namespace Stunts.UnitTests
             Assert.Contains("global::Stunts.AsyncRegistry.EmptyStream<string>()", stuntSource);
         }
 
+        [Fact]
+        public void DirectEmitter_SkipsStaticConstructorForBuiltInValueTypesAndNullables()
+        {
+            const string source = """
+                using System;
+                using System.Threading;
+                using Stunts;
+
+                public interface IBuiltInOnly
+                {
+                    bool Flag();
+                    int Count();
+                    long Total();
+                    double Ratio();
+                    decimal Amount();
+                    DateTime When();
+                    Guid Id();
+                    TimeSpan Duration();
+                    DateTimeOffset Stamp();
+                    CancellationToken Token();
+                    int? Optional();
+                    string? Name();
+                    void Ping();
+                }
+
+                public static class Host
+                {
+                    public static IBuiltInOnly Make() => Stunt.Of<IBuiltInOnly>();
+                }
+                """;
+
+            var parseOptions = ParseOptions();
+            var compilation = CreateCompilation(
+                "BuiltInAotSkip_" + Guid.NewGuid().ToString("N"),
+                parseOptions,
+                CSharpSyntaxTree.ParseText(source, parseOptions, path: "BuiltIn.cs", encoding: Encoding.UTF8));
+
+            GeneratorDriver driver = CSharpGeneratorDriver.Create(
+                generators: new[] { new StuntGenerator().AsSourceGenerator() },
+                parseOptions: parseOptions,
+                optionsProvider: DefaultOptionsProvider());
+            driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updated, out var diagnostics);
+
+            Assert.Empty(diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+            var errors = updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())));
+
+            var stuntSource = driver.GetRunResult().Results.Single().GeneratedSources
+                .Single(s => s.HintName.Contains("IBuiltInOnlyStunt"))
+                .SourceText.ToString();
+            Assert.DoesNotContain("static IBuiltInOnlyStunt()", stuntSource);
+            Assert.DoesNotContain("DefaultValueProvider.RegisterGenerated", stuntSource);
+        }
+
         static ImmutableArray<DiscoveredTree> DiscoverNodes(Compilation compilation)
         {
             var builder = ImmutableArray.CreateBuilder<DiscoveredTree>();

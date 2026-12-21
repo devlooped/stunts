@@ -75,7 +75,7 @@ namespace Stunts
         /// <summary>Folder name for the generator version, shared by every compilation it runs on.</summary>
         public static string Version(StuntGenerator generator, IEnumerable<ISyntaxProcessor> processors)
         {
-            var builder = new StringBuilder("2");
+            var builder = new StringBuilder("3");
             var assemblies = new HashSet<Assembly>
             {
                 typeof(StuntGenerator).Assembly,

@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Stunts
@@ -160,6 +161,8 @@ namespace Stunts
             {
                 if (generated.TryGetValue(type, out var typed))
                     return typed.Fallback();
+                if (TryGetBuiltInValueTypeDefault(type, out var builtIn))
+                    return builtIn;
                 if (type.IsValueType || useGenerated && BuiltInKey(type) is Type key && !disabled.ContainsKey(key))
                     throw new NotSupportedException($"No default value factory is registered for '{type}'. Register a typed factory with DefaultValueProvider.Register<T>().");
                 return null;
@@ -169,6 +172,48 @@ namespace Stunts
         }
 
 #if NET8_0_OR_GREATER
+        static bool TryGetBuiltInValueTypeDefault(Type type, out object? value)
+        {
+            if (!type.IsValueType || type.IsEnum)
+            {
+                value = null;
+                return false;
+            }
+
+            if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Nullable<>))
+            {
+                value = null;
+                return true;
+            }
+
+            switch (Type.GetTypeCode(type))
+            {
+                case TypeCode.Boolean: value = false; return true;
+                case TypeCode.Char: value = '\0'; return true;
+                case TypeCode.SByte: value = (sbyte)0; return true;
+                case TypeCode.Byte: value = (byte)0; return true;
+                case TypeCode.Int16: value = (short)0; return true;
+                case TypeCode.UInt16: value = (ushort)0; return true;
+                case TypeCode.Int32: value = 0; return true;
+                case TypeCode.UInt32: value = 0U; return true;
+                case TypeCode.Int64: value = 0L; return true;
+                case TypeCode.UInt64: value = 0UL; return true;
+                case TypeCode.Single: value = 0F; return true;
+                case TypeCode.Double: value = 0D; return true;
+                case TypeCode.Decimal: value = 0M; return true;
+                case TypeCode.DateTime: value = default(DateTime); return true;
+            }
+
+            if (type == typeof(IntPtr)) { value = IntPtr.Zero; return true; }
+            if (type == typeof(UIntPtr)) { value = UIntPtr.Zero; return true; }
+            if (type == typeof(Guid)) { value = Guid.Empty; return true; }
+            if (type == typeof(TimeSpan)) { value = TimeSpan.Zero; return true; }
+            if (type == typeof(DateTimeOffset)) { value = default(DateTimeOffset); return true; }
+            if (type == typeof(CancellationToken)) { value = default(CancellationToken); return true; }
+
+            value = null;
+            return false;
+        }
         static Type? BuiltInKey(Type type)
         {
             if (type.IsArray || type == typeof(Array))
