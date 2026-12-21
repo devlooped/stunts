@@ -734,11 +734,13 @@ reserved ids.
 
 ### Native AOT
 
-Instantiation never goes through reflection: the generator emits a
-`[ModuleInitializer]` `Stunts.Generated.StuntRegistrations.Initialize()` that calls
-`CompiledStuntFactory.Register(requester, typeof(TStunt), types, new StuntConstructor(parameterTypes, args => new TStunt(...)))`
-for every generated stunt (requires C# 9, `ST020`; a `ModuleInitializerAttribute` polyfill is
-emitted when missing). When a compilation has more than 256 registration statements,
+The generator emits a `[ModuleInitializer]` on `Stunts.Generated.StuntRegistrations.Initialize()`.
+Accessible single-contract stunts with one public parameterless constructor can use
+`CompiledStuntFactory.Register<TContract, TStunt>(requester, static () => new TStunt())`.
+The generated delegate directly invokes the concrete constructor. Other shapes use
+`CompiledStuntFactory.Register(requester, typeof(TStunt), types, new StuntConstructor(parameterTypes, args => new TStunt(...)))`.
+Registration requires C# 9 (`ST020`) and includes a `ModuleInitializerAttribute` polyfill when
+missing. When a compilation has more than 256 registration statements,
 `StuntRegistrations` splits them into `[MethodImpl(MethodImplOptions.NoInlining)]` helper methods
 (`Initialize0()`..`InitializeN()`) so large assemblies (such as `Acceptance/Static`) do not hit
 a JIT/Debug stack overflow on Windows. Delegate stunts register `new TDelegate(new TStunt(...).Invoke)`. A params

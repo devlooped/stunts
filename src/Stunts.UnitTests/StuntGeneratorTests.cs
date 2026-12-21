@@ -107,7 +107,7 @@ namespace Stunts.UnitTests
                 """);
 
             Assert.Empty(diagnostics);
-            Assert.Contains(compilation.SyntaxTrees, tree => tree.ToString().Contains("CompiledStuntFactory.Register("));
+            Assert.Contains(compilation.SyntaxTrees, tree => tree.ToString().Contains("CompiledStuntFactory.Register"));
         }
 
         [Fact]
@@ -119,7 +119,7 @@ using Stunts;
 public static class Test { public static IDisposable Create() => Stunt.Of<IDisposable>(); }");
 
             Assert.Empty(diagnostics);
-            Assert.Contains(compilation.SyntaxTrees, tree => tree.ToString().Contains("CompiledStuntFactory.Register("));
+            Assert.Contains(compilation.SyntaxTrees, tree => tree.ToString().Contains("CompiledStuntFactory.Register"));
             var assembly = compilation.Emit(false);
             Assert.IsAssignableFrom<IStunt>(new CompiledStuntFactory().CreateStunt(
                 assembly, typeof(IDisposable), Array.Empty<Type>(), Array.Empty<object>()));
@@ -189,10 +189,10 @@ public static class Test { public static IService Create() => Stunt.Of<IService>
             Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
 
             var registration = string.Join("\n", compilation.SyntaxTrees.Select(tree => tree.ToString()).Where(text => text.Contains("class StuntRegistrations")));
-            Assert.Contains("ObsoleteCtorStunt()", registration);
+            Assert.Contains("ObsoleteCtorStunt>", registration);
             Assert.DoesNotContain("ObsoleteCtorStunt((object)args[0])", registration);
             Assert.DoesNotContain("NeedsInitializerStunt", registration);
-            Assert.Contains("SetsRequiredStunt()", registration);
+            Assert.Contains("SetsRequiredStunt>", registration);
             Assert.Contains("SetsRequiredMembersAttribute", string.Join("\n", compilation.SyntaxTrees.Select(tree => tree.ToString())));
         }
 

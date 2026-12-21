@@ -75,6 +75,7 @@ namespace Stunts
 
             var options = (CSharpParseOptions)context.ParseOptions;
             var assemblyName = context.Compilation.Assembly.Name;
+            var canRegisterGeneric = SupportsGenericRegister(context.Compilation);
             var statements = new List<string>(stunts.Count);
             var fast = new List<GeneratedStunt>(stunts.Count);
             var slow = new List<GeneratedStunt>();
@@ -100,7 +101,7 @@ namespace Stunts
                 var slots = new List<string>?[fast.Count];
                 var parallel = new ParallelOptions { CancellationToken = context.CancellationToken };
                 Parallel.For(0, fast.Count, parallel, index =>
-                    slots[index] = Statements(context.Compilation, null, fast[index], assemblyName, generator, typeNames, requiredMembers));
+                    slots[index] = Statements(context.Compilation, null, fast[index], assemblyName, generator, canRegisterGeneric, typeNames, requiredMembers));
 
                 for (var index = 0; index < slots.Length; index++)
                 {
@@ -112,7 +113,7 @@ namespace Stunts
             {
                 for (var index = 0; index < fast.Count; index++)
                 {
-                    if (Statements(context.Compilation, null, fast[index], assemblyName, generator, typeNames, requiredMembers) is List<string> list)
+                    if (Statements(context.Compilation, null, fast[index], assemblyName, generator, canRegisterGeneric, typeNames, requiredMembers) is List<string> list)
                         statements.AddRange(list);
                 }
             }
@@ -124,7 +125,7 @@ namespace Stunts
                     : SyntaxTree(stunt.Syntax, options));
                 var compilation = context.Compilation.AddSyntaxTrees(trees.Values);
                 for (var index = 0; index < slow.Count; index++)
-                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, statements,
+                    AppendBound(context, slow[index], trees[slow[index]], compilation, assemblyName, generator, canRegisterGeneric, statements,
                         closure.GeneratedSuffix.Length == 0 ? "__RegisterStunt" + index : $"__RegisterStunt{closure.GeneratedSuffix}_{index}",
                         typeNames, requiredMembers);
             }
@@ -150,6 +151,22 @@ namespace Stunts
             return false;
         }
 
+        static bool SupportsGenericRegister(Compilation compilation)
+        {
+            if (compilation.GetTypeByMetadataName("Stunts.CompiledStuntFactory") is not INamedTypeSymbol factory)
+                return false;
+
+            var members = factory.GetMembers("Register");
+            for (var i = 0; i < members.Length; i++)
+            {
+                if (members[i] is IMethodSymbol { IsStatic: true, Arity: 2, Parameters.Length: 2 } method &&
+                    method.Parameters[1].Type.TypeKind == TypeKind.Delegate)
+                    return true;
+            }
+
+            return false;
+        }
+
         static void AppendBound(
             ProcessorContext context,
             GeneratedStunt stunt,
@@ -157,6 +174,7 @@ namespace Stunts
             Compilation compilation,
             string assemblyName,
             string generator,
+            bool canRegisterGeneric,
             List<string> target,
             string method,
             ConcurrentDictionary<ITypeSymbol, string> typeNames,
@@ -169,7 +187,7 @@ namespace Stunts
                 compilation.GetSemanticModel(tree).GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol symbol)
                 return;
 
-            var statements = Statements(compilation, symbol, stunt, assemblyName, generator, typeNames, requiredMembers);
+            var statements = Statements(compilation, symbol, stunt, assemblyName, generator, canRegisterGeneric, typeNames, requiredMembers);
             if (statements == null || statements.Count == 0)
                 return;
 
@@ -216,8 +234,7 @@ namespace Stunts
 
             if (statements.Count <= BatchSize)
             {
-                for (var i = 0; i < statements.Count; i++)
-                    code.Append("            ").Append(statements[i]).Append('\n');
+                AppendBatchBody(code, className, statements, 0, statements.Count);
                 code.Append("        }\n");
             }
             else
@@ -235,8 +252,7 @@ namespace Stunts
                         .Append("        {\n");
                     var start = batch * BatchSize;
                     var end = Math.Min(start + BatchSize, statements.Count);
-                    for (var i = start; i < end; i++)
-                        code.Append("            ").Append(statements[i]).Append('\n');
+                    AppendBatchBody(code, className, statements, start, end);
                     code.Append("        }\n");
                 }
             }
@@ -251,6 +267,27 @@ namespace Stunts
             }
 
             return code.ToString();
+        }
+
+        const string SelfAssemblyToken = "__stunt_asm";
+
+        static void AppendBatchBody(StringBuilder code, string className, List<string> statements, int start, int end)
+        {
+            var usesSelfAssembly = false;
+            for (var i = start; i < end; i++)
+            {
+                if (statements[i].IndexOf(SelfAssemblyToken, StringComparison.Ordinal) >= 0)
+                {
+                    usesSelfAssembly = true;
+                    break;
+                }
+            }
+
+            if (usesSelfAssembly)
+                code.Append("            var ").Append(SelfAssemblyToken).Append(" = typeof(").Append(className).Append(").Assembly;\n");
+
+            for (var i = start; i < end; i++)
+                code.Append("            ").Append(statements[i]).Append('\n');
         }
 
         // The scaffold already has a syntax tree. Re-parsing its normalized text just to
@@ -334,6 +371,7 @@ namespace Stunts
             GeneratedStunt stunt,
             string assemblyName,
             string generator,
+            bool canRegisterGeneric,
             ConcurrentDictionary<ITypeSymbol, string> typeNames,
             ConcurrentDictionary<INamedTypeSymbol, bool> requiredMembers)
         {
@@ -343,6 +381,7 @@ namespace Stunts
             var within = (ISymbol?)symbol?.ContainingType ?? compilation.Assembly;
 
             var constructors = new List<string>(2);
+            var singleParameterlessPublic = false;
             HashSet<string>? signatures = null;
             List<(string Signature, string Constructor)>? expanded = null;
 
@@ -402,6 +441,8 @@ namespace Stunts
 
                 var signature = parameterTypes.Length == 0 ? "" : string.Join(", ", parameterTypes);
                 (signatures ??= new HashSet<string>(StringComparer.Ordinal)).Add(signature);
+                if (parameters.Length == 0 && accessibility == Accessibility.Public)
+                    singleParameterlessPublic = true;
                 constructors.Add(BuildConstructor(stuntName, delegateType, unsafeInvoke, parameterTypes, extraArg: null));
 
                 // Like C#, a params array can be omitted entirely, unless another constructor has that signature.
@@ -429,6 +470,23 @@ namespace Stunts
             if (constructors.Count == 0)
                 return null;
 
+            if (canRegisterGeneric && symbol == null && stunt.Types.Length == 1 && delegateType == null &&
+                constructors.Count == 1 && singleParameterlessPublic)
+            {
+                var contractName = FormatType(stunt.Types[0], typeNames);
+                var genericResult = new List<string>(stunt.Assemblies.Count);
+                foreach (var assembly in stunt.Assemblies)
+                {
+                    var requester = assembly == assemblyName
+                        ? SelfAssemblyToken
+                        : SymbolDisplay.FormatLiteral(assembly, true);
+
+                    genericResult.Add($"global::Stunts.CompiledStuntFactory.Register<{contractName}, {stuntName}>({generator}{requester}, static () => new {stuntName}());");
+                }
+
+                return genericResult;
+            }
+
             var typesBuilder = new StringBuilder(64);
             typesBuilder.Append("new global::System.Type[] { ");
             for (var i = 0; i < stunt.Types.Length; i++)
@@ -445,7 +503,7 @@ namespace Stunts
             foreach (var assembly in stunt.Assemblies)
             {
                 var requester = assembly == assemblyName
-                    ? $"typeof({stuntName}).Assembly"
+                    ? (symbol == null ? SelfAssemblyToken : $"typeof({stuntName}).Assembly")
                     : SymbolDisplay.FormatLiteral(assembly, true);
 
                 result.Add($"global::Stunts.CompiledStuntFactory.Register({generator}{requester}, typeof({stuntName}), {types}, {joinedConstructors});");
@@ -457,14 +515,23 @@ namespace Stunts
         static string BuildConstructor(string stuntName, string? delegateType, bool unsafeInvoke, string[] parameterTypes, string? extraArg)
         {
             var sb = new StringBuilder(128);
-            sb.Append("new global::Stunts.StuntConstructor(new global::System.Type[] { ");
-            for (var i = 0; i < parameterTypes.Length; i++)
+            sb.Append("new global::Stunts.StuntConstructor(");
+            if (parameterTypes.Length == 0)
             {
-                if (i > 0)
-                    sb.Append(", ");
-                sb.Append("typeof(").Append(parameterTypes[i]).Append(')');
+                sb.Append("global::System.Type.EmptyTypes");
             }
-            sb.Append(" }, args => ");
+            else
+            {
+                sb.Append("new global::System.Type[] { ");
+                for (var i = 0; i < parameterTypes.Length; i++)
+                {
+                    if (i > 0)
+                        sb.Append(", ");
+                    sb.Append("typeof(").Append(parameterTypes[i]).Append(')');
+                }
+                sb.Append(" }");
+            }
+            sb.Append(", args => ");
             if (unsafeInvoke)
                 sb.Append("{ unsafe { return ");
             if (delegateType != null)
