@@ -8,6 +8,7 @@ namespace Stunts
     {
         public const string UnconditionalSuppressMessageAttribute = "System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute";
         public const string IStunt = "Stunts.IStunt";
+        public const string StuntDispatch = "Stunts.StuntDispatch";
         public const string ModuleInitializerAttribute = "System.Runtime.CompilerServices.ModuleInitializerAttribute";
 
         /// <summary>
@@ -18,6 +19,7 @@ namespace Stunts
         {
             UnconditionalSuppressMessageAttribute,
             IStunt,
+            StuntDispatch,
         };
     }
 }

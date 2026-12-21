@@ -15,7 +15,11 @@ namespace Stunts
     /// </summary>
     public sealed partial class MethodInvocation : IEquatable<MethodInvocation>, IMethodInvocation
     {
-        readonly InvokeHandler implementation;
+        static readonly InvokeHandler notImplemented = static (_, call)
+            => throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(FormatSignature(call.MethodBase)));
+
+        readonly InvokeHandler? implementation;
+        readonly StuntMethod? stuntMethod;
         readonly MethodInvocation? source;
         Dictionary<string, object>? context;
         HashSet<Type>? skipBehaviors;
@@ -49,7 +53,7 @@ namespace Stunts
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(method.Name, paramCount, Arguments.Count));
 
-            implementation = (_, call) => throw new NotImplementedException(ThisAssembly.Strings.NotImplemented(FormatSignature(call.MethodBase)));
+            implementation = notImplemented;
         }
 
         /// <summary>
@@ -102,6 +106,16 @@ namespace Stunts
             HasImplementation = hasImplementation;
         }
 
+        internal MethodInvocation(object target, StuntMethod stuntMethod, IArgumentCollection arguments)
+        {
+            Target = target;
+            MethodBase = stuntMethod.Method;
+            Arguments = arguments;
+            ContractType = stuntMethod.Metadata.ContractType;
+            this.stuntMethod = stuntMethod;
+            HasImplementation = stuntMethod.HasImplementation;
+        }
+
         MethodInvocation(MethodInvocation source, IArgumentCollection arguments)
         {
             this.source = source.source ?? source;
@@ -110,11 +124,12 @@ namespace Stunts
             ContractType = source.ContractType;
             Arguments = arguments;
 
-            var paramCount = MethodMetadata.Get(MethodBase).Parameters.Count;
+            var paramCount = (source.stuntMethod?.Metadata ?? MethodMetadata.Get(MethodBase)).Parameters.Count;
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(MethodBase.Name, paramCount, Arguments.Count));
 
             implementation = source.implementation;
+            stuntMethod = source.stuntMethod;
             HasImplementation = source.HasImplementation;
         }
 
@@ -180,7 +195,10 @@ namespace Stunts
 
         /// <inheritdoc />
         public IMethodReturn CreateInvokeReturn(IArgumentCollection? arguments = null)
-            => implementation.Invoke(Target, arguments == null || ReferenceEquals(arguments, Arguments) ? this : new MethodInvocation(this, arguments));
+        {
+            var call = arguments == null || ReferenceEquals(arguments, Arguments) ? this : new MethodInvocation(this, arguments);
+            return stuntMethod != null ? stuntMethod.Invoke(Target, call) : implementation!.Invoke(Target, call);
+        }
 
         /// <summary>
         /// Creates an invocation with other arguments that shares the target, the member body, <see cref="ContractType"/>,
@@ -196,7 +214,7 @@ namespace Stunts
             if (target == null)
                 throw new ArgumentNullException(nameof(target));
 
-            return implementation.Invoke(target, this);
+            return stuntMethod != null ? stuntMethod.Invoke(target, this) : implementation!.Invoke(target, this);
         }
 
         /// <summary>

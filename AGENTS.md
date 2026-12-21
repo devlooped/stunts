@@ -766,6 +766,13 @@ multiple matching constructors throw `MissingMethodException`/`AmbiguousMatchExc
 `IStuntFactory.CreateStunt` intentionally stays `Type`-based: downstream libraries (e.g.
 Moq-like recursive mocks) create stunts from runtime `Type`s.
 
+For ordinary interface members with unique names, the direct emitter can use
+`StuntDispatch` and a lazily initialized `StuntMethod[]` with a shared forwarding switch.
+Each slot retains the proxy method and the declaring contract. The generated member passes
+its pipeline explicitly so downstream processors can defer initialization. The runtime
+supplies built-in scalar and nullable defaults under Native AOT, letting the direct emitter
+omit the corresponding static registrations.
+
 `CSharpAot` (and `DirectStuntEmitter` on the fast path) runs after pipeline rewriting. It roots
 closed invocation metadata, annotates the exact `GetCurrentMethod` callers (skipping
 `IStunt.Behaviors`), and emits typed default factories in a static constructor only for types whose

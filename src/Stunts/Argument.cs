@@ -184,6 +184,10 @@ namespace Stunts
             : base(parameter)
             => Value = value;
 
+        internal Argument(ParameterInfo parameter, T? value, bool trusted)
+            : base(parameter)
+            => this.value = value;
+
         /// <summary>
         /// Gets the typed value of the argument.
         /// </summary>

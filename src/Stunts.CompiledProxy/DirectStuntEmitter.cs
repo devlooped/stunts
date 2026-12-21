@@ -389,9 +389,13 @@ namespace Stunts
                     defaultImplMembers.Any(pair => pair.Member is IPropertySymbol { IsIndexer: true } prop && IsComplexIndexer(prop)))
                     return null;
 
+                var canUseCompactDispatch = baseType == null && !delegateStunt &&
+                    context.Compilation.GetTypeByMetadataName(WellKnownTypes.StuntDispatch) is INamedTypeSymbol stuntDispatch &&
+                    context.Compilation.IsSymbolAccessibleWithin(stuntDispatch, assembly);
+
                 var emitter = new Emitter(
                     context, naming, candidate, baseType, implementedInterfaces, delegateStunt,
-                    effectiveBase, shortName, defaultImports, canAnnotateAot, languageVersion,
+                    canUseCompactDispatch, effectiveBase, shortName, defaultImports, canAnnotateAot, languageVersion,
                     constructors, overridables, virtualEvents, unimplemented, defaultImplMembers);
                 return emitter.Emit();
             }
@@ -1665,12 +1669,24 @@ namespace Stunts
 
         sealed class Emitter
         {
+            readonly struct CompactSlot
+            {
+                public CompactSlot(string clrName, string contractType, string forwardType, string forwardBody)
+                    => (ClrName, ContractType, ForwardType, ForwardBody) = (clrName, contractType, forwardType, forwardBody);
+
+                public string ClrName { get; }
+                public string ContractType { get; }
+                public string ForwardType { get; }
+                public string ForwardBody { get; }
+            }
+
             readonly ProcessorContext context;
             readonly NamingConvention naming;
             readonly INamedTypeSymbol[] candidate;
             readonly INamedTypeSymbol? baseType;
             readonly ImmutableArray<INamedTypeSymbol> implementedInterfaces;
             readonly bool delegateStunt;
+            readonly bool useCompactDispatch;
             readonly INamedTypeSymbol effectiveBase;
             readonly string shortName;
             readonly string[] defaultImports;
@@ -1687,6 +1703,8 @@ namespace Stunts
             readonly INamedTypeSymbol? streamDefinition;
             readonly HashSet<string> asyncAdapters = new(StringComparer.Ordinal);
             readonly List<string> aotRegistrations = new();
+            readonly Dictionary<string, int>? clrNameCounts;
+            readonly List<CompactSlot> compactSlots = new();
 
             int methodFieldCount;
             // Constructors are emitted before the first member and have no declaring contract.
@@ -1700,6 +1718,7 @@ namespace Stunts
                 INamedTypeSymbol? baseType,
                 ImmutableArray<INamedTypeSymbol> implementedInterfaces,
                 bool delegateStunt,
+                bool useCompactDispatch,
                 INamedTypeSymbol effectiveBase,
                 string shortName,
                 string[] defaultImports,
@@ -1729,7 +1748,54 @@ namespace Stunts
                 this.defaultImplMembers = defaultImplMembers;
                 assembly = context.Compilation.Assembly;
                 streamDefinition = StreamRegistration.FindDefinition(context.Compilation);
+
+                if (useCompactDispatch)
+                {
+                    clrNameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                    void CountName(string name)
+                        => clrNameCounts[name] = clrNameCounts.TryGetValue(name, out var count) ? count + 1 : 1;
+                    void CountMember(ISymbol member)
+                    {
+                        // A contract member or a parameter can shadow a helper
+                        // used in the generated dispatch expression.
+                        if (member.Name is "__stunt_m" or "__stunt_init" or "__stunt_fwd" or "StuntDispatch" or "StuntMethod" or "StuntForwardHandler")
+                            useCompactDispatch = false;
+                        if (member is IMethodSymbol m)
+                        {
+                            CountName(m.Name);
+                            foreach (var parameter in m.Parameters)
+                                if (parameter.Name is "__stunt_m" or "__stunt_init" or "StuntDispatch")
+                                    useCompactDispatch = false;
+                        }
+                        else if (member is IPropertySymbol p)
+                        {
+                            if (p.GetMethod != null && ImplementableAccessor(p.GetMethod, assembly))
+                                CountName(p.GetMethod.Name);
+                            if (p.SetMethod != null && ImplementableAccessor(p.SetMethod, assembly))
+                                CountName(p.SetMethod.Name);
+                        }
+                        else if (member is IEventSymbol e)
+                        {
+                            if (e.AddMethod != null)
+                                CountName(e.AddMethod.Name);
+                            if (e.RemoveMethod != null)
+                                CountName(e.RemoveMethod.Name);
+                        }
+                    }
+
+                    for (var i = 0; i < unimplemented.Count; i++)
+                        CountMember(unimplemented[i]);
+                    for (var i = 0; i < defaultImplMembers.Count; i++)
+                        CountMember(defaultImplMembers[i].Member);
+                }
+                this.useCompactDispatch = useCompactDispatch;
             }
+
+            bool IsUniqueClrName(string name)
+                => clrNameCounts != null &&
+                   clrNameCounts.TryGetValue(name, out var count) &&
+                   count == 1 &&
+                   name is not (nameof(object.Equals) or nameof(object.GetHashCode) or nameof(object.ToString));
 
             public DirectEmitResult Emit()
             {
@@ -1839,6 +1905,9 @@ namespace Stunts
                 if (delegateStunt && baseType!.DelegateInvokeMethod is IMethodSymbol invoke)
                     EmitDelegateMembers(sb, mIndent, baseType, invoke);
 
+                if (compactSlots.Count > 0)
+                    EmitCompactSupport(sb, mIndent);
+
                 for (var i = 0; i < methodFieldCount; i++)
                     sb.Append(mIndent).Append("private static MethodBase __stunt_m").Append(i).Append(";\n");
 
@@ -1868,6 +1937,136 @@ namespace Stunts
                     sb.Append("}\n");
 
                 return new DirectEmitResult(ReleaseBuilder(sb), flags, defaults);
+            }
+
+            void EmitCompactSupport(StringBuilder sb, string indent)
+            {
+                sb.Append(indent).Append("private static StuntMethod[]? __stunt_m;\n");
+
+                // Check if all compact slots share the same ContractType.
+                var firstContract = compactSlots[0].ContractType;
+                var singleContract = true;
+                for (var i = 1; i < compactSlots.Count; i++)
+                {
+                    if (!string.Equals(compactSlots[i].ContractType, firstContract, StringComparison.Ordinal))
+                    {
+                        singleContract = false;
+                        break;
+                    }
+                }
+
+                sb.Append(indent).Append("private static StuntMethod[] __stunt_init() => StuntMethod.Create(typeof(")
+                    .Append(shortName).Append("), ");
+                if (singleContract)
+                {
+                    sb.Append("typeof(").Append(firstContract).Append("), new StuntForwardHandler(__stunt_fwd)");
+                }
+                else
+                {
+                    var contracts = new List<string>(4);
+                    var contractMap = new Dictionary<string, int>(StringComparer.Ordinal);
+                    var indices = new int[compactSlots.Count];
+                    for (var i = 0; i < compactSlots.Count; i++)
+                    {
+                        var c = compactSlots[i].ContractType;
+                        if (!contractMap.TryGetValue(c, out var idx))
+                        {
+                            idx = contracts.Count;
+                            contractMap[c] = idx;
+                            contracts.Add(c);
+                        }
+                        indices[i] = idx;
+                    }
+
+                    sb.Append("new global::System.Type[] { ");
+                    for (var i = 0; i < contracts.Count; i++)
+                    {
+                        if (i > 0) sb.Append(", ");
+                        sb.Append("typeof(").Append(contracts[i]).Append(')');
+                    }
+                    sb.Append(" }, new int[] { ");
+                    for (var i = 0; i < indices.Length; i++)
+                    {
+                        if (i > 0) sb.Append(", ");
+                        sb.Append(indices[i]);
+                    }
+                    sb.Append(" }, new StuntForwardHandler(__stunt_fwd)");
+                }
+
+                for (var i = 0; i < compactSlots.Count; i++)
+                    sb.Append(", ").Append(SymbolDisplay.FormatLiteral(compactSlots[i].ClrName, true));
+                sb.Append(");\n");
+
+                var firstForward = compactSlots[0].ForwardType;
+                var singleForward = true;
+                for (var i = 1; i < compactSlots.Count; i++)
+                {
+                    if (!string.Equals(compactSlots[i].ForwardType, firstForward, StringComparison.Ordinal))
+                    {
+                        singleForward = false;
+                        break;
+                    }
+                }
+
+                var bIndent = indent + "    ";
+                sb.Append(indent).Append("private static IMethodReturn __stunt_fwd(int __id, object __target, IMethodInvocation __invocation)\n")
+                    .Append(indent).Append("{\n")
+                    .Append(bIndent).Append("if (object.ReferenceEquals(__target, __invocation.Target)) throw new global::System.NotImplementedException();\n");
+                if (singleForward)
+                    sb.Append(bIndent).Append("var __t = (").Append(firstForward).Append(")__target;\n");
+                sb.Append(bIndent).Append("switch (__id)\n")
+                    .Append(bIndent).Append("{\n");
+                var cIndent = bIndent + "    ";
+                for (var i = 0; i < compactSlots.Count; i++)
+                {
+                    var slot = compactSlots[i];
+                    var receiver = singleForward ? "__t" : "((" + slot.ForwardType + ")__target)";
+                    sb.Append(cIndent).Append("case ").Append(i).Append(": ")
+                        .Append(slot.ForwardBody.Replace("{0}", receiver)).Append('\n');
+                }
+                sb.Append(cIndent).Append("default: throw new global::System.NotImplementedException();\n")
+                    .Append(bIndent).Append("}\n")
+                    .Append(indent).Append("}\n");
+            }
+
+            static string ReadIndexValue(ITypeSymbol type, int index)
+            {
+                var typeStr = type.TypeKind == TypeKind.Dynamic ? "object" : type.FmtType();
+                return "__invocation.Arguments.GetNullable<" + typeStr + ">(" + index + ")" +
+                    (typeStr.EndsWith("?", StringComparison.Ordinal) ? "" : "!");
+            }
+
+            static void EmitCompactDispatchCall(StringBuilder sb, ITypeSymbol? returnType, ImmutableArray<IParameterSymbol> parameters, int slotIndex)
+            {
+                sb.Append("StuntDispatch.Execute");
+                if (returnType != null || parameters.Length > 0)
+                {
+                    sb.Append('<');
+                    var first = true;
+                    if (returnType != null)
+                    {
+                        sb.Append(returnType.TypeKind == TypeKind.Dynamic ? "object" : returnType.FmtType());
+                        first = false;
+                    }
+                    for (var i = 0; i < parameters.Length; i++)
+                    {
+                        if (!first) sb.Append(", ");
+                        first = false;
+                        var pt = parameters[i].Type;
+                        sb.Append(pt.TypeKind == TypeKind.Dynamic ? "object" : pt.FmtType());
+                    }
+                    sb.Append('>');
+                }
+                sb.Append("(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex);
+                for (var i = 0; i < parameters.Length; i++)
+                {
+                    sb.Append(", ");
+                    var p = parameters[i];
+                    if (p.Type.TypeKind == TypeKind.Dynamic)
+                        sb.Append("(object)");
+                    sb.Append(EscapeIdentifier(p.Name));
+                }
+                sb.Append(')');
             }
 
             void EmitUsings(StringBuilder sb)
@@ -1990,6 +2189,14 @@ namespace Stunts
                 var invocationName = prefix + prefix + "invocation";
 
                 EmitMemberAttributes(sb, indent, ctor, AttributeTargets.Constructor, assembly, includeInherited: true);
+                if (useCompactDispatch && ctor.Parameters.Length == 0)
+                {
+                    sb.Append(indent).Append("[CompilerGenerated]\n")
+                        .Append(indent).Append("public ").Append(shortName)
+                        .Append("() => StuntDispatch.ExecuteConstructor(this.pipeline, this);\n");
+                    return;
+                }
+
                 if (canAnnotateAot)
                     sb.Append(indent).Append(SuppressTrimmingAttr).Append('\n');
                 sb.Append(indent).Append("[CompilerGenerated]\n");
@@ -2039,7 +2246,7 @@ namespace Stunts
 
             // Invoke the actual member before initializing out parameters or making pipeline
             // copies. Only a native call can preserve aliases and writes on exceptional exits.
-            static void EmitReferenceDispatch(StringBuilder sb, string indent, IMethodSymbol method,
+            void EmitReferenceDispatch(StringBuilder sb, string indent, IMethodSymbol method,
                 string? receiver, string? forwardType, string prefix)
             {
                 var direct = prefix + prefix + "direct";
@@ -2166,10 +2373,38 @@ namespace Stunts
                 var hasRefOut = !needsHold && method.Parameters.Any(IsRefOut);
                 var returnsByRef = method.ReturnsByRef || method.ReturnsByRefReadonly;
                 var returnType = method.ReturnsVoid ? null : method.ReturnType;
+                var receiver = defaultInstance ?? (isOverride && !method.IsAbstract ? "base" : null);
+                var inaccessible = explicitInterface == null && IsProtectedOrPrivate(method.DeclaredAccessibility);
+                var compactObjectHelper = useCompactDispatch && isOverride && method.ContainingType.SpecialType == SpecialType.System_Object
+                    ? method.Name switch
+                    {
+                        nameof(object.Equals) when method.Parameters.Length == 1 && method.Parameters[0].Type.SpecialType == SpecialType.System_Object
+                            => "StuntDispatch.ExecuteEquals(this.pipeline, this, " + EscapeIdentifier(method.Parameters[0].Name) + ")",
+                        nameof(object.GetHashCode) when method.Parameters.Length == 0
+                            => "StuntDispatch.ExecuteGetHashCode(this.pipeline, this)",
+                        nameof(object.ToString) when method.Parameters.Length == 0
+                            => "StuntDispatch.ExecuteToString(this.pipeline, this)",
+                        _ => null,
+                    }
+                    : null;
+
+                var canCompact = useCompactDispatch &&
+                    !isOverride &&
+                    explicitInterface == null &&
+                    receiver == null &&
+                    method.TypeParameters.Length == 0 &&
+                    !returnsByRef &&
+                    !needsHold &&
+                    !hasRefOut &&
+                    !isUnsafe &&
+                    method.Parameters.Length <= 16 &&
+                    forwardType != null &&
+                    !inaccessible &&
+                    IsUniqueClrName(method.Name);
 
                 EmitMemberAttributes(sb, indent, method, AttributeTargets.Method, assembly, includeInherited: !isOverride);
                 EmitReturnAttributes(sb, indent, method, assembly);
-                if (canAnnotateAot && method.TypeParameters.Length == 0)
+                if (canAnnotateAot && method.TypeParameters.Length == 0 && !canCompact && compactObjectHelper == null)
                     sb.Append(indent).Append(SuppressTrimmingAttr).Append('\n');
                 sb.Append(indent).Append("[CompilerGenerated]\n");
                 sb.Append(indent);
@@ -2195,11 +2430,38 @@ namespace Stunts
                 if (method.TypeParameters.Length > 0)
                     EmitConstraints(sb, method, inherited: isOverride || explicitInterface != null, languageVersion);
 
+                if (compactObjectHelper != null)
+                {
+                    sb.Append(" => ").Append(compactObjectHelper).Append(";\n");
+                    return;
+                }
+
+                if (canCompact)
+                {
+                    var slotIndex = compactSlots.Count;
+                    var callSb = new StringBuilder();
+                    callSb.Append("{0}.").Append(EscapeIdentifier(method.Name)).Append('(');
+                    for (var i = 0; i < method.Parameters.Length; i++)
+                    {
+                        if (i > 0) callSb.Append(", ");
+                        callSb.Append(ReadIndexValue(method.Parameters[i].Type, i));
+                    }
+                    callSb.Append(')');
+                    var callExpr = callSb.ToString();
+                    var forwardBody = returnType == null
+                        ? callExpr + "; return __invocation.CreateReturn();"
+                        : "return __invocation.CreateValueReturn(" + (returnType.TypeKind == TypeKind.Dynamic ? "(object)" + callExpr : callExpr) + ");";
+                    compactSlots.Add(new CompactSlot(method.Name, contractType!, forwardType!, forwardBody));
+
+                    sb.Append(" => ");
+                    EmitCompactDispatchCall(sb, returnType, method.Parameters, slotIndex);
+                    sb.Append(";\n");
+                    return;
+                }
+
                 var prefix = LocalPrefix(method.Parameters);
                 var targetName = prefix + prefix + "target";
                 var invocationName = prefix + prefix + "invocation";
-                var receiver = defaultInstance ?? (isOverride && !method.IsAbstract ? "base" : null);
-                var inaccessible = explicitInterface == null && IsProtectedOrPrivate(method.DeclaredAccessibility);
                 var directForward = forwardType == null ? null : inaccessible ? UnsupportedForwardSentinel : forwardType;
 
                 if (needsHold)
@@ -2417,7 +2679,8 @@ namespace Stunts
                     return "return " + invocationName + ".CreateValueReturn(" + (isDynamic ? "(object)" + targetCall : targetCall) + ");";
                 }
 
-                return "(" + targetName + ", " + invocationName + ") => { if (object.ReferenceEquals(" + targetName + ", this)) " + StuntBranch() + " else " + TargetBranch() + " }";
+                var selfExpr = stuntCall == null ? invocationName + ".Target" : "this";
+                return "(" + targetName + ", " + invocationName + ") => { if (object.ReferenceEquals(" + targetName + ", " + selfExpr + ")) " + StuntBranch() + " else " + TargetBranch() + " }";
             }
 
             void EmitCreateInvocation(
@@ -3158,11 +3421,43 @@ namespace Stunts
                     return isb.ToString();
                 }
 
+                var canCompactPropBase = useCompactDispatch &&
+                    !isOverride &&
+                    explicitInterface == null &&
+                    receiver == null &&
+                    !property.IsIndexer &&
+                    !isHeldProp &&
+                    !isUnsafe &&
+                    forwardType != null;
+                var canCompactGetter = canCompactPropBase &&
+                    getter != null &&
+                    !returnsByRef &&
+                    !IsProtectedOrPrivate(getter.DeclaredAccessibility) &&
+                    IsUniqueClrName(getter.Name);
+                var canCompactSetter = canCompactPropBase &&
+                    setter != null &&
+                    !setter.IsInitOnly &&
+                    !IsProtectedOrPrivate(setter.DeclaredAccessibility) &&
+                    IsUniqueClrName(setter.Name);
+
                 // Get-only without AOT attribute & without getter attributes can be expression-bodied.
                 var getterHasAttrs = getter != null && HasReplicatedAttributes(getter, AttributeTargets.Method, assembly, !isOverride);
-                if (getter != null && !returnsByRef && setter == null && !getterHasAttrs && !canAnnotateAot &&
+                if (getter != null && !returnsByRef && setter == null && !getterHasAttrs && (!canAnnotateAot || canCompactGetter) &&
                     (property.ContainingType.TypeKind == TypeKind.Interface || getter.DeclaredAccessibility == property.DeclaredAccessibility))
                 {
+                    if (canCompactGetter)
+                    {
+                        var slotIndex = compactSlots.Count;
+                        var expr = "{0}." + propName;
+                        var forwardBody = "return __invocation.CreateValueReturn(" +
+                            (property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr) + ");";
+                        compactSlots.Add(new CompactSlot(getter.Name, contractType!, forwardType!, forwardBody));
+                        var retTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
+                        sb.Append(" => StuntDispatch.Execute<").Append(retTypeStr)
+                            .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
+                        return;
+                    }
+
                     var baseCall = receiver == null ? null : (property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName);
                     var inaccessible = explicitInterface == null && IsProtectedOrPrivate(getter.DeclaredAccessibility);
                     var forwarded = forwardType == null ? null
@@ -3178,132 +3473,159 @@ namespace Stunts
                 var accIndent = indent + "    ";
                 if (getter != null)
                 {
-                    var baseCall = receiver == null ? null : (property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName);
-                    var inaccessible = explicitInterface == null && IsProtectedOrPrivate(getter.DeclaredAccessibility);
-                    var forwarded = forwardType == null ? null
-                        : inaccessible ? UnsupportedForwardSentinel
-                        : (property.IsIndexer ? FormatIndexerAccess("((" + forwardType + ")" + targetName + ")") : "((" + forwardType + ")" + targetName + ")." + propName);
-
                     EmitMemberAttributes(sb, accIndent, getter, AttributeTargets.Method, assembly, includeInherited: !isOverride);
-                    if (canAnnotateAot)
-                        sb.Append(accIndent).Append(SuppressTrimmingAttr).Append('\n');
-                    sb.Append(accIndent);
-                    if (property.ContainingType.TypeKind != TypeKind.Interface)
-                        EmitNarrowedModifiers(sb, property, getter, assembly);
-                    if (returnsByRef)
+                    if (canCompactGetter)
                     {
-                        var directForward = forwardType == null ? null : inaccessible ? UnsupportedForwardSentinel : forwardType;
-                        sb.Append("get\n").Append(accIndent).Append("{\n");
-                        EmitReferenceDispatch(sb, accIndent + "    ", getter, receiver, directForward, prefix);
-                        sb.Append(accIndent).Append("    return ref ");
+                        var slotIndex = compactSlots.Count;
+                        var expr = "{0}." + propName;
+                        var forwardBody = "return __invocation.CreateValueReturn(" +
+                            (property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr) + ");";
+                        compactSlots.Add(new CompactSlot(getter.Name, contractType!, forwardType!, forwardBody));
+                        var retTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
+                        sb.Append(accIndent).Append("get => StuntDispatch.Execute<").Append(retTypeStr)
+                            .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
                     }
                     else
-                        sb.Append("get => ");
-                    EmitExecuteExpression(sb, property.Type, returnsByRef, property.Parameters, baseCall, forwarded, default, targetName, invocationName);
-                    if (returnsByRef)
-                        sb.Append(".Value;\n").Append(accIndent).Append("}\n");
-                    else
-                        sb.Append(";\n");
+                    {
+                        var baseCall = receiver == null ? null : (property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName);
+                        var inaccessible = explicitInterface == null && IsProtectedOrPrivate(getter.DeclaredAccessibility);
+                        var forwarded = forwardType == null ? null
+                            : inaccessible ? UnsupportedForwardSentinel
+                            : (property.IsIndexer ? FormatIndexerAccess("((" + forwardType + ")" + targetName + ")") : "((" + forwardType + ")" + targetName + ")." + propName);
+
+                        if (canAnnotateAot)
+                            sb.Append(accIndent).Append(SuppressTrimmingAttr).Append('\n');
+                        sb.Append(accIndent);
+                        if (property.ContainingType.TypeKind != TypeKind.Interface)
+                            EmitNarrowedModifiers(sb, property, getter, assembly);
+                        if (returnsByRef)
+                        {
+                            var directForward = forwardType == null ? null : inaccessible ? UnsupportedForwardSentinel : forwardType;
+                            sb.Append("get\n").Append(accIndent).Append("{\n");
+                            EmitReferenceDispatch(sb, accIndent + "    ", getter, receiver, directForward, prefix);
+                            sb.Append(accIndent).Append("    return ref ");
+                        }
+                        else
+                            sb.Append("get => ");
+                        EmitExecuteExpression(sb, property.Type, returnsByRef, property.Parameters, baseCall, forwarded, default, targetName, invocationName);
+                        if (returnsByRef)
+                            sb.Append(".Value;\n").Append(accIndent).Append("}\n");
+                        else
+                            sb.Append(";\n");
+                    }
                 }
                 if (setter != null)
                 {
-                    var valueExpr = PipelineValueExpr(property.Type, "value", invocationName);
-                    var inaccessible = explicitInterface == null && IsProtectedOrPrivate(setter.DeclaredAccessibility);
-
                     EmitMemberAttributes(sb, accIndent, setter, AttributeTargets.Method, assembly, includeInherited: !isOverride);
-                    if (canAnnotateAot)
-                        sb.Append(accIndent).Append(SuppressTrimmingAttr).Append('\n');
-                    sb.Append(accIndent);
-                    if (property.ContainingType.TypeKind != TypeKind.Interface)
-                        EmitNarrowedModifiers(sb, property, setter, assembly);
-
-                    if (setter.IsInitOnly)
+                    if (canCompactSetter)
                     {
-                        var hasBaseInit = isOverride && !setter.IsAbstract;
-                        if (!hasBaseInit)
-                        {
-                            sb.Append("init => ");
-                            EmitSetterExecuteExpression(sb, property.Parameters, property.Type, null, UnsupportedInitForwardSentinel, targetName, invocationName);
-                            sb.Append(";\n");
-                        }
-                        else
-                        {
-                            var bIndent = accIndent + "    ";
-                            var directVar = prefix + prefix + "direct";
-                            var calledVar = prefix + prefix + "called";
-                            var valLocal = prefix + prefix + "value";
-                            sb.Append("init\n").Append(accIndent).Append("{\n");
-                            sb.Append(bIndent).Append("if (this.pipeline.TryGetDirectTarget(out var ").Append(directVar).Append("))\n")
-                                .Append(bIndent).Append("{\n")
-                                .Append(bIndent).Append("    if (").Append(directVar).Append(" != null && !object.ReferenceEquals(").Append(directVar).Append(", this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\");\n")
-                                .Append(bIndent).Append("    base");
-                            if (property.IsIndexer)
-                            {
-                                sb.Append('[');
-                                EmitForwardArguments(sb, property.Parameters);
-                                sb.Append(']');
-                            }
-                            else
-                            {
-                                sb.Append('.').Append(propName);
-                            }
-                            sb.Append(" = value;\n")
-                                .Append(bIndent).Append("    return;\n")
-                                .Append(bIndent).Append("}\n");
-
-                            sb.Append(bIndent).Append("var ").Append(calledVar).Append(" = false;\n");
-                            for (var i = 0; i < property.Parameters.Length; i++)
-                            {
-                                var pt = property.Parameters[i].Type;
-                                var pTypeStr = pt.TypeKind == TypeKind.Dynamic ? "object" : pt.FmtType();
-                                sb.Append(bIndent).Append(pTypeStr).Append(' ').Append(prefix).Append("p").Append(i).Append(" = default!;\n");
-                            }
-                            var vTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
-                            sb.Append(bIndent).Append(vTypeStr).Append(' ').Append(valLocal).Append(" = default!;\n");
-
-                            var lambdaSb = new StringBuilder();
-                            lambdaSb.Append('(').Append(targetName).Append(", ").Append(invocationName).Append(") => { if (!object.ReferenceEquals(")
-                                .Append(targetName).Append(", this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); ")
-                                .Append(calledVar).Append(" = true; ");
-                            for (var i = 0; i < property.Parameters.Length; i++)
-                            {
-                                var p = property.Parameters[i];
-                                lambdaSb.Append(prefix).Append("p").Append(i).Append(" = ").Append(PipelineValueExpr(p.Type, p.Name, invocationName)).Append("; ");
-                            }
-                            lambdaSb.Append(valLocal).Append(" = ").Append(valueExpr).Append("; return ").Append(invocationName).Append(".CreateReturn(); }");
-
-                            sb.Append(bIndent);
-                            EmitSetterExecuteWithLambda(sb, property.Parameters, property.Type, lambdaSb.ToString(), hasImplementation: true);
-                            sb.Append(";\n");
-
-                            sb.Append(bIndent).Append("if (").Append(calledVar).Append(") base");
-                            if (property.IsIndexer)
-                            {
-                                sb.Append('[');
-                                for (var i = 0; i < property.Parameters.Length; i++)
-                                {
-                                    if (i > 0) sb.Append(", ");
-                                    sb.Append(prefix).Append("p").Append(i);
-                                }
-                                sb.Append(']');
-                            }
-                            else
-                            {
-                                sb.Append('.').Append(propName);
-                            }
-                            sb.Append(" = ").Append(valLocal).Append(";\n");
-                            sb.Append(accIndent).Append("}\n");
-                        }
+                        var slotIndex = compactSlots.Count;
+                        var forwardBody = "{0}." + propName + " = " + ReadIndexValue(property.Type, 0) + "; return __invocation.CreateReturn();";
+                        compactSlots.Add(new CompactSlot(setter.Name, contractType!, forwardType!, forwardBody));
+                        var valTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
+                        var valArg = property.Type.TypeKind == TypeKind.Dynamic ? "(object)value" : "value";
+                        sb.Append(accIndent).Append("set => StuntDispatch.Execute<").Append(valTypeStr)
+                            .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(", ").Append(valArg).Append(");\n");
                     }
                     else
                     {
-                        var baseCall = receiver == null ? null : ((property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName) + " = " + valueExpr);
-                        var forwarded = forwardType == null ? null
-                            : inaccessible ? UnsupportedForwardSentinel
-                            : ((property.IsIndexer ? FormatIndexerAccess("((" + forwardType + ")" + targetName + ")") : "((" + forwardType + ")" + targetName + ")." + propName) + " = " + valueExpr);
-                        sb.Append("set => ");
-                        EmitSetterExecuteExpression(sb, property.Parameters, property.Type, baseCall, forwarded, targetName, invocationName);
-                        sb.Append(";\n");
+                        var valueExpr = PipelineValueExpr(property.Type, "value", invocationName);
+                        var inaccessible = explicitInterface == null && IsProtectedOrPrivate(setter.DeclaredAccessibility);
+
+                        if (canAnnotateAot)
+                            sb.Append(accIndent).Append(SuppressTrimmingAttr).Append('\n');
+                        sb.Append(accIndent);
+                        if (property.ContainingType.TypeKind != TypeKind.Interface)
+                            EmitNarrowedModifiers(sb, property, setter, assembly);
+
+                        if (setter.IsInitOnly)
+                        {
+                            var hasBaseInit = isOverride && !setter.IsAbstract;
+                            if (!hasBaseInit)
+                            {
+                                sb.Append("init => ");
+                                EmitSetterExecuteExpression(sb, property.Parameters, property.Type, null, UnsupportedInitForwardSentinel, targetName, invocationName);
+                                sb.Append(";\n");
+                            }
+                            else
+                            {
+                                var bIndent = accIndent + "    ";
+                                var directVar = prefix + prefix + "direct";
+                                var calledVar = prefix + prefix + "called";
+                                var valLocal = prefix + prefix + "value";
+                                sb.Append("init\n").Append(accIndent).Append("{\n");
+                                sb.Append(bIndent).Append("if (this.pipeline.TryGetDirectTarget(out var ").Append(directVar).Append("))\n")
+                                    .Append(bIndent).Append("{\n")
+                                    .Append(bIndent).Append("    if (").Append(directVar).Append(" != null && !object.ReferenceEquals(").Append(directVar).Append(", this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\");\n")
+                                    .Append(bIndent).Append("    base");
+                                if (property.IsIndexer)
+                                {
+                                    sb.Append('[');
+                                    EmitForwardArguments(sb, property.Parameters);
+                                    sb.Append(']');
+                                }
+                                else
+                                {
+                                    sb.Append('.').Append(propName);
+                                }
+                                sb.Append(" = value;\n")
+                                    .Append(bIndent).Append("    return;\n")
+                                    .Append(bIndent).Append("}\n");
+
+                                sb.Append(bIndent).Append("var ").Append(calledVar).Append(" = false;\n");
+                                for (var i = 0; i < property.Parameters.Length; i++)
+                                {
+                                    var pt = property.Parameters[i].Type;
+                                    var pTypeStr = pt.TypeKind == TypeKind.Dynamic ? "object" : pt.FmtType();
+                                    sb.Append(bIndent).Append(pTypeStr).Append(' ').Append(prefix).Append("p").Append(i).Append(" = default!;\n");
+                                }
+                                var vTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
+                                sb.Append(bIndent).Append(vTypeStr).Append(' ').Append(valLocal).Append(" = default!;\n");
+
+                                var lambdaSb = new StringBuilder();
+                                lambdaSb.Append('(').Append(targetName).Append(", ").Append(invocationName).Append(") => { if (!object.ReferenceEquals(")
+                                    .Append(targetName).Append(", this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); ")
+                                    .Append(calledVar).Append(" = true; ");
+                                for (var i = 0; i < property.Parameters.Length; i++)
+                                {
+                                    var p = property.Parameters[i];
+                                    lambdaSb.Append(prefix).Append("p").Append(i).Append(" = ").Append(PipelineValueExpr(p.Type, p.Name, invocationName)).Append("; ");
+                                }
+                                lambdaSb.Append(valLocal).Append(" = ").Append(valueExpr).Append("; return ").Append(invocationName).Append(".CreateReturn(); }");
+
+                                sb.Append(bIndent);
+                                EmitSetterExecuteWithLambda(sb, property.Parameters, property.Type, lambdaSb.ToString(), hasImplementation: true);
+                                sb.Append(";\n");
+
+                                sb.Append(bIndent).Append("if (").Append(calledVar).Append(") base");
+                                if (property.IsIndexer)
+                                {
+                                    sb.Append('[');
+                                    for (var i = 0; i < property.Parameters.Length; i++)
+                                    {
+                                        if (i > 0) sb.Append(", ");
+                                        sb.Append(prefix).Append("p").Append(i);
+                                    }
+                                    sb.Append(']');
+                                }
+                                else
+                                {
+                                    sb.Append('.').Append(propName);
+                                }
+                                sb.Append(" = ").Append(valLocal).Append(";\n");
+                                sb.Append(accIndent).Append("}\n");
+                            }
+                        }
+                        else
+                        {
+                            var baseCall = receiver == null ? null : ((property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName) + " = " + valueExpr);
+                            var forwarded = forwardType == null ? null
+                                : inaccessible ? UnsupportedForwardSentinel
+                                : ((property.IsIndexer ? FormatIndexerAccess("((" + forwardType + ")" + targetName + ")") : "((" + forwardType + ")" + targetName + ")." + propName) + " = " + valueExpr);
+                            sb.Append("set => ");
+                            EmitSetterExecuteExpression(sb, property.Parameters, property.Type, baseCall, forwarded, targetName, invocationName);
+                            sb.Append(";\n");
+                        }
                     }
                 }
                 sb.Append(indent).Append("}\n");
@@ -3430,10 +3752,34 @@ namespace Stunts
                 sb.Append(evName).Append('\n').Append(indent).Append("{\n");
 
                 var aIndent = indent + "    ";
+                var isUnsafe = UsesPointerType(ev.Type);
+                var canCompactEvent = useCompactDispatch &&
+                    !isOverride &&
+                    explicitInterface == null &&
+                    defaultInstance == null &&
+                    !isVirtualBase &&
+                    !isUnsafe &&
+                    forwardType != null &&
+                    !inaccessible &&
+                    ev.AddMethod != null &&
+                    ev.RemoveMethod != null &&
+                    IsUniqueClrName(ev.AddMethod.Name) &&
+                    IsUniqueClrName(ev.RemoveMethod.Name);
+
                 void EmitAccessor(string kind, string op, IMethodSymbol? acc)
                 {
                     if (acc != null)
                         EmitMemberAttributes(sb, aIndent, acc, AttributeTargets.Method, assembly, includeInherited: !isOverride);
+                    if (canCompactEvent && acc != null)
+                    {
+                        var slotIndex = compactSlots.Count;
+                        var forwardBody = "{0}." + evName + " " + op + " " + ReadIndexValue(ev.Type, 0) + "; return __invocation.CreateReturn();";
+                        compactSlots.Add(new CompactSlot(acc.Name, contractType!, forwardType!, forwardBody));
+                        sb.Append(aIndent).Append(kind).Append(" => StuntDispatch.Execute<").Append(evType)
+                            .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(", value);\n");
+                        return;
+                    }
+
                     if (canAnnotateAot)
                         sb.Append(aIndent).Append(SuppressTrimmingAttr).Append('\n');
                     sb.Append(aIndent).Append(kind).Append(" => ");
