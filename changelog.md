@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.0.0-rc.2](https://github.com/devlooped/stunts/tree/v1.0.0-rc.2) (2026-12-21)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.1...v1.0.0-rc.2)
+
+:sparkles: Implemented enhancements:
+
+- Emit compact StuntDispatch calls for ordinary interface stunts [\#454](https://github.com/devlooped/stunts/pull/454) (@kzu)
+- Add generic CompiledStuntFactory.Register\<TContract, TStunt\> and compact registrations [\#453](https://github.com/devlooped/stunts/pull/453) (@kzu)
+- Provide built-in Native AOT defaults for scalar and nullable value types [\#452](https://github.com/devlooped/stunts/pull/452) (@kzu)
+
 ## [v1.0.0-rc.1](https://github.com/devlooped/stunts/tree/v1.0.0-rc.1) (2026-12-19)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc...v1.0.0-rc.1)
