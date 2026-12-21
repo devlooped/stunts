@@ -122,7 +122,7 @@ namespace Stunts
         /// <param name="target">The target of the invocation.</param>
         /// <param name="method">The method being invoked.</param>
         /// <param name="implementation">Delegate that invokes the member on the given target.</param>
-        public static MethodInvocation Create(object target, MethodBase method, InvokeHandler implementation) => new MethodInvocation(target, method, implementation, new ArgumentCollection());
+        public static MethodInvocation Create(object target, MethodBase method, InvokeHandler implementation) => new MethodInvocation(target, method, implementation, ArgumentCollection.Empty);
 
         /// <summary>
         /// Creates a method invocation with the given typed argument value.

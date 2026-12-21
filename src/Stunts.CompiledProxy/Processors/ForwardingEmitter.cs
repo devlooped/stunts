@@ -59,8 +59,20 @@ namespace Stunts.Processors
 
             return LambdaExpression(
                 new[] { Parameter(targetName), Parameter(invocationName) },
-                IfStatement(IsStuntTarget(targetName), Stunt(), ElseClause(Target())));
+                IfStatement(
+                    stuntCall == null ? IsInvocationTarget(targetName, invocationName) : IsStuntTarget(targetName),
+                    Stunt(),
+                    ElseClause(Target())));
         }
+
+        static ExpressionSyntax IsInvocationTarget(string targetName, string invocationName)
+            => InvocationExpression(
+                MemberAccessExpression(
+                    SyntaxKind.SimpleMemberAccessExpression,
+                    PredefinedType(Token(SyntaxKind.ObjectKeyword)),
+                    IdentifierName(nameof(ReferenceEquals))),
+                Argument(IdentifierName(targetName)),
+                Argument(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Target))));
 
         public static ExpressionSyntax? ForwardedCall(
             SyntaxNode member,

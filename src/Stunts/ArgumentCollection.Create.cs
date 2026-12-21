@@ -18,6 +18,12 @@ namespace Stunts
                 Argument.Create(parameters[0], arg),
             });
 
+        internal static ArgumentCollection CreateTrusted<T>(ParameterList parameters, T arg)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T>(parameters[0], arg, trusted: true),
+            });
+
         /// <summary>
         /// Creates an argument collection with the given parameter(s) and argument value(s).
         /// </summary>
@@ -346,6 +352,216 @@ namespace Stunts
                 Argument.Create(parameters[13], arg14),
                 Argument.Create(parameters[14], arg15),
                 Argument.Create(parameters[15], arg16),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2>(ParameterList parameters, T1 arg1, T2 arg2)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+                new Argument<T10>(parameters[9], arg10, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+                new Argument<T10>(parameters[9], arg10, trusted: true),
+                new Argument<T11>(parameters[10], arg11, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+                new Argument<T10>(parameters[9], arg10, trusted: true),
+                new Argument<T11>(parameters[10], arg11, trusted: true),
+                new Argument<T12>(parameters[11], arg12, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+                new Argument<T10>(parameters[9], arg10, trusted: true),
+                new Argument<T11>(parameters[10], arg11, trusted: true),
+                new Argument<T12>(parameters[11], arg12, trusted: true),
+                new Argument<T13>(parameters[12], arg13, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+                new Argument<T10>(parameters[9], arg10, trusted: true),
+                new Argument<T11>(parameters[10], arg11, trusted: true),
+                new Argument<T12>(parameters[11], arg12, trusted: true),
+                new Argument<T13>(parameters[12], arg13, trusted: true),
+                new Argument<T14>(parameters[13], arg14, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+                new Argument<T10>(parameters[9], arg10, trusted: true),
+                new Argument<T11>(parameters[10], arg11, trusted: true),
+                new Argument<T12>(parameters[11], arg12, trusted: true),
+                new Argument<T13>(parameters[12], arg13, trusted: true),
+                new Argument<T14>(parameters[13], arg14, trusted: true),
+                new Argument<T15>(parameters[14], arg15, trusted: true),
+            });
+
+        internal static ArgumentCollection CreateTrusted<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(ParameterList parameters, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15, T16 arg16)
+            => new ArgumentCollection(parameters, new Argument?[]
+            {
+                new Argument<T1>(parameters[0], arg1, trusted: true),
+                new Argument<T2>(parameters[1], arg2, trusted: true),
+                new Argument<T3>(parameters[2], arg3, trusted: true),
+                new Argument<T4>(parameters[3], arg4, trusted: true),
+                new Argument<T5>(parameters[4], arg5, trusted: true),
+                new Argument<T6>(parameters[5], arg6, trusted: true),
+                new Argument<T7>(parameters[6], arg7, trusted: true),
+                new Argument<T8>(parameters[7], arg8, trusted: true),
+                new Argument<T9>(parameters[8], arg9, trusted: true),
+                new Argument<T10>(parameters[9], arg10, trusted: true),
+                new Argument<T11>(parameters[10], arg11, trusted: true),
+                new Argument<T12>(parameters[11], arg12, trusted: true),
+                new Argument<T13>(parameters[12], arg13, trusted: true),
+                new Argument<T14>(parameters[13], arg14, trusted: true),
+                new Argument<T15>(parameters[14], arg15, trusted: true),
+                new Argument<T16>(parameters[15], arg16, trusted: true),
             });
     }
 }
