@@ -6,7 +6,8 @@ title: Compile time and run time
 
 By default, a Roslyn source generator writes the stunts at compile time. Nothing is generated while
 your program runs, which is what makes Stunts work where `Reflection.Emit` is forbidden or limited:
-physical iOS devices, game consoles and [Native AOT](aot.md).
+physical iOS devices, game consoles and [Native AOT](aot.md). See [Benchmarks](benchmarks.md) for
+build-time, startup, runtime and allocation comparisons against raw Castle.DynamicProxy.
 
 ## Seeing the generated code
 
