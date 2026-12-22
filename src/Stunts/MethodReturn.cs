@@ -24,7 +24,7 @@ namespace Stunts
         /// <param name="arguments">All arguments of the invocation, including ref/out ones.</param>
         public MethodReturn(IMethodInvocation invocation, object? returnValue, IArgumentCollection arguments)
         {
-            var meta = MethodMetadata.Get(invocation.MethodBase);
+            var meta = GetMetadata(invocation);
             if (meta.Parameters.Count != arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(invocation.MethodBase.Name, meta.Parameters.Count, arguments.Count));
 
@@ -42,9 +42,14 @@ namespace Stunts
         public MethodReturn(IMethodInvocation invocation, Exception exception)
         {
             this.invocation = invocation;
-            Outputs = GetOutputs(MethodMetadata.Get(invocation.MethodBase), invocation.Arguments);
+            Outputs = GetOutputs(GetMetadata(invocation), invocation.Arguments);
             Exception = exception;
         }
+
+        static MethodMetadata GetMetadata(IMethodInvocation invocation)
+            => invocation is StuntInvocationBase fast ? fast.Metadata
+             : invocation is MethodInvocation mi ? mi.Metadata
+             : MethodMetadata.Get(invocation.MethodBase);
 
         /// <inheritdoc />
         public IArgumentCollection Outputs { get; init; }
@@ -96,16 +101,11 @@ namespace Stunts
             if (indices.Length == 0)
                 return ArgumentCollection.Empty;
 
-            var parameters = new ParameterInfo[indices.Length];
             var values = new Argument?[indices.Length];
             for (var i = 0; i < indices.Length; i++)
-            {
-                var arg = arguments[indices[i]];
-                parameters[i] = arg.Parameter;
-                values[i] = arg;
-            }
+                values[i] = arguments[indices[i]];
 
-            return new ArgumentCollection(new ParameterList(parameters), values);
+            return new ArgumentCollection(meta.OutputParameters, values);
         }
     }
 }

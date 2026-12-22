@@ -17,7 +17,7 @@ namespace Stunts
     {
         const int DictionaryThreshold = 8;
 
-        internal static readonly ArgumentCollection Empty = new(new ParameterList(Array.Empty<ParameterInfo>()), Array.Empty<Argument?>());
+        internal static readonly ArgumentCollection Empty = new(ParameterList.Empty, Array.Empty<Argument?>());
 
         readonly Argument?[] values;
         Dictionary<string, int>? nameIndex;
@@ -81,6 +81,8 @@ namespace Stunts
         {
             if (source.Count == 0)
                 return Empty;
+            if (source is StuntInvocationBase fast)
+                return fast.SnapshotArguments();
             if (source is ArgumentCollection concrete)
                 return concrete.Clone();
             return new ArgumentCollection(source.ToArray());
