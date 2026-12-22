@@ -777,12 +777,30 @@ still missing runs the requester's module constructor once and retries, then thr
 `MissingMethodException`/`AmbiguousMatchException`. `IStuntFactory.CreateStunt` intentionally stays
 `Type`-based: downstream libraries (e.g. Moq-like recursive mocks) create stunts from runtime `Type`s.
 
-For ordinary interface members with unique names, the direct emitter can use
-`StuntDispatch` and a lazily initialized `StuntMethod[]` with a shared forwarding switch.
-Each slot retains the proxy method and the declaring contract. The generated member passes
-its pipeline explicitly so downstream processors can defer initialization. The runtime
-supplies built-in scalar and nullable defaults under Native AOT, letting the direct emitter
-omit the corresponding static registrations.
+For ordinary interface members, concrete class virtual/abstract overrides (using a single
+`__stunt_base` helper alongside `__stunt_fwd`), and 1–4 parameter `ref`/`out` members with unique
+names, the direct emitter uses `StuntDispatch` and a lazily initialized `StuntMethod[]` with a
+shared forwarding switch (`StuntDispatch.IsSelf`, `Arg0..3`, `Return`, `ReturnVoid`,
+`ReturnVoidOutputs`/`ReturnValueOutputs`, `ExtractVoid`/`ExtractValue`). Each `StuntMethod` retains
+the proxy method, declaring contract, `HasImplementation`, `DirectTargetFast`, cached
+`ArgSlotLayout`, and pre-populated `AsyncRegistry.Adapter`. Compact invocations (`StuntInvocationBase`
+and `TypedOutputsReturnBase<TResult>`) share a `CompactReturn` -> `CompactArguments` base storing
+`primary` and merging rare `ExtraState` into `methodOrExtra` (48 B for `int`/`RefOut`, 56 B for
+`Task<int>`, 64 B for `ValueTask<int>`) with zero-GDV `Unsafe.AddByteOffset` slot access via
+`ArgSlotLayout`. Compact interface methods and property accessors (excluding parameterless
+`Dispose`/`DisposeAsync`) short-circuit fixed `TargetBehavior` and `MixinBehavior<TContract>`
+pipelines through `BehaviorPipeline.DirectTarget` / `GetDirectTarget(Type)` (with a trim-safe
+`DirectMixinRoute` fallback cache), while `BehaviorPipeline` snapshots publish directly onto the
+pipeline and dispatch via `InvokeFastRaw` + `ExtractReturnOrThrow<TResult>`. `Proceed` uses
+`AsyncRegistry.Adapter.TryProceedSyncFast` with a sticky thread-local `ProceedCall` (detached on
+async or `again()`) and `in ProceedOutcome` passing, overwriting the invocation in place only when
+`ReferenceEquals(result, fastInv)` and `next` is `TerminalNext` or a fixed `TargetBehavior`. The
+generated member passes its pipeline explicitly so downstream processors can defer initialization.
+The runtime supplies built-in scalar and nullable defaults under Native AOT, letting the direct
+emitter omit the corresponding static registrations. `Scenarios/CompactDispatchOptimization.cs`
+covers all compact fast paths, `ArgSlotLayout` under compacting GC, `ExtraState` transitions,
+`DirectTarget`/`GetDirectTarget`, compact `ClassProxy` and `RefOut` arities, and `Proceed`
+isolation/re-entrancy/retry.
 
 `CSharpAot` (and `DirectStuntEmitter` on the fast path) runs after pipeline rewriting. It roots
 closed invocation metadata, annotates the exact `GetCurrentMethod` callers (skipping

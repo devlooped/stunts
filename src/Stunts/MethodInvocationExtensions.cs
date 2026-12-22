@@ -37,19 +37,30 @@ namespace Stunts
                 throw new ArgumentNullException(nameof(invocation));
             if (configure is null)
                 throw new ArgumentNullException(nameof(configure));
+
+            if (invocation is StuntInvocationBase fast)
+            {
+                var arguments = ArgumentCollection.CopyOf(fast.Arguments);
+                configure(arguments);
+                return fast.CloneWithArguments(arguments);
+            }
+
             if (invocation is not MethodInvocation concrete)
                 throw new NotSupportedException(ThisAssembly.Strings.WithArgumentsNotSupported(invocation.GetType().FullName));
 
-            var arguments = ArgumentCollection.CopyOf(invocation.Arguments);
-            configure(arguments);
-            return concrete.WithArguments(arguments);
+            var copy = ArgumentCollection.CopyOf(invocation.Arguments);
+            configure(copy);
+            return concrete.WithArguments(copy);
         }
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(HotPath.InlineOpt)]
         public static IMethodReturn CreateReturn(this IMethodInvocation invocation)
-            => invocation.CreateValueReturn(null, invocation.Arguments);
+            => invocation is StuntVoidInvocation fast
+                ? fast.CreateVoidReturn()
+                : invocation.CreateValueReturn(null, invocation.Arguments);
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation.
@@ -150,53 +161,112 @@ namespace Stunts
         /// <summary>
         /// Creates the method invocation return that ends the current invocation for a non-void method.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(HotPath.InlineOpt)]
         public static IMethodReturn CreateValueReturn<TResult>(this IMethodInvocation invocation, TResult result)
-            => invocation.CreateValueReturn(result, invocation.Arguments);
+            => invocation is StuntInvocation<TResult> fast
+                ? fast.CreateTypedValueReturn(result)
+                : invocation.CreateValueReturn(Boxed.Box(result), invocation.Arguments);
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation for a non-void method.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(HotPath.AggressiveOpt)]
         public static IMethodReturn CreateValueReturn<TResult, T>(this IMethodInvocation invocation, TResult result, T arg)
         {
-            var values = new ReturnValues(invocation, 1);
+            if (invocation is StuntInvocationBase fast)
+            {
+                var outTypes = fast.Metadata.OutputElementTypes;
+                if (outTypes.Length == 1 && outTypes[0] == typeof(T))
+                    return new TypedOutputsReturn<TResult, T>(fast, result, arg);
+            }
+            else if (invocation is MethodInvocation concrete)
+            {
+                var outTypes = concrete.Metadata.OutputElementTypes;
+                if (outTypes.Length == 1 && outTypes[0] == typeof(T))
+                    return new TypedOutputsReturn<TResult, T>(concrete, result, arg);
+            }
+
+            var values = new ReturnValues(invocation, GetMetadata(invocation), 1);
             values.Set(0, arg);
-            return invocation.CreateValueReturn(result, values.ToArguments());
+            return invocation.CreateValueReturn(Boxed.Box(result), values.ToArguments());
         }
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation for a non-void method.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(HotPath.AggressiveOpt)]
         public static IMethodReturn CreateValueReturn<TResult, T1, T2>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2)
         {
-            var values = new ReturnValues(invocation, 2);
+            if (invocation is StuntInvocationBase fast)
+            {
+                var outTypes = fast.Metadata.OutputElementTypes;
+                if (outTypes.Length == 2 && outTypes[0] == typeof(T1) && outTypes[1] == typeof(T2))
+                    return new TypedOutputsReturn<TResult, T1, T2>(fast, result, arg1, arg2);
+            }
+            else if (invocation is MethodInvocation concrete)
+            {
+                var outTypes = concrete.Metadata.OutputElementTypes;
+                if (outTypes.Length == 2 && outTypes[0] == typeof(T1) && outTypes[1] == typeof(T2))
+                    return new TypedOutputsReturn<TResult, T1, T2>(concrete, result, arg1, arg2);
+            }
+
+            var values = new ReturnValues(invocation, GetMetadata(invocation), 2);
             values.Set(0, arg1);
             values.Set(1, arg2);
-            return invocation.CreateValueReturn(result, values.ToArguments());
+            return invocation.CreateValueReturn(Boxed.Box(result), values.ToArguments());
         }
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation for a non-void method.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(HotPath.AggressiveOpt)]
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3)
         {
-            var values = new ReturnValues(invocation, 3);
+            if (invocation is StuntInvocationBase fast)
+            {
+                var outTypes = fast.Metadata.OutputElementTypes;
+                if (outTypes.Length == 3 && outTypes[0] == typeof(T1) && outTypes[1] == typeof(T2) && outTypes[2] == typeof(T3))
+                    return new TypedOutputsReturn<TResult, T1, T2, T3>(fast, result, arg1, arg2, arg3);
+            }
+            else if (invocation is MethodInvocation concrete)
+            {
+                var outTypes = concrete.Metadata.OutputElementTypes;
+                if (outTypes.Length == 3 && outTypes[0] == typeof(T1) && outTypes[1] == typeof(T2) && outTypes[2] == typeof(T3))
+                    return new TypedOutputsReturn<TResult, T1, T2, T3>(concrete, result, arg1, arg2, arg3);
+            }
+
+            var values = new ReturnValues(invocation, GetMetadata(invocation), 3);
             values.Set(0, arg1);
             values.Set(1, arg2);
             values.Set(2, arg3);
-            return invocation.CreateValueReturn(result, values.ToArguments());
+            return invocation.CreateValueReturn(Boxed.Box(result), values.ToArguments());
         }
 
         /// <summary>
         /// Creates the method invocation return that ends the current invocation for a non-void method.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(HotPath.AggressiveOpt)]
         public static IMethodReturn CreateValueReturn<TResult, T1, T2, T3, T4>(this IMethodInvocation invocation, TResult result, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
         {
-            var values = new ReturnValues(invocation, 4);
+            if (invocation is StuntInvocationBase fast)
+            {
+                var outTypes = fast.Metadata.OutputElementTypes;
+                if (outTypes.Length == 4 && outTypes[0] == typeof(T1) && outTypes[1] == typeof(T2) && outTypes[2] == typeof(T3) && outTypes[3] == typeof(T4))
+                    return new TypedOutputsReturn<TResult, T1, T2, T3, T4>(fast, result, arg1, arg2, arg3, arg4);
+            }
+            else if (invocation is MethodInvocation concrete)
+            {
+                var outTypes = concrete.Metadata.OutputElementTypes;
+                if (outTypes.Length == 4 && outTypes[0] == typeof(T1) && outTypes[1] == typeof(T2) && outTypes[2] == typeof(T3) && outTypes[3] == typeof(T4))
+                    return new TypedOutputsReturn<TResult, T1, T2, T3, T4>(concrete, result, arg1, arg2, arg3, arg4);
+            }
+
+            var values = new ReturnValues(invocation, GetMetadata(invocation), 4);
             values.Set(0, arg1);
             values.Set(1, arg2);
             values.Set(2, arg3);
             values.Set(3, arg4);
-            return invocation.CreateValueReturn(result, values.ToArguments());
+            return invocation.CreateValueReturn(Boxed.Box(result), values.ToArguments());
         }
 
         /// <summary>
@@ -433,6 +503,12 @@ namespace Stunts
             return invocation.CreateValueReturn(result, values.ToArguments());
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        static MethodMetadata GetMetadata(IMethodInvocation invocation)
+            => invocation is StuntInvocationBase fast ? fast.Metadata
+             : invocation is MethodInvocation mi ? mi.Metadata
+             : MethodMetadata.Get(invocation.MethodBase);
+
         /// <summary>
         /// The arguments of a return built from typed values: all the arguments when there 
         /// is one value per parameter, otherwise the writable outputs, with the input 
@@ -445,8 +521,13 @@ namespace Stunts
             readonly bool full;
 
             public ReturnValues(IMethodInvocation invocation, int count)
+                : this(invocation, GetMetadata(invocation), count)
             {
-                meta = MethodMetadata.Get(invocation.MethodBase);
+            }
+
+            public ReturnValues(IMethodInvocation invocation, MethodMetadata meta, int count)
+            {
+                this.meta = meta;
                 full = meta.Parameters.Count == count;
                 if (full)
                 {

@@ -1,8 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading;
 
 namespace Stunts
@@ -11,103 +12,237 @@ namespace Stunts
     /// The collection of behaviors of a <see cref="BehaviorPipeline"/>.
     /// </summary>
     /// <remarks>
-    /// Beyond the typical usage as an <see cref="ObservableCollection{T}"/>, this 
-    /// collection implements <see cref="ISupportInitialize"/> to allow adding behaviors 
-    /// in batches to optimize the change notifications performance. When 
-    /// <see cref="ISupportInitialize.BeginInit"/> is invoked, collection change notifications 
-    /// will be suspended entirely, and when the subsequent <see cref="ISupportInitialize.EndInit"/> 
-    /// is invoked, a single notification with <see cref="NotifyCollectionChangedAction.Reset"/> 
-    /// will be raised instead.
+    /// Implements <see cref="IList{T}"/>, <see cref="INotifyCollectionChanged"/>, and
+    /// <see cref="ISupportInitialize"/> without per-mutation event allocations when no
+    /// listener is attached, keeping an immutable <see cref="PipelineSnapshot"/> synchronized
+    /// onto its owning <see cref="BehaviorPipeline"/> for single-hop lock-free execution.
     /// </remarks>
-    class BehaviorsCollection : ObservableCollection<IStuntBehavior>, ISupportInitialize, ICloneable
+    sealed class BehaviorsCollection : IList<IStuntBehavior>, INotifyCollectionChanged, ISupportInitialize, ICloneable
     {
         readonly object sync = new();
-        IStuntBehavior[] snapshot = Array.Empty<IStuntBehavior>();
+        readonly BehaviorPipeline? owner;
+        PipelineSnapshot snapshot = PipelineSnapshot.Empty;
         bool initializing;
 
-        /// <inheritdoc/>
-        public BehaviorsCollection() { }
+        public event NotifyCollectionChangedEventHandler? CollectionChanged;
 
-        /// <inheritdoc/>
-        public BehaviorsCollection(IEnumerable<IStuntBehavior> collection) : base(collection)
-            => snapshot = CopyItems();
+        public BehaviorsCollection() : this(owner: null) { }
 
-        /// <summary>
-        /// Gets a lock-free snapshot of the current behaviors for pipeline execution.
-        /// </summary>
-        public IStuntBehavior[] Snapshot => Volatile.Read(ref snapshot);
+        internal BehaviorsCollection(BehaviorPipeline? owner) => this.owner = owner;
 
-        /// <summary>
-        /// Suspends collection change notifications until <see cref="EndInit"/> is called.
-        /// </summary>
-        public void BeginInit() => initializing = true;
-
-        /// <summary>
-        /// Creates a copy of the collection.
-        /// </summary>
-        public object Clone() => new BehaviorsCollection(Snapshot);
-
-        /// <summary>
-        /// Raises a single collection change notification with 
-        /// <see cref="NotifyCollectionChangedAction.Reset"/> and resumes 
-        /// normal collection change notifications afterwards.
-        /// </summary>
-        public void EndInit()
+        public BehaviorsCollection(IEnumerable<IStuntBehavior> collection)
+            : this(collection, owner: null)
         {
-            initializing = false;
-            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
         }
 
-        protected override void InsertItem(int index, IStuntBehavior item)
+        internal BehaviorsCollection(IEnumerable<IStuntBehavior> collection, BehaviorPipeline? owner)
         {
-            lock (sync)
-                base.InsertItem(index, item);
+            if (collection == null)
+                throw new ArgumentNullException(nameof(collection));
+
+            this.owner = owner;
+            var items = collection switch
+            {
+                IStuntBehavior[] arr => arr.Length == 0 ? Array.Empty<IStuntBehavior>() : (IStuntBehavior[])arr.Clone(),
+                ICollection<IStuntBehavior> col => CopyFromCollection(col),
+                _ => collection.ToArray(),
+            };
+
+            if (items.Length > 0)
+                Publish(new PipelineSnapshot(items));
         }
 
-        protected override void RemoveItem(int index)
+        void Publish(PipelineSnapshot next)
         {
-            lock (sync)
-                base.RemoveItem(index);
+            Volatile.Write(ref snapshot, next);
+            owner?.PublishSnapshot(next);
         }
 
-        protected override void SetItem(int index, IStuntBehavior item)
+        static IStuntBehavior[] CopyFromCollection(ICollection<IStuntBehavior> collection)
         {
-            lock (sync)
-                base.SetItem(index, item);
-        }
-
-        protected override void MoveItem(int oldIndex, int newIndex)
-        {
-            lock (sync)
-                base.MoveItem(oldIndex, newIndex);
-        }
-
-        protected override void ClearItems()
-        {
-            lock (sync)
-                base.ClearItems();
-        }
-
-        /// <summary>
-        /// Updates the snapshot and, unless <see cref="BeginInit"/> is active, raises collection change notifications.
-        /// </summary>
-        protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
-        {
-            Volatile.Write(ref snapshot, CopyItems());
-
-            if (!initializing)
-                base.OnCollectionChanged(e);
-        }
-
-        IStuntBehavior[] CopyItems()
-        {
-            var count = Items.Count;
+            var count = collection.Count;
             if (count == 0)
                 return Array.Empty<IStuntBehavior>();
 
             var copy = new IStuntBehavior[count];
-            Items.CopyTo(copy, 0);
+            collection.CopyTo(copy, 0);
             return copy;
         }
+
+        public PipelineSnapshot Snapshot => Volatile.Read(ref snapshot);
+
+        public int Count => Snapshot.Behaviors.Length;
+
+        public bool IsReadOnly => false;
+
+        public IStuntBehavior this[int index]
+        {
+            get
+            {
+                var items = Snapshot.Behaviors;
+                if ((uint)index >= (uint)items.Length)
+                    throw new ArgumentOutOfRangeException(nameof(index));
+                return items[index];
+            }
+            set
+            {
+                IStuntBehavior oldItem;
+                NotifyCollectionChangedEventHandler? handler;
+                lock (sync)
+                {
+                    var items = snapshot.Behaviors;
+                    if ((uint)index >= (uint)items.Length)
+                        throw new ArgumentOutOfRangeException(nameof(index));
+
+                    oldItem = items[index];
+                    var copy = (IStuntBehavior[])items.Clone();
+                    copy[index] = value;
+                    Publish(new PipelineSnapshot(copy));
+                    handler = initializing ? null : CollectionChanged;
+                }
+
+                handler?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, value, oldItem, index));
+            }
+        }
+
+        public void Add(IStuntBehavior item)
+        {
+            int index;
+            NotifyCollectionChangedEventHandler? handler;
+            lock (sync)
+            {
+                var items = snapshot.Behaviors;
+                index = items.Length;
+                var copy = new IStuntBehavior[index + 1];
+                if (index > 0)
+                    Array.Copy(items, copy, index);
+                copy[index] = item;
+                Publish(new PipelineSnapshot(copy));
+                handler = initializing ? null : CollectionChanged;
+            }
+
+            handler?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item, index));
+        }
+
+        public void Insert(int index, IStuntBehavior item)
+        {
+            NotifyCollectionChangedEventHandler? handler;
+            lock (sync)
+            {
+                var items = snapshot.Behaviors;
+                if ((uint)index > (uint)items.Length)
+                    throw new ArgumentOutOfRangeException(nameof(index));
+
+                var copy = new IStuntBehavior[items.Length + 1];
+                if (index > 0)
+                    Array.Copy(items, 0, copy, 0, index);
+                copy[index] = item;
+                if (index < items.Length)
+                    Array.Copy(items, index, copy, index + 1, items.Length - index);
+
+                Publish(new PipelineSnapshot(copy));
+                handler = initializing ? null : CollectionChanged;
+            }
+
+            handler?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, item, index));
+        }
+
+        public bool Remove(IStuntBehavior item)
+        {
+            int index;
+            NotifyCollectionChangedEventHandler? handler;
+            lock (sync)
+            {
+                var items = snapshot.Behaviors;
+                index = Array.IndexOf(items, item);
+                if (index < 0)
+                    return false;
+
+                RemoveAtLocked(items, index);
+                handler = initializing ? null : CollectionChanged;
+            }
+
+            handler?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, item, index));
+            return true;
+        }
+
+        public void RemoveAt(int index)
+        {
+            IStuntBehavior removed;
+            NotifyCollectionChangedEventHandler? handler;
+            lock (sync)
+            {
+                var items = snapshot.Behaviors;
+                if ((uint)index >= (uint)items.Length)
+                    throw new ArgumentOutOfRangeException(nameof(index));
+
+                removed = items[index];
+                RemoveAtLocked(items, index);
+                handler = initializing ? null : CollectionChanged;
+            }
+
+            handler?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, removed, index));
+        }
+
+        void RemoveAtLocked(IStuntBehavior[] items, int index)
+        {
+            if (items.Length == 1)
+            {
+                Publish(PipelineSnapshot.Empty);
+                return;
+            }
+
+            var copy = new IStuntBehavior[items.Length - 1];
+            if (index > 0)
+                Array.Copy(items, 0, copy, 0, index);
+            if (index < copy.Length)
+                Array.Copy(items, index + 1, copy, index, copy.Length - index);
+
+            Publish(new PipelineSnapshot(copy));
+        }
+
+        public void Clear()
+        {
+            NotifyCollectionChangedEventHandler? handler;
+            lock (sync)
+            {
+                Publish(PipelineSnapshot.Empty);
+                handler = initializing ? null : CollectionChanged;
+            }
+
+            handler?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+
+        public bool Contains(IStuntBehavior item) => Array.IndexOf(Snapshot.Behaviors, item) >= 0;
+
+        public int IndexOf(IStuntBehavior item) => Array.IndexOf(Snapshot.Behaviors, item);
+
+        public void CopyTo(IStuntBehavior[] array, int arrayIndex)
+            => Snapshot.Behaviors.CopyTo(array, arrayIndex);
+
+        public IEnumerator<IStuntBehavior> GetEnumerator()
+            => ((IEnumerable<IStuntBehavior>)Snapshot.Behaviors).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public void BeginInit()
+        {
+            lock (sync)
+                initializing = true;
+        }
+
+        public void EndInit()
+        {
+            NotifyCollectionChangedEventHandler? handler;
+            lock (sync)
+            {
+                initializing = false;
+                handler = CollectionChanged;
+            }
+
+            handler?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+
+        public object Clone() => new BehaviorsCollection(Snapshot.Behaviors);
     }
 }

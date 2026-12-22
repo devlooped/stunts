@@ -6,6 +6,8 @@ static Stunts.CompiledStuntFactory.RegisterResolver(string! generator, System.Re
 static Stunts.CompiledStuntFactory.RegisterResolver(System.Reflection.Assembly! assembly, System.Action<ulong>! resolver) -> void
 static Stunts.BehaviorPipeline.CreatePending() -> System.Collections.Generic.IList<Stunts.IStuntBehavior!>!
 static Stunts.BehaviorPipeline.Materialize(System.Collections.Generic.IEnumerable<Stunts.IStuntBehavior!>! behaviors, bool clone) -> System.Collections.Generic.IReadOnlyList<Stunts.IStuntBehavior!>!
+Stunts.BehaviorPipeline.DirectTarget.get -> object?
+Stunts.BehaviorPipeline.GetDirectTarget(System.Type! contractType) -> object?
 Stunts.BehaviorPipeline.TryGetDirectTarget(out object? target) -> bool
 static Stunts.Ref.SkipInit<T>(out T value) -> void
 static Stunts.Ref.ThrowIfAliased<T, U>(in T first, in U second) -> void
@@ -101,7 +103,9 @@ Stunts.StuntForwardHandler
 virtual Stunts.StuntForwardHandler.Invoke(int slot, object! target, Stunts.IMethodInvocation! invocation) -> Stunts.IMethodReturn!
 Stunts.StuntMethod
 static Stunts.StuntMethod.Create(System.Type! stuntType, System.Type! contractType, Stunts.StuntForwardHandler! forward, params string![]! names) -> Stunts.StuntMethod![]!
+static Stunts.StuntMethod.Create(System.Type! stuntType, System.Type! contractType, Stunts.StuntForwardHandler! forward, bool hasImplementation, params string![]! names) -> Stunts.StuntMethod![]!
 static Stunts.StuntMethod.Create(System.Type! stuntType, System.Type![]! contractTypes, int[]! contractIndices, Stunts.StuntForwardHandler! forward, params string![]! names) -> Stunts.StuntMethod![]!
+static Stunts.StuntMethod.Create(System.Type! stuntType, System.Type![]! contractTypes, int[]! contractIndices, bool[]? hasImplementations, Stunts.StuntForwardHandler! forward, params string![]! names) -> Stunts.StuntMethod![]!
 Stunts.StuntDispatch
 static Stunts.StuntDispatch.ExecuteConstructor(Stunts.BehaviorPipeline? pipeline, object! target) -> void
 static Stunts.StuntDispatch.ExecuteEquals(Stunts.BehaviorPipeline? pipeline, object! target, object? obj) -> bool
@@ -141,3 +145,35 @@ static Stunts.StuntDispatch.Execute<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9,
 static Stunts.StuntDispatch.Execute<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14) -> TResult?
 static Stunts.StuntDispatch.Execute<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15) -> TResult?
 static Stunts.StuntDispatch.Execute<TResult, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7, T8 arg8, T9 arg9, T10 arg10, T11 arg11, T12 arg12, T13 arg13, T14 arg14, T15 arg15, T16 arg16) -> TResult?
+static Stunts.StuntDispatch.Invoke<T1>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Invoke<T1, T2>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Invoke<T1, T2, T3>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2, T3 arg3) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Invoke<T1, T2, T3, T4>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2, T3 arg3, T4 arg4) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Invoke<TResult, T1>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Invoke<TResult, T1, T2>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Invoke<TResult, T1, T2, T3>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2, T3 arg3) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Invoke<TResult, T1, T2, T3, T4>(Stunts.BehaviorPipeline! pipeline, object! target, Stunts.StuntMethod![]! methods, int slot, T1 arg1, T2 arg2, T3 arg3, T4 arg4) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.IsSelf(object! target, Stunts.IMethodInvocation! invocation) -> bool
+static Stunts.StuntDispatch.Arg0<T>(Stunts.IMethodInvocation! invocation) -> T?
+static Stunts.StuntDispatch.Arg1<T>(Stunts.IMethodInvocation! invocation) -> T?
+static Stunts.StuntDispatch.Arg2<T>(Stunts.IMethodInvocation! invocation) -> T?
+static Stunts.StuntDispatch.Arg3<T>(Stunts.IMethodInvocation! invocation) -> T?
+static Stunts.StuntDispatch.Arg<T>(Stunts.IMethodInvocation! invocation, int index) -> T?
+static Stunts.StuntDispatch.ReturnVoid(Stunts.IMethodInvocation! invocation) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.Return<TResult>(Stunts.IMethodInvocation! invocation, TResult value) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnVoidOutputs<TOut0>(Stunts.IMethodInvocation! invocation, TOut0 out0) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnVoidOutputs<TOut0, TOut1>(Stunts.IMethodInvocation! invocation, TOut0 out0, TOut1 out1) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnVoidOutputs<TOut0, TOut1, TOut2>(Stunts.IMethodInvocation! invocation, TOut0 out0, TOut1 out1, TOut2 out2) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnVoidOutputs<TOut0, TOut1, TOut2, TOut3>(Stunts.IMethodInvocation! invocation, TOut0 out0, TOut1 out1, TOut2 out2, TOut3 out3) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnValueOutputs<TResult, TOut0>(Stunts.IMethodInvocation! invocation, TResult? result, TOut0 out0) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnValueOutputs<TResult, TOut0, TOut1>(Stunts.IMethodInvocation! invocation, TResult? result, TOut0 out0, TOut1 out1) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnValueOutputs<TResult, TOut0, TOut1, TOut2>(Stunts.IMethodInvocation! invocation, TResult? result, TOut0 out0, TOut1 out1, TOut2 out2) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ReturnValueOutputs<TResult, TOut0, TOut1, TOut2, TOut3>(Stunts.IMethodInvocation! invocation, TResult? result, TOut0 out0, TOut1 out1, TOut2 out2, TOut3 out3) -> Stunts.IMethodReturn!
+static Stunts.StuntDispatch.ExtractVoid<TOut0>(Stunts.IMethodReturn! result, out TOut0 out0) -> void
+static Stunts.StuntDispatch.ExtractVoid<TOut0, TOut1>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1) -> void
+static Stunts.StuntDispatch.ExtractVoid<TOut0, TOut1, TOut2>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1, out TOut2 out2) -> void
+static Stunts.StuntDispatch.ExtractVoid<TOut0, TOut1, TOut2, TOut3>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1, out TOut2 out2, out TOut3 out3) -> void
+static Stunts.StuntDispatch.ExtractValue<TResult, TOut0>(Stunts.IMethodReturn! result, out TOut0 out0) -> TResult?
+static Stunts.StuntDispatch.ExtractValue<TResult, TOut0, TOut1>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1) -> TResult?
+static Stunts.StuntDispatch.ExtractValue<TResult, TOut0, TOut1, TOut2>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1, out TOut2 out2) -> TResult?
+static Stunts.StuntDispatch.ExtractValue<TResult, TOut0, TOut1, TOut2, TOut3>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1, out TOut2 out2, out TOut3 out3) -> TResult?
