@@ -1,5 +1,21 @@
 # Changelog
 
+## [v1.0.0-rc.4](https://github.com/devlooped/stunts/tree/v1.0.0-rc.4) (2026-12-22)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.3...v1.0.0-rc.4)
+
+:sparkles: Implemented enhancements:
+
+- Refresh benchmark guide, charts, and design notes [\#463](https://github.com/devlooped/stunts/pull/463) (@kzu)
+- Optimize async Proceed fast paths and adapter caching [\#462](https://github.com/devlooped/stunts/pull/462) (@kzu)
+- Extend compact dispatch to class proxies and ref/out members [\#461](https://github.com/devlooped/stunts/pull/461) (@kzu)
+- Add compact invocation layout and typed interface dispatch [\#460](https://github.com/devlooped/stunts/pull/460) (@kzu)
+- Add direct target/mixin routing and pipeline snapshot fast paths [\#459](https://github.com/devlooped/stunts/pull/459) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- Add large-scale benchmarks vs Castle.DynamicProxy and guide page [\#457](https://github.com/devlooped/stunts/pull/457) (@kzu)
+
 ## [v1.0.0-rc.3](https://github.com/devlooped/stunts/tree/v1.0.0-rc.3) (2026-12-21)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.2...v1.0.0-rc.3)
