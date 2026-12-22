@@ -1,7 +1,7 @@
 import * as Plot from "https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6/+esm";
 
-// 3-sample medians from artifacts/benchmarks/20261221-155008-5714616d/summary.csv
-// (f656903 / Stunts 1.0.0-rc.3 vs Castle.Core 5.2.1)
+// 3-sample medians from artifacts/benchmarks/20261221-191421-757378fb/summary.csv
+// (Stunts vs Castle.Core 5.2.1)
 const LIBS = ["Stunts (Compiled)", "Castle.DynamicProxy"];
 const LIB_KEY_TO_NAME = {
     stunts: "Stunts (Compiled)",
@@ -22,9 +22,9 @@ const SCALE_METRICS = {
         unit: "ms",
         note: "Lower is better · full dotnet process wall time",
         rows: [
-            { scale: "100-types", stunts: 341.113, castle: 432.779 },
-            { scale: "1000-types", stunts: 1773.785, castle: 7722.904 },
-            { scale: "corpus-6k", stunts: 999.341, castle: 5250.525 }
+            { scale: "100-types", stunts: 198.808, castle: 308.988 },
+            { scale: "1000-types", stunts: 922.279, castle: 5240.295 },
+            { scale: "corpus-6k", stunts: 877.888, castle: 5128.490 }
         ]
     },
     firstUseMs: {
@@ -33,9 +33,9 @@ const SCALE_METRICS = {
         unit: "ms",
         note: "Lower is better · cold first pass (includes Castle Reflection.Emit & JIT)",
         rows: [
-            { scale: "100-types", stunts: 195.077, castle: 297.470 },
-            { scale: "1000-types", stunts: 1395.261, castle: 7376.298 },
-            { scale: "corpus-6k", stunts: 400.528, castle: 4690.290 }
+            { scale: "100-types", stunts: 100.102, castle: 203.375 },
+            { scale: "1000-types", stunts: 736.254, castle: 4990.085 },
+            { scale: "corpus-6k", stunts: 367.202, castle: 4599.399 }
         ]
     },
     firstUseMb: {
@@ -44,9 +44,9 @@ const SCALE_METRICS = {
         unit: "mb",
         note: "Lower is better · exact managed allocations during cold first pass",
         rows: [
-            { scale: "100-types", stunts: 12337968 / 1048576, castle: 10057752 / 1048576 },
-            { scale: "1000-types", stunts: 124007968 / 1048576, castle: 100876320 / 1048576 },
-            { scale: "corpus-6k", stunts: 11181248 / 1048576, castle: 116700128 / 1048576 }
+            { scale: "100-types", stunts: 1791968 / 1048576, castle: 10070088 / 1048576 },
+            { scale: "1000-types", stunts: 17899136 / 1048576, castle: 100773096 / 1048576 },
+            { scale: "corpus-6k", stunts: 3139792 / 1048576, castle: 116700776 / 1048576 }
         ]
     },
     startupMs: {
@@ -55,9 +55,9 @@ const SCALE_METRICS = {
         unit: "ms",
         note: "Lower is better · process start to Main entry (includes [ModuleInitializer])",
         rows: [
-            { scale: "100-types", stunts: 72.413, castle: 65.486 },
-            { scale: "1000-types", stunts: 73.673, castle: 67.680 },
-            { scale: "corpus-6k", stunts: 89.767, castle: 53.856 }
+            { scale: "100-types", stunts: 50.444, castle: 47.441 },
+            { scale: "1000-types", stunts: 56.456, castle: 46.495 },
+            { scale: "corpus-6k", stunts: 74.669, castle: 52.988 }
         ]
     },
     steadyMs: {
@@ -66,9 +66,9 @@ const SCALE_METRICS = {
         unit: "ms",
         note: "Lower is better · warmed batch after GC",
         rows: [
-            { scale: "100-types", stunts: 13.246, castle: 7.728 },
-            { scale: "1000-types", stunts: 153.394, castle: 122.108 },
-            { scale: "corpus-6k", stunts: 15.179, castle: 13.067 }
+            { scale: "100-types", stunts: 1.388, castle: 7.324 },
+            { scale: "1000-types", stunts: 16.800, castle: 74.594 },
+            { scale: "corpus-6k", stunts: 6.419, castle: 13.270 }
         ]
     },
     steadyMb: {
@@ -77,9 +77,9 @@ const SCALE_METRICS = {
         unit: "mb",
         note: "Lower is better · exact managed allocations during warmed batch",
         rows: [
-            { scale: "100-types", stunts: 11734576 / 1048576, castle: 3660352 / 1048576 },
-            { scale: "1000-types", stunts: 118580232 / 1048576, castle: 36746320 / 1048576 },
-            { scale: "corpus-6k", stunts: 9398888 / 1048576, castle: 5887440 / 1048576 }
+            { scale: "100-types", stunts: 1264192 / 1048576, castle: 3660352 / 1048576 },
+            { scale: "1000-types", stunts: 12652200 / 1048576, castle: 36746320 / 1048576 },
+            { scale: "corpus-6k", stunts: 1574824 / 1048576, castle: 5887440 / 1048576 }
         ]
     }
 };
@@ -89,55 +89,55 @@ const CORPUS_PANELS = [
         title: "FirstUse:Create — Time",
         subtitle: "Creating 1,356 real-world interfaces on cold start",
         unit: "ms",
-        values: { stunts: 295.845, castle: 4327.608 }
+        values: { stunts: 272.786, castle: 4251.564 }
     },
     {
         title: "FirstUse:Create — Allocations",
         subtitle: "Managed memory for cold creation of 1,356 interfaces",
         unit: "mb",
-        values: { stunts: 2156984 / 1048576, castle: 109529760 / 1048576 }
+        values: { stunts: 1835904 / 1048576, castle: 109530552 / 1048576 }
     },
     {
         title: "Steady:Create — Time",
         subtitle: "Warmed creation of 1,356 real-world interfaces",
         unit: "ms",
-        values: { stunts: 4.976, castle: 6.590 }
+        values: { stunts: 5.428, castle: 6.548 }
     },
     {
         title: "Steady:Create — Allocations",
         subtitle: "Managed memory for warmed creation of 1,356 interfaces",
         unit: "mb",
-        values: { stunts: 750648 / 1048576, castle: 3176272 / 1048576 }
+        values: { stunts: 631656 / 1048576, castle: 3176272 / 1048576 }
     },
     {
         title: "FirstUse:Invoke — Time",
         subtitle: "First intercepted ToString() across 1,356 interfaces",
         unit: "ms",
-        values: { stunts: 19.788, castle: 55.457 }
+        values: { stunts: 20.493, castle: 55.353 }
     },
     {
         title: "Steady:Invoke — Time",
         subtitle: "Warmed intercepted ToString() across 1,356 interfaces",
         unit: "ms",
-        values: { stunts: 0.322, castle: 0.433 }
+        values: { stunts: 0.126, castle: 0.361 }
     }
 ];
 
 const BUILD_DATA = {
     cold: [
-        { scale: "100-types", stunts: { total: 3.556, csc: 2.295, gen: 0.378 }, castle: { total: 2.803, csc: 1.537, gen: 0 } },
-        { scale: "1000-types", stunts: { total: 8.844, csc: 7.616, gen: 0.478 }, castle: { total: 4.181, csc: 2.879, gen: 0 } },
-        { scale: "corpus-6k", stunts: { total: 62.790, csc: 61.482, gen: 1.399 }, castle: { total: 8.499, csc: 7.269, gen: 0 } }
+        { scale: "100-types", stunts: { total: 2.619, csc: 1.683, gen: 0.273 }, castle: { total: 2.109, csc: 1.168, gen: 0 } },
+        { scale: "1000-types", stunts: { total: 6.934, csc: 5.997, gen: 0.389 }, castle: { total: 3.281, csc: 2.349, gen: 0 } },
+        { scale: "corpus-6k", stunts: { total: 54.243, csc: 53.095, gen: 1.228 }, castle: { total: 8.239, csc: 7.157, gen: 0 } }
     ],
     warm: [
-        { scale: "100-types", stunts: { total: 3.497, csc: 2.220, gen: 0.325 }, castle: { total: 2.704, csc: 1.494, gen: 0 } },
-        { scale: "1000-types", stunts: { total: 8.585, csc: 7.318, gen: 0.448 }, castle: { total: 4.130, csc: 2.882, gen: 0 } },
-        { scale: "corpus-6k", stunts: { total: 62.848, csc: 61.617, gen: 0.900 }, castle: { total: 8.357, csc: 7.197, gen: 0 } }
+        { scale: "100-types", stunts: { total: 2.558, csc: 1.670, gen: 0.249 }, castle: { total: 2.098, csc: 1.177, gen: 0 } },
+        { scale: "1000-types", stunts: { total: 6.744, csc: 5.792, gen: 0.363 }, castle: { total: 3.307, csc: 2.386, gen: 0 } },
+        { scale: "corpus-6k", stunts: { total: 55.856, csc: 54.673, gen: 0.762 }, castle: { total: 8.136, csc: 7.035, gen: 0 } }
     ],
     dllMb: [
-        { scale: "100-types", stunts: 307712 / 1048576, castle: 124416 / 1048576 },
-        { scale: "1000-types", stunts: 3119616 / 1048576, castle: 1171456 / 1048576 },
-        { scale: "corpus-6k", stunts: 34468864 / 1048576, castle: 1546752 / 1048576 }
+        { scale: "100-types", stunts: 290816 / 1048576, castle: 124416 / 1048576 },
+        { scale: "1000-types", stunts: 2906112 / 1048576, castle: 1171456 / 1048576 },
+        { scale: "corpus-6k", stunts: 26295808 / 1048576, castle: 1546752 / 1048576 }
     ]
 };
 
@@ -150,13 +150,13 @@ const SCENARIO_CREATE = {
         unit: "ms",
         note: "Lower is better · cold creation of 568–572 proxies per scenario (142–143 distinct types)",
         rows: [
-            { scenario: "Stub", stunts: 62.610, castle: 168.024 },
-            { scenario: "Forwarding", stunts: 38.212, castle: 411.616 },
-            { scenario: "Pipeline", stunts: 38.317, castle: 701.582 },
-            { scenario: "Async", stunts: 59.860, castle: 966.168 },
-            { scenario: "ClassProxy", stunts: 68.130, castle: 1246.447 },
-            { scenario: "RefOut", stunts: 54.580, castle: 1580.618 },
-            { scenario: "Mixin", stunts: 54.322, castle: 1267.229 }
+            { scenario: "Stub", stunts: 36.107, castle: 117.677 },
+            { scenario: "Forwarding", stunts: 26.894, castle: 291.114 },
+            { scenario: "Pipeline", stunts: 30.441, castle: 474.874 },
+            { scenario: "Async", stunts: 42.861, castle: 677.763 },
+            { scenario: "ClassProxy", stunts: 27.939, castle: 837.840 },
+            { scenario: "RefOut", stunts: 29.558, castle: 1072.041 },
+            { scenario: "Mixin", stunts: 36.992, castle: 844.373 }
         ]
     },
     firstUseMb: {
@@ -165,13 +165,13 @@ const SCENARIO_CREATE = {
         unit: "mb",
         note: "Lower is better · managed memory for cold proxy creation per scenario",
         rows: [
-            { scenario: "Stub", stunts: 333664 / 1048576, castle: 5853576 / 1048576 },
-            { scenario: "Forwarding", stunts: 386032 / 1048576, castle: 10050112 / 1048576 },
-            { scenario: "Pipeline", stunts: 484552 / 1048576, castle: 10072800 / 1048576 },
-            { scenario: "Async", stunts: 577976 / 1048576, castle: 10978944 / 1048576 },
-            { scenario: "ClassProxy", stunts: 533128 / 1048576, castle: 11350344 / 1048576 },
-            { scenario: "RefOut", stunts: 376408 / 1048576, castle: 13833448 / 1048576 },
-            { scenario: "Mixin", stunts: 512944 / 1048576, castle: 8364680 / 1048576 }
+            { scenario: "Stub", stunts: 283280 / 1048576, castle: 5755224 / 1048576 },
+            { scenario: "Forwarding", stunts: 340272 / 1048576, castle: 10050112 / 1048576 },
+            { scenario: "Pipeline", stunts: 438792 / 1048576, castle: 10072800 / 1048576 },
+            { scenario: "Async", stunts: 513920 / 1048576, castle: 10978944 / 1048576 },
+            { scenario: "ClassProxy", stunts: 294032 / 1048576, castle: 11350344 / 1048576 },
+            { scenario: "RefOut", stunts: 330648 / 1048576, castle: 13833448 / 1048576 },
+            { scenario: "Mixin", stunts: 500160 / 1048576, castle: 8359832 / 1048576 }
         ]
     },
     steadyMs: {
@@ -180,13 +180,13 @@ const SCENARIO_CREATE = {
         unit: "ms",
         note: "Lower is better · warmed creation of 568–572 proxies per scenario",
         rows: [
-            { scenario: "Stub", stunts: 0.722, castle: 8.106 },
-            { scenario: "Forwarding", stunts: 0.583, castle: 15.182 },
-            { scenario: "Pipeline", stunts: 0.856, castle: 16.060 },
-            { scenario: "Async", stunts: 0.758, castle: 11.435 },
-            { scenario: "ClassProxy", stunts: 0.828, castle: 12.258 },
-            { scenario: "RefOut", stunts: 0.589, castle: 18.049 },
-            { scenario: "Mixin", stunts: 1.257, castle: 21.312 }
+            { scenario: "Stub", stunts: 0.451, castle: 8.253 },
+            { scenario: "Forwarding", stunts: 0.454, castle: 7.888 },
+            { scenario: "Pipeline", stunts: 0.525, castle: 7.920 },
+            { scenario: "Async", stunts: 0.576, castle: 8.363 },
+            { scenario: "ClassProxy", stunts: 0.484, castle: 6.008 },
+            { scenario: "RefOut", stunts: 0.428, castle: 8.111 },
+            { scenario: "Mixin", stunts: 0.664, castle: 10.140 }
         ]
     },
     steadyKb: {
@@ -195,13 +195,13 @@ const SCENARIO_CREATE = {
         unit: "kb",
         note: "Lower is better · managed memory for warmed proxy creation per scenario",
         rows: [
-            { scenario: "Stub", stunts: 192192 / 1024, castle: 847008 / 1024 },
-            { scenario: "Forwarding", stunts: 322600 / 1024, castle: 800672 / 1024 },
-            { scenario: "Pipeline", stunts: 370656 / 1024, castle: 819560 / 1024 },
-            { scenario: "Async", stunts: 288288 / 1024, castle: 798288 / 1024 },
-            { scenario: "ClassProxy", stunts: 302016 / 1024, castle: 846552 / 1024 },
-            { scenario: "RefOut", stunts: 288288 / 1024, castle: 800000 / 1024 },
-            { scenario: "Mixin", stunts: 372608 / 1024, castle: 1451200 / 1024 }
+            { scenario: "Stub", stunts: 141856 / 1024, castle: 847008 / 1024 },
+            { scenario: "Forwarding", stunts: 276840 / 1024, castle: 800672 / 1024 },
+            { scenario: "Pipeline", stunts: 324896 / 1024, castle: 819560 / 1024 },
+            { scenario: "Async", stunts: 242528 / 1024, castle: 798288 / 1024 },
+            { scenario: "ClassProxy", stunts: 155584 / 1024, castle: 846552 / 1024 },
+            { scenario: "RefOut", stunts: 242528 / 1024, castle: 800000 / 1024 },
+            { scenario: "Mixin", stunts: 386240 / 1024, castle: 1451200 / 1024 }
         ]
     }
 };
@@ -213,28 +213,28 @@ const SCENARIO_INVOKE = {
         unit: "ms",
         note: "Lower is better · 22,720–22,880 warmed intercepted calls per scenario",
         rows: [
-            { scenario: "Stub", stunts: 5.917, castle: 1.163 },
-            { scenario: "Forwarding", stunts: 5.316, castle: 6.721 },
-            { scenario: "Pipeline", stunts: 14.195, castle: 2.294 },
-            { scenario: "Async", stunts: 35.031, castle: 3.704 },
-            { scenario: "ClassProxy", stunts: 11.908, castle: 1.706 },
-            { scenario: "RefOut", stunts: 65.575, castle: 6.196 },
-            { scenario: "Mixin", stunts: 11.406, castle: 2.959 }
+            { scenario: "Stub", stunts: 0.712, castle: 1.041 },
+            { scenario: "Forwarding", stunts: 0.437, castle: 3.866 },
+            { scenario: "Pipeline", stunts: 1.504, castle: 1.962 },
+            { scenario: "Async", stunts: 3.621, castle: 3.278 },
+            { scenario: "ClassProxy", stunts: 4.121, castle: 1.551 },
+            { scenario: "RefOut", stunts: 1.860, castle: 3.748 },
+            { scenario: "Mixin", stunts: 0.557, castle: 1.999 }
         ]
     },
     steadyMb: {
         label: "Steady (MB)",
         axisLabel: "Steady invocation allocations (MB)",
         unit: "mb",
-        note: "Lower is better · managed memory across 22,720–22,880 warmed calls per scenario",
+        note: "Lower is better · managed memory across 22,720–22,880 warmed calls per scenario (0 B for Forwarding & Mixin)",
         rows: [
-            { scenario: "Stub", stunts: 8968960 / 1048576, castle: 3477760 / 1048576 },
-            { scenario: "Forwarding", stunts: 8968960 / 1048576, castle: 3667664 / 1048576 },
-            { scenario: "Pipeline", stunts: 16107520 / 1048576, castle: 4209920 / 1048576 },
-            { scenario: "Async", stunts: 24071104 / 1048576, castle: 3850704 / 1048576 },
-            { scenario: "ClassProxy", stunts: 12629760 / 1048576, castle: 4209920 / 1048576 },
-            { scenario: "RefOut", stunts: 36791040 / 1048576, castle: 7328464 / 1048576 },
-            { scenario: "Mixin", stunts: 8906240 / 1048576, castle: 3638608 / 1048576 }
+            { scenario: "Stub", stunts: 1098240 / 1048576, castle: 3477760 / 1048576 },
+            { scenario: "Forwarding", stunts: 0, castle: 3667664 / 1048576 },
+            { scenario: "Pipeline", stunts: 2480192 / 1048576, castle: 4209920 / 1048576 },
+            { scenario: "Async", stunts: 1958528 / 1048576, castle: 3850704 / 1048576 },
+            { scenario: "ClassProxy", stunts: 2379520 / 1048576, castle: 4209920 / 1048576 },
+            { scenario: "RefOut", stunts: 2965248 / 1048576, castle: 7328464 / 1048576 },
+            { scenario: "Mixin", stunts: 0, castle: 3638608 / 1048576 }
         ]
     },
     firstUseMs: {
@@ -243,13 +243,13 @@ const SCENARIO_INVOKE = {
         unit: "ms",
         note: "Lower is better · first-use invocation pass per scenario",
         rows: [
-            { scenario: "Stub", stunts: 63.563, castle: 70.065 },
-            { scenario: "Forwarding", stunts: 89.014, castle: 106.153 },
-            { scenario: "Pipeline", stunts: 104.302, castle: 138.914 },
-            { scenario: "Async", stunts: 243.179, castle: 242.936 },
-            { scenario: "ClassProxy", stunts: 107.939, castle: 136.486 },
-            { scenario: "RefOut", stunts: 326.519, castle: 226.725 },
-            { scenario: "Mixin", stunts: 108.147, castle: 94.668 }
+            { scenario: "Stub", stunts: 45.757, castle: 46.905 },
+            { scenario: "Forwarding", stunts: 41.203, castle: 76.879 },
+            { scenario: "Pipeline", stunts: 70.588, castle: 82.885 },
+            { scenario: "Async", stunts: 151.644, castle: 157.130 },
+            { scenario: "ClassProxy", stunts: 59.005, castle: 92.146 },
+            { scenario: "RefOut", stunts: 97.323, castle: 139.666 },
+            { scenario: "Mixin", stunts: 39.731, castle: 64.771 }
         ]
     }
 };
@@ -283,6 +283,7 @@ function fmt(val, unit) {
         return val >= 10 ? val.toFixed(1) + " s" : val.toFixed(2) + " s";
     }
     if (unit === "mb") {
+        if (val === 0) return "0 B";
         if (val >= 10) return val.toFixed(1) + " MB";
         if (val >= 1) return val.toFixed(2) + " MB";
         return (val * 1024).toFixed(0) + " KB";
@@ -684,7 +685,7 @@ function mountBuildTradeoff(host) {
     const header = el("div", "stunts-chart-header");
     const titleWrap = el("div");
     titleWrap.appendChild(el("h4", "stunts-chart-title", "Build time breakdown, assembly size & runtime tradeoff"));
-    titleWrap.appendChild(el("p", "stunts-chart-subtitle", "StuntGenerator takes 0.38 s – 1.40 s cold (0.90 s warm at 6,363 types); Csc compiling generated C# accounts for the build delta."));
+    titleWrap.appendChild(el("p", "stunts-chart-subtitle", "StuntGenerator takes 0.27 s – 1.23 s cold (0.76 s warm at 6,363 types); Csc compiling generated C# accounts for the build delta."));
     header.appendChild(titleWrap);
 
     const tabs = [
@@ -961,7 +962,7 @@ function mountBuildTradeoff(host) {
         if (activeTab === "cold") {
             renderStackedBuild(width, BUILD_DATA.cold, "Lower is better · empty StuntsCacheDir · StuntGenerator vs Csc vs MSBuild");
         } else if (activeTab === "warm") {
-            renderStackedBuild(width, BUILD_DATA.warm, "Lower is better · reused StuntsCacheDir · StuntGenerator drops to 0.90 s at 6,363 types");
+            renderStackedBuild(width, BUILD_DATA.warm, "Lower is better · reused StuntsCacheDir · StuntGenerator drops to 0.76 s at 6,363 types");
         } else if (activeTab === "dll") {
             renderDllSize(width);
         } else {
@@ -1135,7 +1136,7 @@ function mountScenarioInvoke(host) {
     const header = el("div", "stunts-chart-header");
     const titleWrap = el("div");
     titleWrap.appendChild(el("h4", "stunts-chart-title", "Method interception across 7 scenarios (1,000 types)"));
-    titleWrap.appendChild(el("p", "stunts-chart-subtitle", "Shows the steady-state invocation tradeoff transparently alongside the Time vs Allocations frontier."));
+    titleWrap.appendChild(el("p", "stunts-chart-subtitle", "Stunts leads on allocations in all 7 scenarios (0 B for Forwarding & Mixin) and leads on wall time in 5/7 at 1,000 types (8/8 at corpus-6k)."));
     header.appendChild(titleWrap);
 
     const controls = el("div", "stunts-chart-controls");
@@ -1173,8 +1174,9 @@ function mountScenarioInvoke(host) {
 
     function renderTimeVsAllocScatter(width) {
         const t = themeColors();
-        legendHost.replaceChildren(renderLegend(DEFAULT_LEGEND, "Log–log · bottom-left is faster & allocates less · dashed lines connect Stunts ↔ Castle per scenario"));
+        legendHost.replaceChildren(renderLegend(DEFAULT_LEGEND, "Log–log · bottom-left is faster & allocates less · 0 B points plotted at floor (0.1 MB)"));
 
+        const allocFloor = 0.1;
         const points = [];
         const links = [];
         for (let i = 0; i < SCENARIO_ORDER.length; i++) {
@@ -1187,15 +1189,16 @@ function mountScenarioInvoke(host) {
                     library: LIB_KEY_TO_NAME[key],
                     ms: msRow[key],
                     mb: mbRow[key],
+                    plotMb: mbRow[key] > 0 ? mbRow[key] : allocFloor,
                     showLabel: key === "stunts"
                 });
             }
             links.push({
                 scenario: sc,
                 x1: msRow.castle,
-                y1: mbRow.castle,
+                y1: mbRow.castle > 0 ? mbRow.castle : allocFloor,
                 x2: msRow.stunts,
-                y2: mbRow.stunts
+                y2: mbRow.stunts > 0 ? mbRow.stunts : allocFloor
             });
         }
 
@@ -1209,17 +1212,17 @@ function mountScenarioInvoke(host) {
             style: baseStyle(t),
             x: {
                 type: "log",
-                domain: [0.8, 100],
+                domain: [0.3, 10],
                 grid: true,
                 label: "Steady invocation time (ms, log scale) →",
                 tickFormat: v => fmt(v, "ms")
             },
             y: {
                 type: "log",
-                domain: [2.5, 50],
+                domain: [0.08, 12],
                 grid: true,
                 label: "↑ Steady allocations (MB, log scale)",
-                tickFormat: v => fmt(v, "mb")
+                tickFormat: v => v <= allocFloor ? "0 B" : fmt(v, "mb")
             },
             color: { domain: LIBS, range: libRange(t) },
             marks: [
@@ -1234,7 +1237,7 @@ function mountScenarioInvoke(host) {
                 }),
                 Plot.dot(points, {
                     x: "ms",
-                    y: "mb",
+                    y: "plotMb",
                     fill: "library",
                     stroke: t.bg,
                     strokeWidth: 1.75,
@@ -1242,7 +1245,7 @@ function mountScenarioInvoke(host) {
                 }),
                 Plot.text(points.filter(p => p.showLabel), {
                     x: "ms",
-                    y: "mb",
+                    y: "plotMb",
                     text: "scenario",
                     dx: 9,
                     dy: -4,
@@ -1252,7 +1255,7 @@ function mountScenarioInvoke(host) {
                 }),
                 Plot.tip(points, Plot.pointer({
                     x: "ms",
-                    y: "mb",
+                    y: "plotMb",
                     title: d => `${d.scenario} · ${d.library}\nTime: ${fmt(d.ms, "ms")}\nAlloc: ${fmt(d.mb, "mb")}`
                 }))
             ]
@@ -1289,12 +1292,13 @@ function renderFacetedScenarioPlot(width, cfg, useLog) {
     const values = data.map(d => d.value);
     const maxVal = Math.max(...values);
     const floor = logFloorOf(values);
+    const plotted = useLog ? data.map(d => ({ ...d, plotValue: d.value > 0 ? d.value : floor })) : data;
 
     const marks = useLog
         ? [
-            Plot.link(data, {
+            Plot.link(plotted, {
                 x1: () => floor,
-                x2: "value",
+                x2: "plotValue",
                 y1: "library",
                 y2: "library",
                 fy: "group",
@@ -1302,15 +1306,15 @@ function renderFacetedScenarioPlot(width, cfg, useLog) {
                 strokeWidth: 4,
                 strokeOpacity: 0.78
             }),
-            Plot.dot(data, {
-                x: "value",
+            Plot.dot(plotted, {
+                x: "plotValue",
                 y: "library",
                 fy: "group",
                 fill: "library",
                 r: 5.5
             }),
-            Plot.text(data, {
-                x: "value",
+            Plot.text(plotted, {
+                x: "plotValue",
                 y: "library",
                 fy: "group",
                 text: d => fmt(d.value, cfg.unit),
@@ -1320,8 +1324,8 @@ function renderFacetedScenarioPlot(width, cfg, useLog) {
                 fontSize: 10.5,
                 fontFamily: "var(--bs-font-monospace)"
             }),
-            Plot.tip(data, Plot.pointerY({
-                x: "value",
+            Plot.tip(plotted, Plot.pointerY({
+                x: "plotValue",
                 y: "library",
                 fy: "group",
                 title: d => `${d.group} · ${d.library}\n${fmt(d.value, cfg.unit)}`
