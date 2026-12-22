@@ -73,6 +73,19 @@ namespace Stunts
             Type contractType,
             StuntForwardHandler forward,
             params string[] names)
+            => Create(stuntType, contractType, forward, hasImplementation: false, names);
+
+        /// <summary>
+        /// Resolves and caches <see cref="StuntMethod"/> descriptors for uniquely named
+        /// methods of <paramref name="stuntType"/> declared by <paramref name="contractType"/>,
+        /// specifying whether the stunt supplies a base implementation for each slot.
+        /// </summary>
+        public static StuntMethod[] Create(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type stuntType,
+            Type contractType,
+            StuntForwardHandler forward,
+            bool hasImplementation,
+            params string[] names)
         {
             if (stuntType == null)
                 throw new ArgumentNullException(nameof(stuntType));
@@ -91,7 +104,7 @@ namespace Stunts
                 var method = FindMethod(declared, lookup, names[i], stuntType);
                 var metadata = MethodMetadata.Get(method);
                 metadata.ContractType = contractType;
-                result[i] = new StuntMethod(method, metadata, forward, i);
+                result[i] = new StuntMethod(method, metadata, forward, i, hasImplementation);
             }
 
             return result;
@@ -107,6 +120,20 @@ namespace Stunts
             int[] contractIndices,
             StuntForwardHandler forward,
             params string[] names)
+            => Create(stuntType, contractTypes, contractIndices, hasImplementations: null, forward, names);
+
+        /// <summary>
+        /// Resolves and caches <see cref="StuntMethod"/> descriptors for uniquely named
+        /// methods of <paramref name="stuntType"/> across multiple contracts, with per-slot
+        /// base-implementation flags.
+        /// </summary>
+        public static StuntMethod[] Create(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)] Type stuntType,
+            Type[] contractTypes,
+            int[] contractIndices,
+            bool[]? hasImplementations,
+            StuntForwardHandler forward,
+            params string[] names)
         {
             if (stuntType == null)
                 throw new ArgumentNullException(nameof(stuntType));
@@ -120,6 +147,8 @@ namespace Stunts
                 throw new ArgumentNullException(nameof(names));
             if (contractIndices.Length != names.Length)
                 throw new ArgumentException("Contract index count must match method name count.", nameof(contractIndices));
+            if (hasImplementations != null && hasImplementations.Length != names.Length)
+                throw new ArgumentException("Implementation flag count must match method name count.", nameof(hasImplementations));
 
             var declared = stuntType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
             var lookup = BuildLookup(declared, names.Length);
@@ -129,7 +158,8 @@ namespace Stunts
                 var method = FindMethod(declared, lookup, names[i], stuntType);
                 var metadata = MethodMetadata.Get(method);
                 metadata.ContractType = contractTypes[contractIndices[i]];
-                result[i] = new StuntMethod(method, metadata, forward, i);
+                var hasImpl = hasImplementations != null && hasImplementations[i];
+                result[i] = new StuntMethod(method, metadata, forward, i, hasImpl);
             }
 
             return result;

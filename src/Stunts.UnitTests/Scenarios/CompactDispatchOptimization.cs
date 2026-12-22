@@ -16,6 +16,8 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
             DirectTarget_DynamicMutation_Exceptions_And_BorrowedDispose().GetAwaiter().GetResult();
             GetDirectTarget_MultiInterfaceMixin_InheritedContract_And_PropertyAccessors();
             DirectTarget_IsNotUsedForLazyRoutedOrScopedTargets();
+            CompactClassProxy_BaseVirtualAbstractDynamicRefOutAndForwarding();
+            CompactRefOut_AllArities_OutputMutation_FallbackReturn_And_Aliasing();
             InvokeFast_BehaviorZeroEdgeCases();
         }
 
@@ -41,8 +43,8 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
 
         sealed class MixedArgsImpl : IMixedArgsService
         {
-            public int VoidCount { get; private set; }
             public int Value { get; set; }
+            public int VoidCount { get; private set; }
 
             public void VoidOne(int a) => VoidCount += a;
             public void VoidTwo(bool a, string? b) => VoidCount += (a ? 10 : 1) + (b?.Length ?? 0);
@@ -107,20 +109,49 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
             public int MainOp(int x) => x + 1;
         }
 
-        sealed class SkippableBehavior(Action onExecute) : IStuntBehavior
+        public abstract class CompactClassBase
         {
-            public bool AppliesTo(IMethodInvocation invocation) => !invocation.MethodBase.IsConstructor;
-            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
+            public virtual int Compute(int x) => x * 2;
+            public virtual void Record(string text) => Last = text;
+            public virtual string DescribeDynamic(dynamic value) => "base:" + value;
+            public virtual bool TryDouble(int input, ref int state, out int doubled)
             {
-                onExecute();
-                return next(invocation);
+                state += input;
+                doubled = input * 2;
+                return input > 0;
             }
+            public abstract int AbstractValue(int x);
+            public string? Last { get; private set; }
         }
 
-        sealed class DelegateBehavior(ExecuteHandler handler) : IStuntBehavior
+        sealed class ConcreteCompactClass : CompactClassBase
         {
-            public bool AppliesTo(IMethodInvocation invocation) => !invocation.MethodBase.IsConstructor;
-            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next) => handler(invocation, next);
+            public override int Compute(int x) => x * 3;
+            public override int AbstractValue(int x) => x + 42;
+        }
+
+        public interface IRefOutMatrixService
+        {
+            void OutOne(out int a);
+            void OutTwo(int k, ref int a, out string? b);
+            void OutThree(ref int a, ref long b, out CustomPair c);
+            void OutFour(ref int a, ref int b, out int c, out int d);
+            bool RetOne(int k, out int a);
+            int RetTwo(int k, ref int a, out int b);
+            string? RetThree(ref int a, out string? b, out int c);
+            bool RetFour(ref int a, ref int b, out int c, out int d);
+        }
+
+        sealed class RefOutMatrixImpl : IRefOutMatrixService
+        {
+            public void OutOne(out int a) => a = 7;
+            public void OutTwo(int k, ref int a, out string? b) { a += k; b = $"v{a}"; }
+            public void OutThree(ref int a, ref long b, out CustomPair c) { a += 1; b += 2; c = new CustomPair(a, $"L{b}"); }
+            public void OutFour(ref int a, ref int b, out int c, out int d) { a++; b += 2; c = a + b; d = c * 2; }
+            public bool RetOne(int k, out int a) { a = k * 5; return k >= 0; }
+            public int RetTwo(int k, ref int a, out int b) { a += k; b = a + 1; return a + b; }
+            public string? RetThree(ref int a, out string? b, out int c) { a += 3; b = a > 5 ? "hi" : null; c = a * 2; return b; }
+            public bool RetFour(ref int a, ref int b, out int c, out int d) { a += 1; b += 2; c = a + b; d = a * b; return true; }
         }
 
         void CompactArguments_MixedLayouts_GcCompaction_And_ExtraStateTransition()
@@ -218,6 +249,22 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
             Assert.Equal(0, skippedCalls);
         }
 
+        sealed class SkippableBehavior(Action onExecute) : IStuntBehavior
+        {
+            public bool AppliesTo(IMethodInvocation invocation) => !invocation.MethodBase.IsConstructor;
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
+            {
+                onExecute();
+                return next(invocation);
+            }
+        }
+
+        sealed class DelegateBehavior(ExecuteHandler handler) : IStuntBehavior
+        {
+            public bool AppliesTo(IMethodInvocation invocation) => !invocation.MethodBase.IsConstructor;
+            public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next) => handler(invocation, next);
+        }
+
         async Task DirectTarget_DynamicMutation_Exceptions_And_BorrowedDispose()
         {
             var impl = new DisposableServiceImpl();
@@ -313,6 +360,147 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
             Assert.Throws<NotImplementedException>(() => scoped.MainOp(1));
         }
 
+        void CompactClassProxy_BaseVirtualAbstractDynamicRefOutAndForwarding()
+        {
+            var calls = 0;
+            var stunt = Stunt.For<CompactClassBase>()
+                .AddBehavior((call, next) =>
+                {
+                    if (call.MethodBase.IsConstructor)
+                        return next(call);
+
+                    calls++;
+                    if (call.MethodBase.Name == nameof(CompactClassBase.AbstractValue))
+                        return call.CreateValueReturn(call.Arguments.Get<int>(0) + 100);
+                    var r = next(call);
+                    if (call.MethodBase.Name == nameof(CompactClassBase.Compute) && r.Exception == null)
+                        return r.WithReturnValue((int)r.ReturnValue! + 1);
+                    return r;
+                });
+
+            CompactClassBase proxy = stunt.ToObject();
+            Assert.Equal(11, proxy.Compute(5));
+            proxy.Record("hello");
+            Assert.Equal("hello", proxy.Last);
+            Assert.Equal("base:123", proxy.DescribeDynamic(123));
+            Assert.Equal(107, proxy.AbstractValue(7));
+
+            var state = 10;
+            Assert.True(proxy.TryDouble(4, ref state, out var doubled));
+            Assert.Equal(14, state);
+            Assert.Equal(8, doubled);
+            Assert.Equal(5, calls);
+
+            // Forwarding a class stunt to a concrete derived instance routes through __stunt_fwd.
+            var concrete = new ConcreteCompactClass();
+            CompactClassBase forwarded = Stunt.For<CompactClassBase>()
+                .AddBehavior(new TargetBehavior(concrete))
+                .ToObject();
+            Assert.Equal(15, forwarded.Compute(5));
+            Assert.Equal(47, forwarded.AbstractValue(5));
+        }
+
+        void CompactRefOut_AllArities_OutputMutation_FallbackReturn_And_Aliasing()
+        {
+            var impl = new RefOutMatrixImpl();
+            var stunt = Stunt.For<IRefOutMatrixService>()
+                .AddBehavior((call, next) =>
+                {
+                    var r = next(call);
+                    if (r.Exception != null || call.MethodBase.IsConstructor)
+                        return r;
+
+                    return call.MethodBase.Name switch
+                    {
+                        nameof(IRefOutMatrixService.OutOne) => call.CreateReturn(r.Outputs.Get<int>(0) + 1),
+                        nameof(IRefOutMatrixService.OutTwo) => call.CreateReturn(r.Outputs.Get<int>(0) + 1, r.Outputs.Get<string>(1) + "!"),
+                        nameof(IRefOutMatrixService.OutThree) => call.CreateReturn(
+                            r.Outputs.Get<int>(0) + 10,
+                            r.Outputs.Get<long>(1) + 20,
+                            new CustomPair(r.Outputs.Get<CustomPair>(2).Id + 1, "mod")),
+                        nameof(IRefOutMatrixService.OutFour) => call.CreateReturn(
+                            r.Outputs.Get<int>(0) + 1,
+                            r.Outputs.Get<int>(1) + 1,
+                            r.Outputs.Get<int>(2) + 1,
+                            r.Outputs.Get<int>(3) + 1),
+                        nameof(IRefOutMatrixService.RetOne) => call.CreateValueReturn(r.ReturnValue, r.Outputs.Get<int>(0) + 1),
+                        nameof(IRefOutMatrixService.RetTwo) => call.CreateValueReturn((int)r.ReturnValue! + 100, r.Outputs.Get<int>(0) + 1, r.Outputs.Get<int>(1) + 1),
+                        nameof(IRefOutMatrixService.RetThree) => call.CreateValueReturn(r.ReturnValue, r.Outputs.Get<int>(0) + 1, r.Outputs.GetNullable<string?>(1), r.Outputs.Get<int>(2) + 1),
+                        nameof(IRefOutMatrixService.RetFour) => call.CreateValueReturn(r.ReturnValue,
+                            r.Outputs.Get<int>(0) + 1,
+                            r.Outputs.Get<int>(1) + 1,
+                            r.Outputs.Get<int>(2) + 1,
+                            r.Outputs.Get<int>(3) + 1),
+                        _ => r,
+                    };
+                })
+                .AddBehavior(new TargetBehavior(impl));
+
+            IRefOutMatrixService svc = stunt.ToObject();
+
+            svc.OutOne(out var a1);
+            Assert.Equal(8, a1);
+
+            var a2 = 3;
+            svc.OutTwo(2, ref a2, out var b2);
+            Assert.Equal(6, a2);
+            Assert.Equal("v5!", b2);
+
+            var a3 = 1;
+            var b3 = 2L;
+            svc.OutThree(ref a3, ref b3, out var c3);
+            Assert.Equal(12, a3);
+            Assert.Equal(24L, b3);
+            Assert.Equal(3, c3.Id);
+            Assert.Equal("mod", c3.Label);
+
+            int f1 = 1, f2 = 2;
+            svc.OutFour(ref f1, ref f2, out var f3, out var f4);
+            Assert.Equal((3, 5, 7, 13), (f1, f2, f3, f4));
+
+            Assert.True(svc.RetOne(3, out var r1));
+            Assert.Equal(16, r1);
+
+            var r2a = 4;
+            var r2ret = svc.RetTwo(2, ref r2a, out var r2b);
+            Assert.Equal((113, 7, 8), (r2ret, r2a, r2b));
+
+            var r3a = 1;
+            var r3ret = svc.RetThree(ref r3a, out var r3b, out var r3c);
+            Assert.Null(r3ret);
+            Assert.Null(r3b);
+            Assert.Equal((5, 9), (r3a, r3c));
+
+            int rf1 = 2, rf2 = 3;
+            Assert.True(svc.RetFour(ref rf1, ref rf2, out var rf3, out var rf4));
+            Assert.Equal((4, 6, 9, 16), (rf1, rf2, rf3, rf4));
+
+            // Aliased ref/out arguments are rejected when pipeline runs.
+            var aliased = 5;
+            Assert.Throws<NotSupportedException>(() => svc.RetTwo(1, ref aliased, out aliased));
+
+            // Null return value for value-type return throws ArgumentNullException.
+            IRefOutMatrixService nullRet = Stunt.For<IRefOutMatrixService>()
+                .AddBehavior((call, _) => call.CreateValueReturn((object?)null, 1, 2), AppliesTo.Methods)
+                .ToObject();
+            var s = 1;
+            Assert.Throws<ArgumentNullException>(() => nullRet.RetTwo(1, ref s, out _));
+
+            // Non-TypedOutputsReturn (MethodReturn) fallback extracts outputs cleanly too.
+            IRefOutMatrixService fallback = Stunt.For<IRefOutMatrixService>()
+                .AddBehavior((call, _) =>
+                {
+                    var args = call.Arguments;
+                    args.Set(1, 50);
+                    args.Set(2, 60);
+                    return call.CreateValueReturn((object?)999, args);
+                }, AppliesTo.Methods)
+                .ToObject();
+            var fbA = 0;
+            Assert.Equal(999, fallback.RetTwo(1, ref fbA, out var fbB));
+            Assert.Equal((50, 60), (fbA, fbB));
+        }
+
         void InvokeFast_BehaviorZeroEdgeCases()
         {
             var thrown = new InvalidOperationException("b0-throw");
@@ -329,6 +517,12 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
                 .AddBehavior((call, _) => call.CreateExceptionReturn(returnedEx), AppliesTo.Methods)
                 .ToObject();
             Assert.Same(returnedEx, Assert.Throws<InvalidOperationException>(() => returnEx.MainOp(1)));
+
+            // AppliesTo == false falls through to base implementation (class) or NotImplementedException (interface).
+            CompactClassBase skipBase = Stunt.For<CompactClassBase>()
+                .AddBehavior((call, _) => call.CreateValueReturn(999), _ => false)
+                .ToObject();
+            Assert.Equal(10, skipBase.Compute(5));
 
             IPrimaryContract skipIface = Stunt.For<IPrimaryContract>()
                 .AddBehavior((call, _) => call.CreateValueReturn(999), _ => false)
