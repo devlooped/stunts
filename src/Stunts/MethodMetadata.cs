@@ -22,6 +22,7 @@ namespace Stunts
         static readonly ConditionalWeakTable<MethodBase, MethodMetadata> cache = new();
         readonly MethodBase method;
         Type? contractType;
+        AsyncRegistry.Adapter? asyncAdapter;
         bool associatedResolved;
         MemberInfo? associatedMember;
 
@@ -166,6 +167,22 @@ namespace Stunts
                 }
                 return associatedMember;
             }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public AsyncRegistry.Adapter? GetAsyncAdapter()
+        {
+            if (AwaitableType == null)
+                return null;
+
+            return asyncAdapter ?? ResolveAsyncAdapter();
+        }
+
+        AsyncRegistry.Adapter ResolveAsyncAdapter()
+        {
+            var resolved = AsyncRegistry.Require(AwaitableType!);
+            asyncAdapter = resolved;
+            return resolved;
         }
 
         public static MethodMetadata Get(MethodBase method)

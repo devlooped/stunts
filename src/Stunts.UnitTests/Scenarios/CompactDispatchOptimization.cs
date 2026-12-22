@@ -2,6 +2,7 @@
 #pragma warning disable CS0436
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -18,6 +19,7 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
             DirectTarget_IsNotUsedForLazyRoutedOrScopedTargets();
             CompactClassProxy_BaseVirtualAbstractDynamicRefOutAndForwarding();
             CompactRefOut_AllArities_OutputMutation_FallbackReturn_And_Aliasing();
+            ProceedFastPath_AllAwaitableKinds_OverwriteIsolation_Reentrancy_And_Retry().GetAwaiter().GetResult();
             InvokeFast_BehaviorZeroEdgeCases();
         }
 
@@ -152,6 +154,82 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
             public int RetTwo(int k, ref int a, out int b) { a += k; b = a + 1; return a + b; }
             public string? RetThree(ref int a, out string? b, out int c) { a += 3; b = a > 5 ? "hi" : null; c = a * 2; return b; }
             public bool RetFour(ref int a, ref int b, out int c, out int d) { a += 1; b += 2; c = a + b; d = a * b; return true; }
+        }
+
+        public interface IAsyncProceedService
+        {
+            Task PlainTaskAsync(int x);
+            ValueTask PlainValueTaskAsync(int x);
+            Task<int> IntTaskAsync(int x);
+            ValueTask<int> IntValueTaskAsync(int x);
+            Task<string?> StringTaskAsync(string? s);
+            ValueTask<string?> StringValueTaskAsync(string? s);
+        }
+
+        sealed class AsyncProceedImpl : IAsyncProceedService
+        {
+            public int Calls { get; private set; }
+            public bool Incomplete { get; set; }
+            public bool ThrowSync { get; set; }
+            public bool FaultAsync { get; set; }
+            public CancellationToken CancelToken { get; set; }
+
+            public Task PlainTaskAsync(int x)
+            {
+                Calls++;
+                if (ThrowSync) throw new InvalidOperationException("sync-plain");
+                if (CancelToken.IsCancellationRequested) return Task.FromCanceled(CancelToken);
+                if (FaultAsync) return Task.FromException(new InvalidOperationException("async-plain"));
+                return Incomplete ? CompletePlainAsync() : Task.CompletedTask;
+            }
+
+            public ValueTask PlainValueTaskAsync(int x)
+            {
+                Calls++;
+                if (ThrowSync) throw new InvalidOperationException("sync-vt-plain");
+                if (CancelToken.IsCancellationRequested) return new ValueTask(Task.FromCanceled(CancelToken));
+                if (FaultAsync) return new ValueTask(Task.FromException(new InvalidOperationException("async-vt-plain")));
+                return Incomplete ? new ValueTask(CompletePlainAsync()) : default;
+            }
+
+            public Task<int> IntTaskAsync(int x)
+            {
+                Calls++;
+                if (ThrowSync) throw new InvalidOperationException("sync-int");
+                if (CancelToken.IsCancellationRequested) return Task.FromCanceled<int>(CancelToken);
+                if (FaultAsync) return Task.FromException<int>(new InvalidOperationException("async-int"));
+                return Incomplete ? CompleteIntAsync(x) : Task.FromResult(x + 1);
+            }
+
+            public ValueTask<int> IntValueTaskAsync(int x)
+            {
+                Calls++;
+                if (ThrowSync) throw new InvalidOperationException("sync-vt-int");
+                if (CancelToken.IsCancellationRequested) return new ValueTask<int>(Task.FromCanceled<int>(CancelToken));
+                if (FaultAsync) return new ValueTask<int>(Task.FromException<int>(new InvalidOperationException("async-vt-int")));
+                return Incomplete ? new ValueTask<int>(CompleteIntAsync(x)) : new ValueTask<int>(x + 1);
+            }
+
+            public Task<string?> StringTaskAsync(string? s)
+            {
+                Calls++;
+                return Task.FromResult(s == null ? null : s + "!");
+            }
+
+            public ValueTask<string?> StringValueTaskAsync(string? s)
+            {
+                Calls++;
+                return new ValueTask<string?>(s == null ? null : s + "!");
+            }
+
+            static async Task CompletePlainAsync() => await Task.Yield();
+            static async Task<int> CompleteIntAsync(int x) { await Task.Yield(); return x + 1; }
+        }
+
+        public class AsyncVirtualBase
+        {
+            public virtual Task<int> ComputeAsync(int x) => Task.FromResult(x + 10);
+            public virtual ValueTask<int> ComputeValueAsync(int x) => new(x + 20);
         }
 
         void CompactArguments_MixedLayouts_GcCompaction_And_ExtraStateTransition()
@@ -499,6 +577,133 @@ namespace Stunts.Scenarios.CompactDispatchOptimization
             var fbA = 0;
             Assert.Equal(999, fallback.RetTwo(1, ref fbA, out var fbB));
             Assert.Equal((50, 60), (fbA, fbB));
+        }
+
+        async Task ProceedFastPath_AllAwaitableKinds_OverwriteIsolation_Reentrancy_And_Retry()
+        {
+            var impl = new AsyncProceedImpl();
+            var stunt = Stunt.For<IAsyncProceedService>()
+                .AddBehavior((call, next) => call.Proceed(next, static (outcome, _) => ValueTask.FromResult(
+                    outcome.Exception == null && !outcome.IsCanceled && outcome.Value is int n
+                        ? ProceedOutcome.FromValue(n + 10)
+                        : outcome)), AppliesTo.Awaitables)
+                .AddBehavior(new TargetBehavior(impl));
+
+            IAsyncProceedService svc = stunt.ToObject();
+
+            // Completed Task, ValueTask, Task<int>, ValueTask<int>, Task<string?>, ValueTask<string?>
+            await svc.PlainTaskAsync(1);
+            await svc.PlainValueTaskAsync(1);
+            Assert.Equal(16, await svc.IntTaskAsync(5));
+            Assert.Equal(16, await svc.IntValueTaskAsync(5));
+            Assert.Equal("ok!", await svc.StringTaskAsync("ok"));
+            Assert.Null(await svc.StringTaskAsync(null));
+            Assert.Equal("ok!", await svc.StringValueTaskAsync("ok"));
+            Assert.Null(await svc.StringValueTaskAsync(null));
+
+            // Incomplete (truly async) path
+            impl.Incomplete = true;
+            await svc.PlainTaskAsync(1);
+            await svc.PlainValueTaskAsync(1);
+            Assert.Equal(18, await svc.IntTaskAsync(7));
+            Assert.Equal(18, await svc.IntValueTaskAsync(7));
+            impl.Incomplete = false;
+
+            // Faulted & canceled awaitables + synchronous throws
+            impl.FaultAsync = true;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.IntTaskAsync(1));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await svc.IntValueTaskAsync(1));
+            impl.FaultAsync = false;
+
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+            impl.CancelToken = cts.Token;
+            var canceledTask = svc.IntTaskAsync(1);
+            Assert.True(canceledTask.IsCanceled);
+            var canceledVt = svc.IntValueTaskAsync(1);
+            Assert.True(canceledVt.IsCanceled);
+            impl.CancelToken = default;
+
+            impl.ThrowSync = true;
+            Assert.Throws<InvalidOperationException>(() => { _ = svc.IntTaskAsync(1); });
+            Assert.Throws<InvalidOperationException>(() => { _ = svc.IntValueTaskAsync(1); });
+            impl.ThrowSync = false;
+
+            // TerminalNext fast path on virtual base class async methods
+            var virtualBase = Stunt.For<AsyncVirtualBase>()
+                .AddBehavior((call, next) => call.Proceed(next, static (outcome, _) => ValueTask.FromResult(
+                    ProceedOutcome.FromValue((int)outcome.Value! + 1))), AppliesTo.Awaitables)
+                .ToObject();
+            Assert.Equal(16, await virtualBase.ComputeAsync(5));
+            Assert.Equal(26, await virtualBase.ComputeValueAsync(5));
+
+            // Overwrite isolation: inner behavior captures IMethodReturn from next; outer Proceed must NOT mutate it!
+            IMethodReturn? capturedByInner = null;
+            var isolated = Stunt.For<IAsyncProceedService>()
+                .AddBehavior((call, next) => call.Proceed(next, static (outcome, _) => ValueTask.FromResult(
+                    ProceedOutcome.FromValue((int)outcome.Value! + 100))), AppliesTo.Awaitables)
+                .AddBehavior((call, next) =>
+                {
+                    capturedByInner = next(call);
+                    return capturedByInner;
+                }, AppliesTo.Awaitables)
+                .AddBehavior(new TargetBehavior(impl))
+                .ToObject();
+            Assert.Equal(106, await isolated.IntTaskAsync(5));
+            Assert.NotNull(capturedByInner);
+            Assert.Equal(6, await (Task<int>)capturedByInner!.ReturnValue!);
+
+            // Re-entrant Proceed on the same thread (nested call inside Proceed callback)
+            IAsyncProceedService? reentrant = null;
+            reentrant = Stunt.For<IAsyncProceedService>()
+                .AddBehavior((call, next) => call.Proceed(next, (outcome, _) =>
+                {
+                    var value = (int)outcome.Value!;
+                    if (call.Arguments.Get<int>(0) == 10)
+                    {
+                        var nested = reentrant!.IntValueTaskAsync(1).GetAwaiter().GetResult();
+                        return ValueTask.FromResult(ProceedOutcome.FromValue(value + nested));
+                    }
+                    return ValueTask.FromResult(ProceedOutcome.FromValue(value + 1));
+                }), AppliesTo.Awaitables)
+                .AddBehavior(new TargetBehavior(impl))
+                .ToObject();
+            // Inner IntValueTaskAsync(1) -> target 2, +1 = 3. Outer IntTaskAsync(10) -> target 11, +3 = 14.
+            Assert.Equal(14, await reentrant.IntTaskAsync(10));
+
+            // Sync retry + async retry restoring initial arguments after DetachThreadCall
+            var seenArgs = new List<int>();
+            var retryTarget = new AsyncProceedImpl();
+            var retryStunt = Stunt.For<IAsyncProceedService>()
+                .AddBehavior((call, next) => call.Proceed(next, async (outcome, again) =>
+                {
+                    if (seenArgs.Count == 1)
+                    {
+                        await Task.Yield();
+                        var second = await again();
+                        return ProceedOutcome.FromValue((int)second.Value! + 50);
+                    }
+                    return outcome;
+                }), AppliesTo.Awaitables)
+                .AddBehavior((call, next) =>
+                {
+                    var x = call.Arguments.Get<int>(0);
+                    seenArgs.Add(x);
+                    call.Arguments.Set(0, x + 1000);
+                    return next(call);
+                }, AppliesTo.Awaitables)
+                .AddBehavior(new TargetBehavior(retryTarget))
+                .ToObject();
+            Assert.Equal(1056, await retryStunt.IntTaskAsync(5));
+            Assert.Equal(new[] { 5, 5 }, seenArgs);
+
+            // Callback throwing synchronously faults the returned awaitable.
+            var throwingCb = Stunt.For<IAsyncProceedService>()
+                .AddBehavior((call, next) => call.Proceed(next, (_, _) => throw new InvalidOperationException("cb-boom")), AppliesTo.Awaitables)
+                .AddBehavior(new TargetBehavior(impl))
+                .ToObject();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => throwingCb.IntTaskAsync(1));
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await throwingCb.IntValueTaskAsync(1));
         }
 
         void InvokeFast_BehaviorZeroEdgeCases()
