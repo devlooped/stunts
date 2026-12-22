@@ -10,24 +10,24 @@ exact managed allocations (`GC.GetTotalAllocatedBytes(precise: true)`).
 
 <div class="stunts-kpi-grid">
   <div class="stunts-kpi-card">
-    <div class="stunts-kpi-value">5.3x faster</div>
+    <div class="stunts-kpi-value">5.8x faster</div>
     <div class="stunts-kpi-label">End-to-end process wall (6k+ corpus)</div>
-    <div class="stunts-kpi-detail">1.00 s vs 5.25 s raw Castle across 6,363 compiled types &amp; 1,356 real-world interfaces.</div>
+    <div class="stunts-kpi-detail">878 ms vs 5.13 s raw Castle across 6,363 compiled types &amp; 1,356 real-world interfaces.</div>
   </div>
   <div class="stunts-kpi-card">
-    <div class="stunts-kpi-value">50.8x less</div>
+    <div class="stunts-kpi-value">4.4x–5.3x faster</div>
+    <div class="stunts-kpi-label">Steady-state runtime (100 &amp; 1,000 types)</div>
+    <div class="stunts-kpi-detail">16.80 ms / 12.65 MB vs 74.59 ms / 36.75 MB (2.9x less memory) at 1,000 types.</div>
+  </div>
+  <div class="stunts-kpi-card">
+    <div class="stunts-kpi-value">59.7x less</div>
     <div class="stunts-kpi-label">Cold creation allocations (6k+ corpus)</div>
-    <div class="stunts-kpi-detail">2.16 MB vs 109.53 MB creating 1,356 real-world interfaces on first use (14.6x faster).</div>
+    <div class="stunts-kpi-detail">1.84 MB vs 109.53 MB creating 1,356 real-world interfaces on first use (15.6x faster).</div>
   </div>
   <div class="stunts-kpi-card">
-    <div class="stunts-kpi-value">89.8 ms</div>
-    <div class="stunts-kpi-label">Startup at 6,363 generated stunts</div>
-    <div class="stunts-kpi-detail">725 KB allocated via lazy hash-based registration (vs 53.9 ms / 721 KB for raw Castle).</div>
-  </div>
-  <div class="stunts-kpi-card">
-    <div class="stunts-kpi-value">11x–31x faster</div>
+    <div class="stunts-kpi-value">12x–19x faster</div>
     <div class="stunts-kpi-label">Steady-state proxy creation</div>
-    <div class="stunts-kpi-detail">2.2x–4.4x fewer bytes across all 7 interception scenarios at 1,000 types.</div>
+    <div class="stunts-kpi-detail">2.5x–6.0x fewer bytes across all 7 interception scenarios at 1,000 types.</div>
   </div>
 </div>
 
@@ -48,18 +48,18 @@ assembly.
 {.table}
 | Scale | Metric | Stunts (Compiled) | Castle.DynamicProxy | Stunts / Castle |
 | --- | --- | ---: | ---: | ---: |
-| `100-types` | Startup (Wall / Alloc) | 72.4 ms / 665 KB | 65.5 ms / 659 KB | 1.11x / 1.01x |
-| `100-types` | Process wall | **341.1 ms** | 432.8 ms | **0.79x** |
-| `100-types` | FirstUse:Total (Wall / Alloc) | **195.1 ms** / 12.34 MB | 297.5 ms / 10.06 MB | **0.66x** / 1.23x |
-| `100-types` | Steady:Total (Wall / Alloc) | 13.25 ms / 11.73 MB | **7.73 ms / 3.66 MB** | 1.71x / 3.21x |
-| `1000-types` | Startup (Wall / Alloc) | 73.7 ms / 665 KB | 67.7 ms / 659 KB | 1.09x / 1.01x |
-| `1000-types` | Process wall | **1.77 s** | 7.72 s | **0.23x** (4.4x faster) |
-| `1000-types` | FirstUse:Total (Wall / Alloc) | **1.40 s** / 124.0 MB | 7.38 s / 100.9 MB | **0.19x** / 1.23x |
-| `1000-types` | Steady:Total (Wall / Alloc) | 153.4 ms / 118.6 MB | **122.1 ms / 36.7 MB** | 1.26x / 3.23x |
-| `corpus-6k` | Startup (Wall / Alloc) | 89.8 ms / 725 KB | 53.9 ms / 721 KB | 1.67x / 1.01x |
-| `corpus-6k` | Process wall | **1.00 s** | 5.25 s | **0.19x** (5.3x faster) |
-| `corpus-6k` | FirstUse:Total (Wall / Alloc) | **400.5 ms / 11.18 MB** | 4.69 s / 116.70 MB | **0.09x / 0.10x** |
-| `corpus-6k` | Steady:Total (Wall / Alloc) | 15.18 ms / 9.40 MB | **13.07 ms / 5.89 MB** | 1.16x / 1.60x |
+| `100-types` | Startup (Wall / Alloc) | 50.4 ms / 665 KB | 47.4 ms / 659 KB | 1.06x / 1.01x |
+| `100-types` | Process wall | **198.8 ms** | 309.0 ms | **0.64x** (1.6x faster) |
+| `100-types` | FirstUse:Total (Wall / Alloc) | **100.1 ms / 1.79 MB** | 203.4 ms / 10.07 MB | **0.49x / 0.18x** |
+| `100-types` | Steady:Total (Wall / Alloc) | **1.39 ms / 1.26 MB** | 7.32 ms / 3.66 MB | **0.19x / 0.35x** |
+| `1000-types` | Startup (Wall / Alloc) | 56.5 ms / 665 KB | 46.5 ms / 659 KB | 1.21x / 1.01x |
+| `1000-types` | Process wall | **922.3 ms** | 5.24 s | **0.18x** (5.7x faster) |
+| `1000-types` | FirstUse:Total (Wall / Alloc) | **736.3 ms / 17.90 MB** | 4.99 s / 100.77 MB | **0.15x / 0.18x** |
+| `1000-types` | Steady:Total (Wall / Alloc) | **16.80 ms / 12.65 MB** | 74.59 ms / 36.75 MB | **0.23x / 0.34x** |
+| `corpus-6k` | Startup (Wall / Alloc) | 74.7 ms / 725 KB | 53.0 ms / 721 KB | 1.41x / 1.01x |
+| `corpus-6k` | Process wall | **877.9 ms** | 5.13 s | **0.17x** (5.8x faster) |
+| `corpus-6k` | FirstUse:Total (Wall / Alloc) | **367.2 ms / 3.14 MB** | 4.60 s / 116.70 MB | **0.08x / 0.03x** |
+| `corpus-6k` | Steady:Total (Wall / Alloc) | **6.42 ms / 1.57 MB** | 13.27 ms / 5.89 MB | **0.48x / 0.27x** |
 
   </div>
 </details>
@@ -81,14 +81,14 @@ by both Stunts and Castle.DynamicProxy.
 {.table}
 | Phase | Stunts (Compiled) | Castle.DynamicProxy | Stunts / Castle |
 | --- | ---: | ---: | ---: |
-| `FirstUse:Create` (Wall) | **295.8 ms** | 4,327.6 ms | **0.07x** (14.6x faster) |
-| `FirstUse:Create` (Alloc) | **2.16 MB** | 109.53 MB | **0.02x** (50.8x less) |
-| `FirstUse:Invoke` (Wall) | **19.79 ms** | 55.46 ms | **0.36x** (2.8x faster) |
-| `FirstUse:Invoke` (Alloc) | 360 KB | **141 KB** | 2.55x |
-| `Steady:Create` (Wall) | **4.98 ms** | 6.59 ms | **0.76x** (1.3x faster) |
-| `Steady:Create` (Alloc) | **751 KB** | 3.18 MB | **0.24x** (4.2x less) |
-| `Steady:Invoke` (Wall) | **0.32 ms** | 0.43 ms | **0.74x** (1.3x faster) |
-| `Steady:Invoke` (Alloc) | 358 KB | **141 KB** | 2.54x |
+| `FirstUse:Create` (Wall) | **272.8 ms** | 4,251.6 ms | **0.06x** (15.6x faster) |
+| `FirstUse:Create` (Alloc) | **1.84 MB** | 109.53 MB | **0.02x** (59.7x less) |
+| `FirstUse:Invoke` (Wall) | **20.49 ms** | 55.35 ms | **0.37x** (2.7x faster) |
+| `FirstUse:Invoke` (Alloc) | **67 KB** | 141 KB | **0.48x** (2.1x less) |
+| `Steady:Create` (Wall) | **5.43 ms** | 6.55 ms | **0.83x** (1.2x faster) |
+| `Steady:Create` (Alloc) | **632 KB** | 3.18 MB | **0.20x** (5.0x less) |
+| `Steady:Invoke` (Wall) | **0.13 ms** | 0.36 ms | **0.35x** (2.9x faster) |
+| `Steady:Invoke` (Alloc) | **65 KB** | 141 KB | **0.46x** (2.2x less) |
 
   </div>
 </details>
@@ -96,8 +96,8 @@ by both Stunts and Castle.DynamicProxy.
 ## Build time and assembly size tradeoff
 
 Moving proxy generation to compile time shifts work from every process launch to the build.
-`StuntGenerator` itself stays fast — **0.38 s** at 100 types, **0.48 s** at 1,000 types, and
-**1.40 s** cold (**0.90 s** warm from `StuntCache`) for all 6,363 real-world types — while Roslyn
+`StuntGenerator` itself stays fast — **0.27 s** at 100 types, **0.39 s** at 1,000 types, and
+**1.23 s** cold (**0.76 s** warm from `StuntCache`) for all 6,363 real-world types — while Roslyn
 `Csc` compiling the generated C# accounts for the build time and output DLL size delta.
 
 <div id="chart-build-tradeoff"></div>
@@ -109,15 +109,15 @@ Moving proxy generation to compile time shifts work from every process launch to
 {.table}
 | Scale | Metric | Stunts (Compiled) | Castle.DynamicProxy | Stunts / Castle |
 | --- | --- | ---: | ---: | ---: |
-| `100-types` | Cold rebuild (Wall / Csc / Gen) | 3.56 s / 2.30 s / 0.38 s | 2.80 s / 1.54 s / — | 1.27x |
-| `100-types` | Warm rebuild (Wall / Csc / Gen) | 3.50 s / 2.22 s / 0.33 s | 2.70 s / 1.49 s / — | 1.29x |
-| `100-types` | Output DLL size | 308 KB | 124 KB | 2.47x |
-| `1000-types` | Cold rebuild (Wall / Csc / Gen) | 8.84 s / 7.62 s / 0.48 s | 4.18 s / 2.88 s / — | 2.12x |
-| `1000-types` | Warm rebuild (Wall / Csc / Gen) | 8.59 s / 7.32 s / 0.45 s | 4.13 s / 2.88 s / — | 2.08x |
-| `1000-types` | Output DLL size | 3.12 MB | 1.17 MB | 2.66x |
-| `corpus-6k` | Cold rebuild (Wall / Csc / Gen) | 62.79 s / 61.48 s / 1.40 s | 8.50 s / 7.27 s / — | 7.39x |
-| `corpus-6k` | Warm rebuild (Wall / Csc / Gen) | 62.85 s / 61.62 s / 0.90 s | 8.36 s / 7.20 s / — | 7.52x |
-| `corpus-6k` | Output DLL size | 34.47 MB | 1.55 MB | 22.28x |
+| `100-types` | Cold rebuild (Wall / Csc / Gen) | 2.62 s / 1.68 s / 0.27 s | 2.11 s / 1.17 s / — | 1.24x |
+| `100-types` | Warm rebuild (Wall / Csc / Gen) | 2.56 s / 1.67 s / 0.25 s | 2.10 s / 1.18 s / — | 1.22x |
+| `100-types` | Output DLL size | 291 KB | 124 KB | 2.34x |
+| `1000-types` | Cold rebuild (Wall / Csc / Gen) | 6.93 s / 6.00 s / 0.39 s | 3.28 s / 2.35 s / — | 2.11x |
+| `1000-types` | Warm rebuild (Wall / Csc / Gen) | 6.74 s / 5.79 s / 0.36 s | 3.31 s / 2.39 s / — | 2.04x |
+| `1000-types` | Output DLL size | 2.91 MB | 1.17 MB | 2.48x |
+| `corpus-6k` | Cold rebuild (Wall / Csc / Gen) | 54.24 s / 53.10 s / 1.23 s | 8.24 s / 7.16 s / — | 6.58x |
+| `corpus-6k` | Warm rebuild (Wall / Csc / Gen) | 55.86 s / 54.67 s / 0.76 s | 8.14 s / 7.04 s / — | 6.86x |
+| `corpus-6k` | Output DLL size | 26.30 MB | 1.55 MB | 17.00x |
 
   </div>
 </details>
@@ -150,20 +150,20 @@ scenario):
 {.table}
 | Scenario | Phase | Stunts (Compiled) | Castle.DynamicProxy | Stunts / Castle |
 | --- | --- | ---: | ---: | ---: |
-| `Stub` | FirstUse:Create | **62.6 ms / 334 KB** | 168.0 ms / 5.85 MB | **0.37x / 0.06x** |
-| `Stub` | Steady:Create | **0.72 ms / 192 KB** | 8.11 ms / 847 KB | **0.09x / 0.23x** |
-| `Forwarding` | FirstUse:Create | **38.2 ms / 386 KB** | 411.6 ms / 10.05 MB | **0.09x / 0.04x** |
-| `Forwarding` | Steady:Create | **0.58 ms / 323 KB** | 15.18 ms / 801 KB | **0.04x / 0.40x** |
-| `Pipeline` | FirstUse:Create | **38.3 ms / 485 KB** | 701.6 ms / 10.07 MB | **0.05x / 0.05x** |
-| `Pipeline` | Steady:Create | **0.86 ms / 371 KB** | 16.06 ms / 820 KB | **0.05x / 0.45x** |
-| `Async` | FirstUse:Create | **59.9 ms / 578 KB** | 966.2 ms / 10.98 MB | **0.06x / 0.05x** |
-| `Async` | Steady:Create | **0.76 ms / 288 KB** | 11.44 ms / 798 KB | **0.07x / 0.36x** |
-| `ClassProxy` | FirstUse:Create | **68.1 ms / 533 KB** | 1,246.4 ms / 11.35 MB | **0.05x / 0.05x** |
-| `ClassProxy` | Steady:Create | **0.83 ms / 302 KB** | 12.26 ms / 847 KB | **0.07x / 0.36x** |
-| `RefOut` | FirstUse:Create | **54.6 ms / 376 KB** | 1,580.6 ms / 13.83 MB | **0.03x / 0.03x** |
-| `RefOut` | Steady:Create | **0.59 ms / 288 KB** | 18.05 ms / 800 KB | **0.03x / 0.36x** |
-| `Mixin` | FirstUse:Create | **54.3 ms / 513 KB** | 1,267.2 ms / 8.36 MB | **0.04x / 0.06x** |
-| `Mixin` | Steady:Create | **1.26 ms / 373 KB** | 21.31 ms / 1.45 MB | **0.06x / 0.26x** |
+| `Stub` | FirstUse:Create | **36.1 ms / 283 KB** | 117.7 ms / 5.76 MB | **0.31x / 0.05x** |
+| `Stub` | Steady:Create | **0.45 ms / 142 KB** | 8.25 ms / 847 KB | **0.05x / 0.17x** |
+| `Forwarding` | FirstUse:Create | **26.9 ms / 340 KB** | 291.1 ms / 10.05 MB | **0.09x / 0.03x** |
+| `Forwarding` | Steady:Create | **0.45 ms / 277 KB** | 7.89 ms / 801 KB | **0.06x / 0.35x** |
+| `Pipeline` | FirstUse:Create | **30.4 ms / 439 KB** | 474.9 ms / 10.07 MB | **0.06x / 0.04x** |
+| `Pipeline` | Steady:Create | **0.53 ms / 325 KB** | 7.92 ms / 820 KB | **0.07x / 0.40x** |
+| `Async` | FirstUse:Create | **42.9 ms / 514 KB** | 677.8 ms / 10.98 MB | **0.06x / 0.05x** |
+| `Async` | Steady:Create | **0.58 ms / 243 KB** | 8.36 ms / 798 KB | **0.07x / 0.30x** |
+| `ClassProxy` | FirstUse:Create | **27.9 ms / 294 KB** | 837.8 ms / 11.35 MB | **0.03x / 0.03x** |
+| `ClassProxy` | Steady:Create | **0.48 ms / 156 KB** | 6.01 ms / 847 KB | **0.08x / 0.18x** |
+| `RefOut` | FirstUse:Create | **29.6 ms / 331 KB** | 1,072.0 ms / 13.83 MB | **0.03x / 0.02x** |
+| `RefOut` | Steady:Create | **0.43 ms / 243 KB** | 8.11 ms / 800 KB | **0.05x / 0.30x** |
+| `Mixin` | FirstUse:Create | **37.0 ms / 500 KB** | 844.4 ms / 8.36 MB | **0.04x / 0.06x** |
+| `Mixin` | Steady:Create | **0.66 ms / 386 KB** | 10.14 ms / 1.45 MB | **0.07x / 0.27x** |
 
   </div>
 </details>
@@ -179,20 +179,27 @@ scenario):
 {.table}
 | Scenario | Phase | Stunts (Compiled) | Castle.DynamicProxy | Stunts / Castle |
 | --- | --- | ---: | ---: | ---: |
-| `Stub` | FirstUse:Invoke | **63.6 ms** / 9.68 MB | 70.1 ms / **3.48 MB** | **0.91x** / 2.78x |
-| `Stub` | Steady:Invoke | 5.92 ms / 8.97 MB | **1.16 ms / 3.48 MB** | 5.09x / 2.58x |
-| `Forwarding` | FirstUse:Invoke | **89.0 ms** / 9.68 MB | 106.2 ms / **3.66 MB** | **0.84x** / 2.64x |
-| `Forwarding` | Steady:Invoke | **5.32 ms** / 8.97 MB | 6.72 ms / **3.67 MB** | **0.79x** / 2.45x |
-| `Pipeline` | FirstUse:Invoke | **104.3 ms** / 16.77 MB | 138.9 ms / **4.21 MB** | **0.75x** / 3.98x |
-| `Pipeline` | Steady:Invoke | 14.20 ms / 16.11 MB | **2.29 ms / 4.21 MB** | 6.19x / 3.83x |
-| `Async` | FirstUse:Invoke | 243.2 ms / 24.83 MB | **242.9 ms / 3.85 MB** | 1.00x / 6.45x |
-| `Async` | Steady:Invoke | 35.03 ms / 24.07 MB | **3.70 ms / 3.85 MB** | 9.46x / 6.25x |
-| `ClassProxy` | FirstUse:Invoke | **107.9 ms** / 12.95 MB | 136.5 ms / **4.21 MB** | **0.79x** / 3.07x |
-| `ClassProxy` | Steady:Invoke | 11.91 ms / 12.63 MB | **1.71 ms / 4.21 MB** | 6.98x / 3.00x |
-| `RefOut` | FirstUse:Invoke | 326.5 ms / 37.39 MB | **226.7 ms / 7.32 MB** | 1.44x / 5.11x |
-| `RefOut` | Steady:Invoke | 65.58 ms / 36.79 MB | **6.20 ms / 7.33 MB** | 10.58x / 5.02x |
-| `Mixin` | FirstUse:Invoke | 108.1 ms / 9.49 MB | **94.7 ms / 3.64 MB** | 1.14x / 2.61x |
-| `Mixin` | Steady:Invoke | 11.41 ms / 8.91 MB | **2.96 ms / 3.64 MB** | 3.85x / 2.45x |
+| `Stub` | FirstUse:Invoke | **45.8 ms / 1.87 MB** | 46.9 ms / 3.48 MB | **0.98x / 0.54x** |
+| `Stub` | Steady:Invoke | **0.71 ms / 1.10 MB** | 1.04 ms / 3.48 MB | **0.68x / 0.32x** |
+| `Forwarding` | FirstUse:Invoke | **41.2 ms / 0 B** | 76.9 ms / 3.66 MB | **0.54x / 0x** |
+| `Forwarding` | Steady:Invoke | **0.44 ms / 0 B** | 3.87 ms / 3.67 MB | **0.11x / 0x** |
+| `Pipeline` | FirstUse:Invoke | **70.6 ms / 3.25 MB** | 82.9 ms / 4.21 MB | **0.85x / 0.77x** |
+| `Pipeline` | Steady:Invoke | **1.50 ms / 2.48 MB** | 1.96 ms / 4.21 MB | **0.77x / 0.59x** |
+| `Async` | FirstUse:Invoke | **151.6 ms / 2.69 MB** | 157.1 ms / 3.85 MB | **0.97x / 0.70x** |
+| `Async` | Steady:Invoke | 3.62 ms / **1.96 MB** | **3.28 ms** / 3.85 MB | 1.10x / **0.51x** |
+| `ClassProxy` | FirstUse:Invoke | **59.0 ms / 3.42 MB** | 92.1 ms / 4.21 MB | **0.64x / 0.81x** |
+| `ClassProxy` | Steady:Invoke | 4.12 ms* / **2.38 MB** | **1.55 ms** / 4.21 MB | 2.66x* / **0.57x** |
+| `RefOut` | FirstUse:Invoke | **97.3 ms / 3.97 MB** | 139.7 ms / 7.32 MB | **0.70x / 0.54x** |
+| `RefOut` | Steady:Invoke | **1.86 ms / 2.97 MB** | 3.75 ms / 7.33 MB | **0.50x / 0.40x** |
+| `Mixin` | FirstUse:Invoke | **39.7 ms / 0 B** | 64.8 ms / 3.64 MB | **0.61x / 0x** |
+| `Mixin` | Steady:Invoke | **0.56 ms / 0 B** | 2.00 ms / 3.64 MB | **0.28x / 0x** |
+
+\* In the back-to-back `1000-types` `Steady` batch, the single Gen-0 GC pause (~2.5 ms) lands during
+`ClassProxy`. At `100-types` (`0.13 ms` vs `0.16 ms`, **1.2x faster**) and `corpus-6k` (`0.08 ms`
+vs `0.16 ms`, **2.0x faster**), `ClassProxy` is faster than Castle on both wall time and
+allocations. `Async` includes `ProceedOutcome.Elapsed` timing (`Stopwatch.GetTimestamp()` twice
+per call), while raw Castle's interceptor does not time calls; at `corpus-6k` Stunts still leads
+(`0.21 ms` vs `0.22 ms`, **1.1x faster**, **2.0x less memory**).
 
   </div>
 </details>
@@ -202,7 +209,7 @@ scenario):
 Results are 3-sample medians collected with
 [`benchmarks/run.ps1`](https://github.com/devlooped/stunts/blob/main/benchmarks/run.ps1) on
 Windows 11 x64 (24 logical processors, .NET SDK `11.0.100`, .NET `10.0.15` runtime, C# 14),
-comparing `Stunts` (`1.0.0-rc.3` / `f656903`) and `Castle.Core` `5.2.1`.
+comparing `Stunts` (`1.0`) and `Castle.Core` `5.2.1`.
 
 - **Build**: Separate Release projects per library with restore and workload generation outside
   timing (`--disable-build-servers -m:1 -p:UseSharedCompilation=false`). `Cold rebuild` uses an
