@@ -20,6 +20,7 @@ namespace Stunts
 
         readonly InvokeHandler? implementation;
         readonly StuntMethod? stuntMethod;
+        readonly MethodMetadata metadata;
         readonly MethodInvocation? source;
         Dictionary<string, object>? context;
         HashSet<Type>? skipBehaviors;
@@ -48,6 +49,7 @@ namespace Stunts
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
             var metadata = MethodMetadata.Get(method);
+            this.metadata = metadata;
             ContractType = metadata.ContractType;
             var paramCount = metadata.Parameters.Count;
             if (paramCount != Arguments.Count)
@@ -97,6 +99,7 @@ namespace Stunts
             Arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
 
             var metadata = MethodMetadata.Get(method);
+            this.metadata = metadata;
             ContractType = metadata.ContractType;
             var paramCount = metadata.Parameters.Count;
             if (paramCount != Arguments.Count)
@@ -111,7 +114,8 @@ namespace Stunts
             Target = target;
             MethodBase = stuntMethod.Method;
             Arguments = arguments;
-            ContractType = stuntMethod.Metadata.ContractType;
+            metadata = stuntMethod.Metadata;
+            ContractType = metadata.ContractType;
             this.stuntMethod = stuntMethod;
             HasImplementation = stuntMethod.HasImplementation;
         }
@@ -121,10 +125,11 @@ namespace Stunts
             this.source = source.source ?? source;
             Target = source.Target;
             MethodBase = source.MethodBase;
+            metadata = source.metadata;
             ContractType = source.ContractType;
             Arguments = arguments;
 
-            var paramCount = (source.stuntMethod?.Metadata ?? MethodMetadata.Get(MethodBase)).Parameters.Count;
+            var paramCount = metadata.Parameters.Count;
             if (paramCount != Arguments.Count)
                 throw new TargetParameterCountException(ThisAssembly.Strings.MethodArgumentsMismatch(MethodBase.Name, paramCount, Arguments.Count));
 
@@ -132,6 +137,8 @@ namespace Stunts
             stuntMethod = source.stuntMethod;
             HasImplementation = source.HasImplementation;
         }
+
+        internal MethodMetadata Metadata => metadata;
 
         /// <inheritdoc />
         public IArgumentCollection Arguments { get; }

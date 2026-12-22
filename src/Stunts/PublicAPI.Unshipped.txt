@@ -6,6 +6,8 @@ static Stunts.CompiledStuntFactory.RegisterResolver(string! generator, System.Re
 static Stunts.CompiledStuntFactory.RegisterResolver(System.Reflection.Assembly! assembly, System.Action<ulong>! resolver) -> void
 static Stunts.BehaviorPipeline.CreatePending() -> System.Collections.Generic.IList<Stunts.IStuntBehavior!>!
 static Stunts.BehaviorPipeline.Materialize(System.Collections.Generic.IEnumerable<Stunts.IStuntBehavior!>! behaviors, bool clone) -> System.Collections.Generic.IReadOnlyList<Stunts.IStuntBehavior!>!
+Stunts.BehaviorPipeline.DirectTarget.get -> object?
+Stunts.BehaviorPipeline.GetDirectTarget(System.Type! contractType) -> object?
 Stunts.BehaviorPipeline.TryGetDirectTarget(out object? target) -> bool
 static Stunts.Ref.SkipInit<T>(out T value) -> void
 static Stunts.Ref.ThrowIfAliased<T, U>(in T first, in U second) -> void

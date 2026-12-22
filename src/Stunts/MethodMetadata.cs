@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Stunts
 {
@@ -14,15 +15,28 @@ namespace Stunts
     /// </summary>
     sealed class MethodMetadata
     {
+        public const byte DisposeNone = 0;
+        public const byte DisposeSync = 1;
+        public const byte DisposeAsync = 2;
+
         static readonly ConditionalWeakTable<MethodBase, MethodMetadata> cache = new();
         readonly MethodBase method;
+        Type? contractType;
         bool associatedResolved;
         MemberInfo? associatedMember;
 
         MethodMetadata(MethodBase method)
         {
             this.method = method;
-            ContractType = method switch
+            IsConstructor = method.IsConstructor;
+            IsObjectIdentityMethod = method is MethodInfo info
+                && !info.IsGenericMethod
+                && info.Name is nameof(Equals) or nameof(GetHashCode) or nameof(ToString)
+                && info.GetBaseDefinition().DeclaringType == typeof(object);
+            SkipTargetBehavior = IsConstructor || IsObjectIdentityMethod;
+            AwaitableType = ComputeAwaitableType(method);
+
+            contractType = method switch
             {
                 ConstructorInfo => null,
                 MethodInfo { IsGenericMethod: true, IsGenericMethodDefinition: false } closed =>
@@ -31,47 +45,101 @@ namespace Stunts
             };
 
             var parameters = method.GetParameters();
-            Parameters = new ParameterList(parameters);
+            Parameters = parameters.Length == 0 ? ParameterList.Empty : new ParameterList(parameters);
 
-            var outputCount = 0;
-            var hasOut = false;
-            for (var i = 0; i < parameters.Length; i++)
+            if (parameters.Length == 0)
             {
-                var p = parameters[i];
-                if (p.IsOut)
-                    hasOut = true;
-                if (p.ParameterType.IsByRef && (!p.IsIn || p.IsOut))
-                    outputCount++;
-            }
-
-            HasOut = hasOut;
-            DeferBlocker = GetDeferBlocker(method, parameters);
-            CancellationTokenIndex = GetCancellationTokenIndex(parameters);
-            if (outputCount == 0)
-            {
+                ParameterElementTypes = Type.EmptyTypes;
                 OutputIndices = Array.Empty<int>();
+                OutputParameters = ParameterList.Empty;
+                OutputElementTypes = Type.EmptyTypes;
+                HasOut = false;
+                CancellationTokenIndex = -1;
             }
             else
             {
-                var outputs = new int[outputCount];
-                var slot = 0;
+                var elementTypes = new Type[parameters.Length];
+                var outputCount = 0;
+                var hasOut = false;
                 for (var i = 0; i < parameters.Length; i++)
                 {
                     var p = parameters[i];
-                    if (p.ParameterType.IsByRef && (!p.IsIn || p.IsOut))
-                        outputs[slot++] = i;
+                    var pType = p.ParameterType;
+                    var isByRef = pType.IsByRef;
+                    elementTypes[i] = isByRef && pType.HasElementType ? pType.GetElementType()! : pType;
+                    if (p.IsOut)
+                        hasOut = true;
+                    if (isByRef && (!p.IsIn || p.IsOut))
+                        outputCount++;
                 }
-                OutputIndices = outputs;
+
+                ParameterElementTypes = elementTypes;
+                HasOut = hasOut;
+                CancellationTokenIndex = GetCancellationTokenIndex(parameters);
+                if (outputCount == 0)
+                {
+                    OutputIndices = Array.Empty<int>();
+                    OutputParameters = ParameterList.Empty;
+                    OutputElementTypes = Type.EmptyTypes;
+                }
+                else
+                {
+                    var outputs = new int[outputCount];
+                    var outParams = new ParameterInfo[outputCount];
+                    var outTypes = new Type[outputCount];
+                    var slot = 0;
+                    for (var i = 0; i < parameters.Length; i++)
+                    {
+                        var p = parameters[i];
+                        if (p.ParameterType.IsByRef && (!p.IsIn || p.IsOut))
+                        {
+                            outputs[slot] = i;
+                            outParams[slot] = p;
+                            outTypes[slot] = elementTypes[i];
+                            slot++;
+                        }
+                    }
+                    OutputIndices = outputs;
+                    OutputParameters = new ParameterList(outParams);
+                    OutputElementTypes = outTypes;
+                }
+            }
+
+            DeferBlocker = GetDeferBlocker(method, parameters);
+            DisposeKind = ComputeDisposeKind(method, parameters.Length, contractType);
+        }
+
+        public Type? ContractType
+        {
+            get => contractType;
+            set
+            {
+                contractType = value;
+                DisposeKind = ComputeDisposeKind(method, Parameters.Count, value);
             }
         }
 
-        public Type? ContractType { get; set; }
-
         public ParameterList Parameters { get; }
+
+        public Type[] ParameterElementTypes { get; }
 
         public bool HasOut { get; }
 
         public int[] OutputIndices { get; }
+
+        public ParameterList OutputParameters { get; }
+
+        public Type[] OutputElementTypes { get; }
+
+        public bool IsConstructor { get; }
+
+        public bool IsObjectIdentityMethod { get; }
+
+        public bool SkipTargetBehavior { get; }
+
+        public byte DisposeKind { get; private set; }
+
+        public Type? AwaitableType { get; }
 
         /// <summary>
         /// What makes an attempt unable to run after the member returned to its caller: a writable
@@ -102,6 +170,67 @@ namespace Stunts
 
         public static MethodMetadata Get(MethodBase method)
             => cache.GetValue(method, static m => new MethodMetadata(m));
+
+        static Type? ComputeAwaitableType(MethodBase method)
+        {
+            if (method is not MethodInfo info || info.ReturnType == typeof(void) || info.ReturnType.IsByRef)
+                return null;
+
+            var type = info.ReturnType;
+            if (type == typeof(Task) || type == typeof(ValueTask))
+                return type;
+            if (!type.IsGenericType)
+                return null;
+
+            var definition = type.GetGenericTypeDefinition();
+            if (definition == typeof(Task<>) || definition == typeof(ValueTask<>))
+                return type;
+
+            return null;
+        }
+
+        internal static byte ComputeDisposeKind(MethodBase method, int parameterCount, Type? contractType)
+        {
+            if (method is not MethodInfo info || info.IsGenericMethod || parameterCount != 0)
+                return DisposeNone;
+
+            if (info.ReturnType == typeof(void)
+                && HasMemberName(info.Name, nameof(IDisposable.Dispose))
+                && contractType != null
+                && typeof(IDisposable).IsAssignableFrom(contractType))
+                return DisposeSync;
+
+            if (info.ReturnType == typeof(ValueTask)
+                && HasMemberName(info.Name, "DisposeAsync")
+                && IsAsyncDisposableType(contractType))
+                return DisposeAsync;
+
+            return DisposeNone;
+        }
+
+        static bool HasMemberName(string methodName, string memberName)
+            => methodName == memberName
+                || (methodName.Length > memberName.Length
+                    && methodName[methodName.Length - memberName.Length - 1] == '.'
+                    && methodName.EndsWith(memberName, StringComparison.Ordinal));
+
+        static bool IsAsyncDisposableType(Type? type)
+        {
+            if (type == null)
+                return false;
+#if NET8_0_OR_GREATER
+            return typeof(IAsyncDisposable).IsAssignableFrom(type);
+#else
+            if (type.FullName == "System.IAsyncDisposable")
+                return true;
+
+            foreach (var iface in type.GetInterfaces())
+                if (iface.FullName == "System.IAsyncDisposable")
+                    return true;
+
+            return false;
+#endif
+        }
 
         static string? GetDeferBlocker(MethodBase method, ParameterInfo[] parameters)
         {
@@ -174,6 +303,8 @@ namespace Stunts
     // Take ownership of a fresh array and expose only read operations.
     sealed class ParameterList(ParameterInfo[] items) : IReadOnlyList<ParameterInfo>
     {
+        public static readonly ParameterList Empty = new(Array.Empty<ParameterInfo>());
+
         public int Count => items.Length;
         public ParameterInfo this[int index] => items[index];
         public IEnumerator<ParameterInfo> GetEnumerator() => ((IEnumerable<ParameterInfo>)items).GetEnumerator();
