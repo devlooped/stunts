@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,6 +17,7 @@ namespace Stunts
         /// Creates a successful attempt. For <see cref="Task{TResult}"/> and <see cref="ValueTask{TResult}"/>,
         /// <paramref name="value"/> is the result, not the awaitable.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static ProceedOutcome FromValue(object? value, TimeSpan elapsed = default)
             => new(value, null, false, default, elapsed, null);
 
@@ -67,13 +69,16 @@ namespace Stunts
             return new ProceedOutcome(null, exception, true, exception.CancellationToken, elapsed, null);
         }
 
-        internal static ProceedOutcome Success(object? value, TimeSpan elapsed, IArgumentCollection arguments)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static ProceedOutcome Success(object? value, TimeSpan elapsed, IArgumentCollection? arguments)
             => new(value, null, false, default, elapsed, arguments);
 
-        internal static ProceedOutcome Failure(Exception exception, TimeSpan elapsed, IArgumentCollection arguments)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static ProceedOutcome Failure(Exception exception, TimeSpan elapsed, IArgumentCollection? arguments)
             => new(null, exception, false, default, elapsed, arguments);
 
-        internal static ProceedOutcome Canceled(Exception exception, CancellationToken cancellationToken, TimeSpan elapsed, IArgumentCollection arguments)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static ProceedOutcome Canceled(Exception exception, CancellationToken cancellationToken, TimeSpan elapsed, IArgumentCollection? arguments)
             => new(null, exception, true, cancellationToken, elapsed, arguments);
 
         static OperationCanceledException CreateCanceledException(CancellationToken cancellationToken)
@@ -81,6 +86,7 @@ namespace Stunts
                 ? new TaskCanceledException(Task.FromCanceled(cancellationToken))
                 : new TaskCanceledException();
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         ProceedOutcome(object? value, Exception? exception, bool isCanceled, CancellationToken cancellationToken, TimeSpan elapsed, IArgumentCollection? arguments)
         {
             Value = value;
@@ -133,6 +139,9 @@ namespace Stunts
     /// </summary>
     public static class ProceedExtensions
     {
+        static readonly bool isDirectTicks = Stopwatch.Frequency == TimeSpan.TicksPerSecond;
+        static readonly double tickScale = (double)TimeSpan.TicksPerSecond / Stopwatch.Frequency;
+
         /// <summary>
         /// Calls <paramref name="next"/> and passes the settled attempt to <paramref name="callback"/>.
         /// Synchronous members run the callback before this method returns. Task and value-task members
@@ -144,6 +153,7 @@ namespace Stunts
         /// Returning an exception fails the call. A synchronous failure is thrown by the stunt.
         /// A faulted task stays faulted, with the original exception, instead of throwing before a task is returned.
         /// </remarks>
+        [MethodImpl(HotPath.AggressiveOpt)]
         public static IMethodReturn Proceed(this IMethodInvocation invocation, NextHandler next, ProceedHandler callback)
         {
             if (invocation == null)
@@ -153,7 +163,337 @@ namespace Stunts
             if (callback == null)
                 throw new ArgumentNullException(nameof(callback));
 
-            return new ProceedCall(invocation, next, callback).Execute();
+            if (invocation is StuntInvocationBase fastInv &&
+                (fastInv.flags & StuntInvocationBase.FlagHasOutputs) == 0 &&
+                fastInv.methodOrExtra is StuntMethod fastMethod &&
+                fastMethod.AsyncAdapter is { } cachedAdapter)
+            {
+                fastInv.flags |= StuntInvocationBase.FlagTrackInitialArgs;
+                var startedFast = Stopwatch.GetTimestamp();
+
+                IMethodReturn fastResult;
+                bool canOverwrite;
+                if (fastMethod.DirectTargetFast && next.Target is TargetBehavior { FixedTarget: { } fixedTarget })
+                {
+                    canOverwrite = true;
+                    fastResult = InvokeDirectSafe(fastMethod, fixedTarget, fastInv);
+                }
+                else
+                {
+                    canOverwrite = ReferenceEquals(next, BehaviorPipeline.TerminalNext);
+                    fastResult = InvokeNext(fastInv, next);
+                }
+
+                if (fastInv.methodOrExtra is StuntMethod && ReferenceEquals(fastResult, fastInv))
+                {
+                    var handled = cachedAdapter.TryProceedSyncFast(fastInv, startedFast, next, callback, canOverwrite);
+                    if (handled != null)
+                        return handled;
+                }
+
+                return ProceedAfterInvoke(fastInv, next, callback, fastInv.Metadata, cachedAdapter, fastInv, null, fastResult, startedFast);
+            }
+
+            return ProceedSlow(invocation, next, callback);
+        }
+
+        [MethodImpl(HotPath.InlineOpt)]
+        static IMethodReturn InvokeDirectSafe(StuntMethod method, object target, StuntInvocationBase invocation)
+        {
+            try
+            {
+                return method.Invoke(target, invocation);
+            }
+            catch (Exception exception)
+            {
+                return invocation.CreateExceptionReturn(exception);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static IMethodReturn ProceedSlow(IMethodInvocation invocation, NextHandler next, ProceedHandler callback)
+        {
+            var meta = GetMetadata(invocation);
+            var fastInv = invocation as StuntInvocationBase;
+            IArgumentCollection? eagerInitialArgs = null;
+            if (fastInv != null)
+                fastInv.EnableInitialArgTracking();
+            else if (invocation.Arguments.Count > 0)
+                eagerInitialArgs = CloneArguments(invocation.Arguments);
+
+            var started = Stopwatch.GetTimestamp();
+            var result = InvokeNext(invocation, next);
+            var adapter = meta.GetAsyncAdapter();
+            if (fastInv != null && adapter != null)
+            {
+                var method = fastInv.Method;
+                if (method.AsyncAdapter == null)
+                    method.AsyncAdapter = adapter;
+            }
+
+            return ProceedAfterInvoke(invocation, next, callback, meta, adapter, fastInv, eagerInitialArgs, result, started);
+        }
+
+        static IMethodReturn ProceedAfterInvoke(
+            IMethodInvocation invocation,
+            NextHandler next,
+            ProceedHandler callback,
+            MethodMetadata meta,
+            AsyncRegistry.Adapter? adapter,
+            StuntInvocationBase? fastInv,
+            IArgumentCollection? eagerInitialArgs,
+            IMethodReturn result,
+            long started)
+        {
+            var hasOutputs = meta.OutputIndices.Length > 0 && result.Outputs.Count > 0;
+            IArgumentCollection? firstArguments;
+            if (hasOutputs)
+                firstArguments = MergeOutputs(invocation, result);
+            else if (fastInv != null)
+                firstArguments = fastInv.TryGetInitialArguments() != null ? fastInv.SnapshotArguments() : null;
+            else
+                firstArguments = invocation.Arguments;
+
+            var syncException = result is CompactReturn ? null : result.Exception;
+
+            if (meta.AwaitableType == null)
+            {
+                var args = firstArguments ?? fastInv!.Arguments;
+                var outcome = syncException != null
+                    ? ProceedOutcome.Failure(syncException, Elapsed(started), args)
+                    : ProceedOutcome.Success(result.ReturnValue, Elapsed(started), args);
+                return FinishSyncDecide(invocation, next, callback, meta, null, eagerInitialArgs,
+                    outcome, args, syncException, catchCallbackAsOutcome: false);
+            }
+
+            // Awaitable method: handle synchronous failure before requiring an adapter when possible,
+            // except recovery/replacement still resolves it through meta.GetAsyncAdapter().
+            if (syncException != null)
+            {
+                var args = firstArguments ?? fastInv!.Arguments;
+                var outcome = ProceedOutcome.Failure(syncException, Elapsed(started), args);
+                return FinishSyncDecide(invocation, next, callback, meta, null, eagerInitialArgs,
+                    outcome, args, syncException, catchCallbackAsOutcome: false);
+            }
+
+            adapter ??= meta.GetAsyncAdapter()!;
+            UnwrappedOutcome failure = default;
+            var status = adapter.TryUnwrapCompleted(result, out var value, ref failure);
+            if (status == UnwrapStatus.Succeeded)
+            {
+                if (!hasOutputs && fastInv != null && firstArguments == null)
+                {
+                    var canOverwrite = ReferenceEquals(result, fastInv) &&
+                        (ReferenceEquals(next, BehaviorPipeline.TerminalNext) || next.Target is TargetBehavior { FixedTarget: not null });
+                    return FinishSyncAwaitableFast(fastInv, next, callback, adapter,
+                        ProceedOutcome.Success(value, Elapsed(started), null), canOverwrite);
+                }
+
+                var args = firstArguments ?? fastInv!.Arguments;
+                var outcome = ProceedOutcome.Success(value, Elapsed(started), args);
+                return FinishSyncDecide(invocation, next, callback, meta, adapter, eagerInitialArgs,
+                    outcome, args, firstSyncException: null, catchCallbackAsOutcome: true);
+            }
+
+            if (status == UnwrapStatus.FailedOrCanceled)
+            {
+                if (!hasOutputs && fastInv != null && firstArguments == null)
+                {
+                    var canOverwrite = ReferenceEquals(result, fastInv) &&
+                        (ReferenceEquals(next, BehaviorPipeline.TerminalNext) || next.Target is TargetBehavior { FixedTarget: not null });
+                    return FinishSyncAwaitableFast(fastInv, next, callback, adapter,
+                        ToOutcome(failure, Elapsed(started), null), canOverwrite);
+                }
+
+                var args = firstArguments ?? fastInv!.Arguments;
+                var outcome = ToOutcome(failure, Elapsed(started), args);
+                return FinishSyncDecide(invocation, next, callback, meta, adapter, eagerInitialArgs,
+                    outcome, args, firstSyncException: null, catchCallbackAsOutcome: true);
+            }
+
+            if (status == UnwrapStatus.NullAwaitable)
+            {
+                var args = firstArguments ?? fastInv!.Arguments;
+                var error = new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name));
+                var outcome = ProceedOutcome.Failure(error, Elapsed(started), args);
+                return FinishSyncDecide(invocation, next, callback, meta, adapter, eagerInitialArgs,
+                    outcome, args, error, catchCallbackAsOutcome: false);
+            }
+
+            var pendingArgs = firstArguments ?? fastInv!.Arguments;
+            var call = new ProceedCall();
+            call.Initialize(invocation, next, callback, meta, adapter, eagerInitialArgs, pendingArgs);
+            var pending = call.FinishAsync(result, started, pendingArgs);
+            var used = pending.Status == TaskStatus.RanToCompletion
+                ? pending.Result.Arguments ?? call.LastArguments!
+                : call.LastArguments!;
+            return invocation.CreateValueReturn(adapter.Start(pending), used);
+        }
+
+        [MethodImpl(HotPath.InlineOpt)]
+        internal static IMethodReturn? RunSyncCallbackFast(
+            StuntInvocationBase fastInv,
+            NextHandler next,
+            ProceedHandler callback,
+            AsyncRegistry.Adapter adapter,
+            in ProceedOutcome outcome,
+            bool canOverwrite,
+            out ProceedOutcome decided,
+            out bool overwrite)
+        {
+            var call = ProceedCall.AcquireFast(fastInv, next);
+            try
+            {
+                var pending = callback(outcome, call.AgainDelegate);
+                if (!pending.IsCompleted)
+                {
+                    call.DetachThreadCall();
+                    call.LastArguments ??= fastInv.Arguments;
+                    decided = default;
+                    overwrite = false;
+                    return fastInv.CreateValueReturn(adapter.Start(DecisionSafe(pending, call)), call.LastArguments);
+                }
+
+                decided = pending.GetAwaiter().GetResult();
+            }
+            catch (Exception exception)
+            {
+                decided = ProceedOutcome.FromException(exception);
+            }
+
+            if (!call.AgainCalled)
+            {
+                call.ReleaseFast();
+                overwrite = canOverwrite;
+            }
+            else
+            {
+                call.DetachThreadCall();
+                overwrite = false;
+            }
+
+            return null;
+        }
+
+        [MethodImpl(HotPath.AggressiveOpt)]
+        static IMethodReturn FinishSyncAwaitableFast(
+            StuntInvocationBase fastInv,
+            NextHandler next,
+            ProceedHandler callback,
+            AsyncRegistry.Adapter adapter,
+            ProceedOutcome outcome,
+            bool canOverwrite)
+        {
+            if (RunSyncCallbackFast(fastInv, next, callback, adapter, in outcome, canOverwrite, out var decided, out var overwrite) is { } asyncReturn)
+                return asyncReturn;
+
+            return overwrite
+                ? adapter.OverwriteFastReturn(fastInv, in decided)
+                : adapter.CreateFastReturn(fastInv, in decided);
+        }
+
+        static IMethodReturn FinishSyncDecide(
+            IMethodInvocation invocation,
+            NextHandler next,
+            ProceedHandler callback,
+            MethodMetadata meta,
+            AsyncRegistry.Adapter? adapter,
+            IArgumentCollection? eagerInitialArgs,
+            ProceedOutcome outcome,
+            IArgumentCollection firstArguments,
+            Exception? firstSyncException,
+            bool catchCallbackAsOutcome)
+        {
+            var call = ProceedCall.Acquire(invocation, next, callback, meta, adapter, eagerInitialArgs, firstArguments);
+            var keepCall = false;
+            try
+            {
+                ValueTask<ProceedOutcome> pending;
+                ProceedOutcome decided;
+                if (catchCallbackAsOutcome)
+                {
+                    try
+                    {
+                        pending = callback(outcome, call.AgainDelegate);
+                    }
+                    catch (Exception exception)
+                    {
+                        return adapter!.CreateReturn(invocation, ProceedOutcome.FromException(exception), call.LastArguments!);
+                    }
+
+                    if (!pending.IsCompleted)
+                    {
+                        keepCall = true;
+                        return invocation.CreateValueReturn(adapter!.Start(DecisionSafe(pending, call)), call.LastArguments!);
+                    }
+
+                    try
+                    {
+                        decided = pending.GetAwaiter().GetResult();
+                    }
+                    catch (Exception exception)
+                    {
+                        decided = ProceedOutcome.FromException(exception);
+                    }
+                }
+                else
+                {
+                    pending = callback(outcome, call.AgainDelegate);
+                    if (!pending.IsCompleted)
+                    {
+                        if (meta.AwaitableType == null)
+                        {
+                            Abandon(pending);
+                            throw new InvalidOperationException(ThisAssembly.Strings.ProceedCallbackMustNotAwait(invocation.MethodBase.Name));
+                        }
+
+                        keepCall = true;
+                        adapter ??= meta.GetAsyncAdapter()!;
+                        return invocation.CreateValueReturn(adapter.Start(Decision(pending)), call.LastArguments!);
+                    }
+
+                    decided = pending.GetAwaiter().GetResult();
+                }
+
+                var used = decided.Arguments ?? call.LastArguments!;
+                if (meta.AwaitableType == null)
+                {
+                    return decided.IsCanceled || decided.Exception != null
+                        ? invocation.CreateExceptionReturn(decided.Exception ?? new TaskCanceledException())
+                        : invocation.CreateValueReturn(decided.Value, used);
+                }
+
+                if (firstSyncException != null &&
+                    !call.AgainCalled &&
+                    !decided.IsCanceled &&
+                    ReferenceEquals(decided.Exception, firstSyncException))
+                {
+                    return invocation.CreateExceptionReturn(firstSyncException);
+                }
+
+                adapter ??= meta.GetAsyncAdapter()!;
+                return adapter.CreateReturn(invocation, decided, used);
+            }
+            finally
+            {
+                if (!keepCall && !call.AgainCalled)
+                    call.Release();
+            }
+        }
+
+        static async Task<ProceedOutcome> DecisionSafe(ValueTask<ProceedOutcome> pending, ProceedCall call)
+        {
+            try
+            {
+                var decided = await pending.ConfigureAwait(false);
+                if (decided.Arguments != null)
+                    call.LastArguments = decided.Arguments;
+                return decided;
+            }
+            catch (Exception exception)
+            {
+                return ProceedOutcome.FromException(exception);
+            }
         }
 
         /// <summary>
@@ -208,93 +548,134 @@ namespace Stunts
             if (invocation == null)
                 throw new ArgumentNullException(nameof(invocation));
 
-            return MethodMetadata.Get(invocation.MethodBase).DeferBlocker == null;
+            return GetMetadata(invocation).DeferBlocker == null;
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static MethodMetadata GetMetadata(IMethodInvocation invocation)
+            => invocation is StuntInvocationBase fast ? fast.Metadata
+             : invocation is MethodInvocation mi ? mi.Metadata
+             : MethodMetadata.Get(invocation.MethodBase);
 
         sealed class ProceedCall
         {
-            readonly IMethodInvocation invocation;
-            readonly NextHandler next;
-            readonly ProceedHandler callback;
-            readonly IArgumentCollection initialArguments;
-            IArgumentCollection lastArguments;
-            bool againCalled;
+            [ThreadStatic]
+            static ProceedCall? threadCall;
 
-            public ProceedCall(IMethodInvocation invocation, NextHandler next, ProceedHandler callback)
+            [ThreadStatic]
+            static ProceedCall? cached;
+
+            IMethodInvocation invocation = null!;
+            NextHandler next = null!;
+            ProceedHandler? callback;
+            MethodMetadata? meta;
+            AsyncRegistry.Adapter? adapter;
+            IArgumentCollection? initialArguments;
+            public IArgumentCollection? LastArguments;
+            public bool AgainCalled;
+            public readonly ProceedAgain AgainDelegate;
+
+            public ProceedCall() => AgainDelegate = Again;
+
+            [MethodImpl(HotPath.InlineOpt)]
+            public static ProceedCall AcquireFast(IMethodInvocation invocation, NextHandler next)
+            {
+                var call = threadCall;
+                if (call != null && call.invocation == null)
+                {
+                    call.invocation = invocation;
+                    call.next = next;
+                    return call;
+                }
+
+                return AcquireFastSlow(invocation, next);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static ProceedCall AcquireFastSlow(IMethodInvocation invocation, NextHandler next)
+            {
+                var call = new ProceedCall
+                {
+                    invocation = invocation,
+                    next = next,
+                };
+                threadCall ??= call;
+                return call;
+            }
+
+            [MethodImpl(HotPath.InlineOpt)]
+            public void ReleaseFast()
+            {
+                invocation = null!;
+                next = null!;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public void DetachThreadCall()
+            {
+                if (ReferenceEquals(threadCall, this))
+                    threadCall = null;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public static ProceedCall Acquire(
+                IMethodInvocation invocation,
+                NextHandler next,
+                ProceedHandler callback,
+                MethodMetadata meta,
+                AsyncRegistry.Adapter? adapter,
+                IArgumentCollection? initialArguments,
+                IArgumentCollection lastArguments)
+            {
+                var call = cached;
+                if (call != null)
+                    cached = null;
+                else
+                    call = new ProceedCall();
+
+                call.Initialize(invocation, next, callback, meta, adapter, initialArguments, lastArguments);
+                return call;
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Initialize(
+                IMethodInvocation invocation,
+                NextHandler next,
+                ProceedHandler callback,
+                MethodMetadata meta,
+                AsyncRegistry.Adapter? adapter,
+                IArgumentCollection? initialArguments,
+                IArgumentCollection lastArguments)
             {
                 this.invocation = invocation;
                 this.next = next;
                 this.callback = callback;
-                initialArguments = CloneArguments(invocation.Arguments);
-                lastArguments = initialArguments;
+                this.meta = meta;
+                this.adapter = adapter;
+                this.initialArguments = initialArguments;
+                LastArguments = lastArguments;
+                AgainCalled = false;
             }
 
-            public IMethodReturn Execute()
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public void Release()
             {
-                var started = Stopwatch.GetTimestamp();
-                var result = InvokeNext(restoreInputs: false);
-                var firstArguments = ArgumentsOf(invocation, result);
-                lastArguments = firstArguments;
-                var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
-
-                if (result.Exception != null || (awaitable != null && result.ReturnValue is null))
-                {
-                    var error = result.Exception ?? new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name));
-                    return Decide(ProceedOutcome.Failure(error, Elapsed(started), firstArguments), awaitable, error);
-                }
-
-                if (awaitable == null)
-                    return Decide(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), firstArguments), null, null);
-
-                var pending = FinishAsync(result, started, awaitable, firstArguments);
-                var used = pending.Status == TaskStatus.RanToCompletion
-                    ? pending.Result.Arguments ?? lastArguments
-                    : lastArguments;
-                return invocation.CreateValueReturn(
-                    AsyncRegistry.Start(awaitable, pending),
-                    used);
+                invocation = null!;
+                next = null!;
+                callback = null;
+                meta = null;
+                adapter = null;
+                initialArguments = null;
+                LastArguments = null;
+                cached = this;
             }
 
-            IMethodReturn Decide(ProceedOutcome outcome, Type? awaitable, Exception? firstSyncException)
-            {
-                var pending = callback(outcome, Again);
-                if (!pending.IsCompleted)
-                {
-                    if (awaitable == null)
-                    {
-                        Abandon(pending);
-                        throw new InvalidOperationException(ThisAssembly.Strings.ProceedCallbackMustNotAwait(invocation.MethodBase.Name));
-                    }
-
-                    return invocation.CreateValueReturn(AsyncRegistry.Start(awaitable, Decision(pending)), lastArguments);
-                }
-
-                var decided = pending.GetAwaiter().GetResult();
-                var used = decided.Arguments ?? lastArguments;
-                if (awaitable == null)
-                {
-                    return decided.IsCanceled || decided.Exception != null
-                        ? invocation.CreateExceptionReturn(decided.Exception ?? new TaskCanceledException())
-                        : invocation.CreateValueReturn(decided.Value, used);
-                }
-
-                if (firstSyncException != null &&
-                    !againCalled &&
-                    !decided.IsCanceled &&
-                    ReferenceEquals(decided.Exception, firstSyncException))
-                {
-                    return invocation.CreateExceptionReturn(firstSyncException);
-                }
-
-                return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), used);
-            }
-
-            async Task<ProceedOutcome> FinishAsync(IMethodReturn result, long started, Type awaitable, IArgumentCollection attemptArguments)
+            public async Task<ProceedOutcome> FinishAsync(IMethodReturn result, long started, IArgumentCollection attemptArguments)
             {
                 ProceedOutcome outcome;
                 try
                 {
-                    var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
+                    var unwrapped = await adapter!.Unwrap(result.ReturnValue!).ConfigureAwait(false);
                     outcome = ToOutcome(unwrapped, Elapsed(started), attemptArguments);
                 }
                 catch (Exception exception)
@@ -304,9 +685,9 @@ namespace Stunts
 
                 try
                 {
-                    var decided = await callback(outcome, Again).ConfigureAwait(false);
+                    var decided = await callback!(outcome, AgainDelegate).ConfigureAwait(false);
                     if (decided.Arguments != null)
-                        lastArguments = decided.Arguments;
+                        LastArguments = decided.Arguments;
                     return decided;
                 }
                 catch (Exception exception)
@@ -317,44 +698,54 @@ namespace Stunts
 
             ValueTask<ProceedOutcome> Again()
             {
-                againCalled = true;
+                AgainCalled = true;
+                var restoreSource = initialArguments ?? (invocation as StuntInvocationBase)?.TryGetInitialArguments();
+                if (restoreSource != null)
+                    Restore(invocation, restoreSource);
+
+                var m = meta ??= GetMetadata(invocation);
                 var started = Stopwatch.GetTimestamp();
-                var result = InvokeNext(restoreInputs: true);
-                var used = ArgumentsOf(invocation, result);
-                lastArguments = used;
-                var awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
-                if (result.Exception != null)
-                    return new ValueTask<ProceedOutcome>(ProceedOutcome.Failure(result.Exception, Elapsed(started), used));
-                if (awaitable == null)
+                var result = InvokeNext(invocation, next);
+                var used = m.OutputIndices.Length > 0 && result.Outputs.Count > 0
+                    ? MergeOutputs(invocation, result)
+                    : CloneArguments(invocation.Arguments);
+                LastArguments = used;
+
+                var syncEx = result is CompactReturn ? null : result.Exception;
+                if (syncEx != null)
+                    return new ValueTask<ProceedOutcome>(ProceedOutcome.Failure(syncEx, Elapsed(started), used));
+                if (m.AwaitableType == null)
                     return new ValueTask<ProceedOutcome>(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), used));
-                if (result.ReturnValue is null)
+
+                adapter ??= m.GetAsyncAdapter()!;
+                UnwrappedOutcome failure = default;
+                var status = adapter.TryUnwrapCompleted(result, out var value, ref failure);
+                if (status == UnwrapStatus.Succeeded)
+                    return new ValueTask<ProceedOutcome>(ProceedOutcome.Success(value, Elapsed(started), used));
+                if (status == UnwrapStatus.FailedOrCanceled)
+                    return new ValueTask<ProceedOutcome>(ToOutcome(failure, Elapsed(started), used));
+                if (status == UnwrapStatus.NullAwaitable)
+                {
                     return new ValueTask<ProceedOutcome>(ProceedOutcome.Failure(
                         new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name)),
                         Elapsed(started),
                         used));
+                }
 
-                return AgainAsync(result, started, awaitable, used);
+                return AgainAsync(result, started, adapter, used);
             }
 
-            async ValueTask<ProceedOutcome> AgainAsync(IMethodReturn result, long started, Type awaitable, IArgumentCollection used)
+            static async ValueTask<ProceedOutcome> AgainAsync(IMethodReturn result, long started, AsyncRegistry.Adapter adapter, IArgumentCollection used)
             {
                 try
                 {
-                    var unwrapped = await AsyncRegistry.Unwrap(awaitable, result.ReturnValue!).ConfigureAwait(false);
+                    var unwrapped = await adapter.Unwrap(result.ReturnValue!).ConfigureAwait(false);
                     return ToOutcome(unwrapped, Elapsed(started), used);
                 }
                 catch (Exception exception)
                 {
                     return ProceedOutcome.Failure(exception, Elapsed(started), used);
                 }
-            }
-
-            IMethodReturn InvokeNext(bool restoreInputs)
-            {
-                if (restoreInputs)
-                    Restore(invocation, initialArguments);
-
-                return ProceedExtensions.InvokeNext(invocation, next);
             }
         }
 
@@ -380,8 +771,8 @@ namespace Stunts
                 this.invocation = invocation;
                 this.next = next;
                 this.around = around;
-                metadata = MethodMetadata.Get(invocation.MethodBase);
-                awaitable = AsyncRegistry.GetAwaitableType(invocation.MethodBase);
+                metadata = GetMetadata(invocation);
+                awaitable = metadata.AwaitableType;
                 initialArguments = CloneArguments(invocation.Arguments);
             }
 
@@ -405,7 +796,7 @@ namespace Stunts
 
                         // The caller gets the outputs of the attempts that ran so far.
                         var outputs = lastArguments ?? invocation.Arguments;
-                        return invocation.CreateValueReturn(AsyncRegistry.Start(awaitable, CompleteAsync(pending)), outputs);
+                        return invocation.CreateValueReturn(metadata.GetAsyncAdapter()!.Start(CompleteAsync(pending)), outputs);
                     }
 
                     decided = pending.GetAwaiter().GetResult();
@@ -438,7 +829,7 @@ namespace Stunts
                     return invocation.CreateExceptionReturn(firstSyncException);
                 }
 
-                return invocation.CreateValueReturn(AsyncRegistry.FromOutcome(awaitable, decided), used);
+                return metadata.GetAsyncAdapter()!.CreateReturn(invocation, decided, used);
             }
 
             async Task<ProceedOutcome> CompleteAsync(ValueTask<ProceedOutcome> pending)
@@ -489,7 +880,7 @@ namespace Stunts
                         invocation.Arguments.SetValue(metadata.CancellationTokenIndex, token);
 
                     var result = InvokeNext(invocation, next);
-                    used = ArgumentsOf(invocation, result);
+                    used = result.Outputs.Count > 0 ? MergeOutputs(invocation, result) : CloneArguments(invocation.Arguments);
                     lastArguments = used;
 
                     if (result.Exception != null)
@@ -502,7 +893,14 @@ namespace Stunts
                     if (awaitable == null)
                         return Settle(ProceedOutcome.Success(result.ReturnValue, Elapsed(started), used));
 
-                    if (result.ReturnValue is null)
+                    var adapter = metadata.GetAsyncAdapter()!;
+                    UnwrappedOutcome failure = default;
+                    var status = adapter.TryUnwrapCompleted(result, out var value, ref failure);
+                    if (status == UnwrapStatus.Succeeded)
+                        return Settle(ProceedOutcome.Success(value, Elapsed(started), used));
+                    if (status == UnwrapStatus.FailedOrCanceled)
+                        return Settle(ToOutcome(failure, Elapsed(started), used));
+                    if (status == UnwrapStatus.NullAwaitable)
                     {
                         return Settle(ProceedOutcome.Failure(
                             new InvalidOperationException(ThisAssembly.Strings.NullAwaitable(invocation.MethodBase.Name)),
@@ -510,7 +908,7 @@ namespace Stunts
                             used));
                     }
 
-                    return SettleAsync(result.ReturnValue, awaitable, started, used);
+                    return SettleAsync(result.ReturnValue!, adapter, started, used);
                 }
                 catch (Exception exception)
                 {
@@ -524,11 +922,11 @@ namespace Stunts
                 return new ValueTask<ProceedOutcome>(outcome);
             }
 
-            async ValueTask<ProceedOutcome> SettleAsync(object returned, Type awaitable, long started, IArgumentCollection used)
+            async ValueTask<ProceedOutcome> SettleAsync(object returned, AsyncRegistry.Adapter adapter, long started, IArgumentCollection used)
             {
                 try
                 {
-                    var unwrapped = await AsyncRegistry.Unwrap(awaitable, returned).ConfigureAwait(false);
+                    var unwrapped = await adapter.Unwrap(returned).ConfigureAwait(false);
                     return ToOutcome(unwrapped, Elapsed(started), used);
                 }
                 catch (Exception exception)
@@ -545,6 +943,7 @@ namespace Stunts
                 => new(ProceedOutcome.FromException(new InvalidOperationException(message)));
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static IMethodReturn InvokeNext(IMethodInvocation invocation, NextHandler next)
         {
             try
@@ -563,7 +962,8 @@ namespace Stunts
                 invocation.Arguments.SetValue(i, initialArguments.GetValue(i));
         }
 
-        static ProceedOutcome ToOutcome(UnwrappedOutcome unwrapped, TimeSpan elapsed, IArgumentCollection arguments)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ProceedOutcome ToOutcome(UnwrappedOutcome unwrapped, TimeSpan elapsed, IArgumentCollection? arguments)
         {
             if (unwrapped.IsCanceled)
                 return ProceedOutcome.Canceled(unwrapped.Error ?? new TaskCanceledException(), unwrapped.CancellationToken, elapsed, arguments);
@@ -572,13 +972,8 @@ namespace Stunts
             return ProceedOutcome.Success(unwrapped.Value, elapsed, arguments);
         }
 
-        // The arguments of an attempt, with the outputs it returned, copied so that a later attempt
-        // does not change them.
-        static IArgumentCollection ArgumentsOf(IMethodInvocation invocation, IMethodReturn result)
+        static IArgumentCollection MergeOutputs(IMethodInvocation invocation, IMethodReturn result)
         {
-            if (invocation.Arguments.Count == 0 && result.Outputs.Count == 0)
-                return invocation.Arguments;
-
             var merged = CloneArguments(invocation.Arguments);
             foreach (Argument output in result.Outputs)
                 merged.SetValue(output.Parameter.Position, output.RawValue);
@@ -589,6 +984,8 @@ namespace Stunts
         {
             if (source.Count == 0)
                 return ArgumentCollection.Empty;
+            if (source is StuntInvocationBase fast)
+                return fast.SnapshotArguments();
             if (source is ArgumentCollection concrete)
                 return concrete.Clone();
             return new ArgumentCollection(source.ToArray());
@@ -604,7 +1001,13 @@ namespace Stunts
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
 
-        static TimeSpan Elapsed(long started)
-            => TimeSpan.FromTicks((long)((Stopwatch.GetTimestamp() - started) * (double)TimeSpan.TicksPerSecond / Stopwatch.Frequency));
+        [MethodImpl(HotPath.InlineOpt)]
+        internal static TimeSpan Elapsed(long started)
+        {
+            var delta = Stopwatch.GetTimestamp() - started;
+            return isDirectTicks
+                ? new TimeSpan(delta)
+                : TimeSpan.FromTicks((long)(delta * tickScale));
+        }
     }
 }

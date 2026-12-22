@@ -33,6 +33,7 @@ namespace Stunts
             HasImplementation = hasImplementation;
             InitialFlags = metadata.OutputIndices.Length > 0 ? FlagHasOutputs : (byte)0;
             DirectTargetFast = !metadata.SkipTargetBehavior && metadata.DisposeKind == MethodMetadata.DisposeNone;
+            AsyncAdapter = metadata.AwaitableType is { } awaitable ? AsyncRegistry.TryGet(awaitable) : null;
         }
 
         internal StuntMethod(MethodBase method, MethodMetadata metadata, StuntForwardHandler forward, int slot, bool hasImplementation = false)
@@ -44,6 +45,7 @@ namespace Stunts
             HasImplementation = hasImplementation;
             InitialFlags = metadata.OutputIndices.Length > 0 ? FlagHasOutputs : (byte)0;
             DirectTargetFast = !metadata.SkipTargetBehavior && metadata.DisposeKind == MethodMetadata.DisposeNone;
+            AsyncAdapter = metadata.AwaitableType is { } awaitable ? AsyncRegistry.TryGet(awaitable) : null;
         }
 
         internal MethodBase Method { get; }
@@ -57,6 +59,8 @@ namespace Stunts
         internal bool DirectTargetFast { get; }
 
         internal ArgSlotLayout? ArgLayout;
+
+        internal AsyncRegistry.Adapter? AsyncAdapter;
 
         [MethodImpl(HotPath.InlineOpt)]
         internal IMethodReturn Invoke(object target, IMethodInvocation invocation)
