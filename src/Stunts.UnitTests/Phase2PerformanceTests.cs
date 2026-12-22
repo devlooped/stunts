@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 
 namespace Stunts.UnitTests
@@ -270,48 +269,6 @@ namespace Stunts.UnitTests
             Assert.True(result.SameDelegateMethod);
         }
 
-        [Fact]
-        public void StuntCache_EvictsLeastRecentlyUsedWhenOverBudget()
-        {
-            var dir = Path.Combine(Path.GetTempPath(), "stunts-lru-tests", Guid.NewGuid().ToString("N"));
-            var version = "v-lru";
-            var versionDir = Path.Combine(dir, version);
-            var previousBudget = StuntCache.MemoryBudget;
-            try
-            {
-                StuntCache.ClearMemory();
-                StuntCache.MemoryBudget = 250;
-
-                var cache = StuntCache.Create(new DictOptions(new Dictionary<string, string>
-                {
-                    ["build_property.StuntsCacheDir"] = dir,
-                }), version);
-                Assert.NotNull(cache);
-
-                var payload = new string('x', 100);
-                cache!.Add("k1", new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), payload));
-                cache.Add("k2", new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), payload));
-
-                // Touch k1 so k2 becomes least recently used.
-                Assert.NotNull(cache.Get("k1"));
-
-                // Adding k3 pushes total to 300 > 250, evicting down to <= 187 (evicts k2, keeps k1 and k3).
-                cache.Add("k3", new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), payload));
-
-                Assert.False(StuntCache.IsInMemory(versionDir, "k2"));
-                Assert.True(StuntCache.IsInMemory(versionDir, "k1") || StuntCache.IsInMemory(versionDir, "k3"));
-                // Evicted entry is still readable from disk.
-                Assert.NotNull(cache.Get("k2"));
-            }
-            finally
-            {
-                StuntCache.MemoryBudget = previousBudget;
-                StuntCache.ClearMemory();
-                if (Directory.Exists(dir))
-                    Directory.Delete(dir, true);
-            }
-        }
-
         sealed class MarkerBehavior : IStuntBehavior
         {
             readonly Action onInvoke;
@@ -342,13 +299,6 @@ namespace Stunts.UnitTests
             public MultiTypeStunt(string? text) => Text = text;
             public int Number { get; }
             public string? Text { get; }
-        }
-
-        sealed class DictOptions : AnalyzerConfigOptions
-        {
-            readonly IReadOnlyDictionary<string, string> values;
-            public DictOptions(IReadOnlyDictionary<string, string> values) => this.values = values;
-            public override bool TryGetValue(string key, out string value) => values.TryGetValue(key, out value!);
         }
     }
 }

@@ -14,6 +14,11 @@ using Xunit;
 
 namespace Stunts.UnitTests
 {
+    // These tests clear the process-wide cache and change its budget, so run them alone.
+    [CollectionDefinition(nameof(GlobalStuntCache), DisableParallelization = true)]
+    public class GlobalStuntCache { }
+
+    [Collection(nameof(GlobalStuntCache))]
     public sealed class StuntCacheTests : IDisposable
     {
         const string Marker = "// from the stunts cache";
@@ -487,6 +492,43 @@ namespace Stunts.UnitTests
             Assert.True(File.Exists(freshTemp));
             Assert.True(Directory.Exists(recentVersionDir));
             Assert.True(File.Exists(recentVersionFile));
+        }
+
+        [Fact]
+        public void StuntCache_EvictsLeastRecentlyUsedWhenOverBudget()
+        {
+            const string version = "v-lru";
+            var versionDir = Path.Combine(cacheDir, version);
+            var previousBudget = StuntCache.MemoryBudget;
+            try
+            {
+                StuntCache.ClearMemory();
+                StuntCache.MemoryBudget = 275;
+
+                var options = new PropertiesProvider(
+                    EditorConfigOptionsProvider.Create(Array.Empty<string>()),
+                    new Dictionary<string, string> { [BuildProperties.Name.StuntsCacheDir] = cacheDir }).GlobalOptions;
+                var cache = StuntCache.Create(options, version)!;
+                var payload = new string('x', 100);
+                cache.Add("k1", new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), payload));
+                cache.Add("k2", new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), payload));
+
+                // Touch k1 so k2 becomes least recently used.
+                Assert.NotNull(cache.Get("k1"));
+
+                // Three entries exceed the budget, but two fit within the 75% eviction target.
+                cache.Add("k3", new StuntCacheEntry(StuntCacheFlags.None, Array.Empty<string>(), payload));
+
+                Assert.False(StuntCache.IsInMemory(versionDir, "k2"));
+                Assert.True(StuntCache.IsInMemory(versionDir, "k1"));
+                Assert.True(StuntCache.IsInMemory(versionDir, "k3"));
+                Assert.NotNull(cache.Get("k2")); // Still readable from disk.
+            }
+            finally
+            {
+                StuntCache.MemoryBudget = previousBudget;
+                StuntCache.ClearMemory();
+            }
         }
 
         [Fact]
