@@ -209,6 +209,212 @@ namespace Stunts
                 ? fast.CreateTypedValueReturn(value)
                 : invocation.CreateValueReturn(Boxed.Box(value), invocation.Arguments);
 
+        /// <summary>Creates a void return carrying 1 output value for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnVoidOutputs<TOut0>(IMethodInvocation invocation, TOut0 out0)
+            => new TypedOutputsReturn<object?, TOut0>(invocation, null, out0);
+
+        /// <summary>Creates a void return carrying 2 output values for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnVoidOutputs<TOut0, TOut1>(IMethodInvocation invocation, TOut0 out0, TOut1 out1)
+            => new TypedOutputsReturn<object?, TOut0, TOut1>(invocation, null, out0, out1);
+
+        /// <summary>Creates a void return carrying 3 output values for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnVoidOutputs<TOut0, TOut1, TOut2>(IMethodInvocation invocation, TOut0 out0, TOut1 out1, TOut2 out2)
+            => new TypedOutputsReturn<object?, TOut0, TOut1, TOut2>(invocation, null, out0, out1, out2);
+
+        /// <summary>Creates a void return carrying 4 output values for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnVoidOutputs<TOut0, TOut1, TOut2, TOut3>(IMethodInvocation invocation, TOut0 out0, TOut1 out1, TOut2 out2, TOut3 out3)
+            => new TypedOutputsReturn<object?, TOut0, TOut1, TOut2, TOut3>(invocation, null, out0, out1, out2, out3);
+
+        /// <summary>Creates a value return carrying 1 output value for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnValueOutputs<TResult, TOut0>(IMethodInvocation invocation, TResult? result, TOut0 out0)
+            => new TypedOutputsReturn<TResult, TOut0>(invocation, result, out0);
+
+        /// <summary>Creates a value return carrying 2 output values for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnValueOutputs<TResult, TOut0, TOut1>(IMethodInvocation invocation, TResult? result, TOut0 out0, TOut1 out1)
+            => new TypedOutputsReturn<TResult, TOut0, TOut1>(invocation, result, out0, out1);
+
+        /// <summary>Creates a value return carrying 3 output values for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnValueOutputs<TResult, TOut0, TOut1, TOut2>(IMethodInvocation invocation, TResult? result, TOut0 out0, TOut1 out1, TOut2 out2)
+            => new TypedOutputsReturn<TResult, TOut0, TOut1, TOut2>(invocation, result, out0, out1, out2);
+
+        /// <summary>Creates a value return carrying 4 output values for generated forwarding helpers.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn ReturnValueOutputs<TResult, TOut0, TOut1, TOut2, TOut3>(IMethodInvocation invocation, TResult? result, TOut0 out0, TOut1 out1, TOut2 out2, TOut3 out3)
+            => new TypedOutputsReturn<TResult, TOut0, TOut1, TOut2, TOut3>(invocation, result, out0, out1, out2, out3);
+
+        /// <summary>Extracts 1 output value from a void invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static void ExtractVoid<TOut0>(IMethodReturn result, out TOut0 out0)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0> typed)
+            {
+                out0 = typed.out0;
+                return;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+        }
+
+        /// <summary>Extracts 2 output values from a void invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static void ExtractVoid<TOut0, TOut1>(IMethodReturn result, out TOut0 out0, out TOut1 out1)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0, TOut1> typed)
+            {
+                out0 = typed.out0;
+                out1 = typed.out1;
+                return;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+            out1 = outputs.GetNullable<TOut1>(1)!;
+        }
+
+        /// <summary>Extracts 3 output values from a void invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static void ExtractVoid<TOut0, TOut1, TOut2>(IMethodReturn result, out TOut0 out0, out TOut1 out1, out TOut2 out2)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0, TOut1, TOut2> typed)
+            {
+                out0 = typed.out0;
+                out1 = typed.out1;
+                out2 = typed.out2;
+                return;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+            out1 = outputs.GetNullable<TOut1>(1)!;
+            out2 = outputs.GetNullable<TOut2>(2)!;
+        }
+
+        /// <summary>Extracts 4 output values from a void invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static void ExtractVoid<TOut0, TOut1, TOut2, TOut3>(IMethodReturn result, out TOut0 out0, out TOut1 out1, out TOut2 out2, out TOut3 out3)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0, TOut1, TOut2, TOut3> typed)
+            {
+                out0 = typed.out0;
+                out1 = typed.out1;
+                out2 = typed.out2;
+                out3 = typed.out3;
+                return;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+            out1 = outputs.GetNullable<TOut1>(1)!;
+            out2 = outputs.GetNullable<TOut2>(2)!;
+            out3 = outputs.GetNullable<TOut3>(3)!;
+        }
+
+        /// <summary>Extracts the return value and 1 output value from an invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static TResult? ExtractValue<TResult, TOut0>(IMethodReturn result, out TOut0 out0)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0> objTyped)
+            {
+                out0 = objTyped.out0;
+                return MethodReturnExtensions.UnboxReturn<TResult>(objTyped.Value);
+            }
+            if (result is TypedOutputsReturn<TResult, TOut0> exact)
+            {
+                out0 = exact.out0;
+                return exact.Value;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+            return result.GetReturnValue<TResult>();
+        }
+
+        /// <summary>Extracts the return value and 2 output values from an invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static TResult? ExtractValue<TResult, TOut0, TOut1>(IMethodReturn result, out TOut0 out0, out TOut1 out1)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0, TOut1> objTyped)
+            {
+                out0 = objTyped.out0;
+                out1 = objTyped.out1;
+                return MethodReturnExtensions.UnboxReturn<TResult>(objTyped.Value);
+            }
+            if (result is TypedOutputsReturn<TResult, TOut0, TOut1> exact)
+            {
+                out0 = exact.out0;
+                out1 = exact.out1;
+                return exact.Value;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+            out1 = outputs.GetNullable<TOut1>(1)!;
+            return result.GetReturnValue<TResult>();
+        }
+
+        /// <summary>Extracts the return value and 3 output values from an invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static TResult? ExtractValue<TResult, TOut0, TOut1, TOut2>(IMethodReturn result, out TOut0 out0, out TOut1 out1, out TOut2 out2)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0, TOut1, TOut2> objTyped)
+            {
+                out0 = objTyped.out0;
+                out1 = objTyped.out1;
+                out2 = objTyped.out2;
+                return MethodReturnExtensions.UnboxReturn<TResult>(objTyped.Value);
+            }
+            if (result is TypedOutputsReturn<TResult, TOut0, TOut1, TOut2> exact)
+            {
+                out0 = exact.out0;
+                out1 = exact.out1;
+                out2 = exact.out2;
+                return exact.Value;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+            out1 = outputs.GetNullable<TOut1>(1)!;
+            out2 = outputs.GetNullable<TOut2>(2)!;
+            return result.GetReturnValue<TResult>();
+        }
+
+        /// <summary>Extracts the return value and 4 output values from an invocation return.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static TResult? ExtractValue<TResult, TOut0, TOut1, TOut2, TOut3>(IMethodReturn result, out TOut0 out0, out TOut1 out1, out TOut2 out2, out TOut3 out3)
+        {
+            if (result is TypedOutputsReturn<object?, TOut0, TOut1, TOut2, TOut3> objTyped)
+            {
+                out0 = objTyped.out0;
+                out1 = objTyped.out1;
+                out2 = objTyped.out2;
+                out3 = objTyped.out3;
+                return MethodReturnExtensions.UnboxReturn<TResult>(objTyped.Value);
+            }
+            if (result is TypedOutputsReturn<TResult, TOut0, TOut1, TOut2, TOut3> exact)
+            {
+                out0 = exact.out0;
+                out1 = exact.out1;
+                out2 = exact.out2;
+                out3 = exact.out3;
+                return exact.Value;
+            }
+
+            var outputs = result.Outputs;
+            out0 = outputs.GetNullable<TOut0>(0)!;
+            out1 = outputs.GetNullable<TOut1>(1)!;
+            out2 = outputs.GetNullable<TOut2>(2)!;
+            out3 = outputs.GetNullable<TOut3>(3)!;
+            return result.GetReturnValue<TResult>();
+        }
+
         [MethodImpl(HotPath.InlineOpt)]
         static TResult? ExtractReturnOrThrow<TResult>(IMethodReturn ret)
         {
@@ -496,6 +702,50 @@ namespace Stunts
             var ret = pipeline.InvokeFast(inv);
             return ReferenceEquals(ret, inv) ? inv.result : ret.GetReturnValue<TResult>();
         }
+
+        #endregion
+
+        #region Output-Bearing Invoke
+
+        /// <summary>Invokes a void member with 1 argument and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<T1>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1)
+            => pipeline.InvokeFast(new StuntVoidInvocation<T1>(target, methods[slot], arg1, StuntInvocationBase.FlagHasOutputs));
+
+        /// <summary>Invokes a void member with 2 arguments and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<T1, T2>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1, T2 arg2)
+            => pipeline.InvokeFast(new StuntVoidInvocation<T1, T2>(target, methods[slot], arg1, arg2, StuntInvocationBase.FlagHasOutputs));
+
+        /// <summary>Invokes a void member with 3 arguments and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<T1, T2, T3>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1, T2 arg2, T3 arg3)
+            => pipeline.InvokeFast(new StuntVoidInvocation<T1, T2, T3>(target, methods[slot], arg1, arg2, arg3, StuntInvocationBase.FlagHasOutputs));
+
+        /// <summary>Invokes a void member with 4 arguments and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<T1, T2, T3, T4>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
+            => pipeline.InvokeFast(new StuntVoidInvocation<T1, T2, T3, T4>(target, methods[slot], arg1, arg2, arg3, arg4, StuntInvocationBase.FlagHasOutputs));
+
+        /// <summary>Invokes a returning member with 1 argument and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<TResult, T1>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1)
+            => pipeline.InvokeFast(new StuntInvocation<TResult, T1>(target, methods[slot], arg1, StuntInvocationBase.FlagHasOutputs));
+
+        /// <summary>Invokes a returning member with 2 arguments and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<TResult, T1, T2>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1, T2 arg2)
+            => pipeline.InvokeFast(new StuntInvocation<TResult, T1, T2>(target, methods[slot], arg1, arg2, StuntInvocationBase.FlagHasOutputs));
+
+        /// <summary>Invokes a returning member with 3 arguments and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<TResult, T1, T2, T3>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1, T2 arg2, T3 arg3)
+            => pipeline.InvokeFast(new StuntInvocation<TResult, T1, T2, T3>(target, methods[slot], arg1, arg2, arg3, StuntInvocationBase.FlagHasOutputs));
+
+        /// <summary>Invokes a returning member with 4 arguments and returns the <see cref="IMethodReturn"/> for output write-back.</summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        public static IMethodReturn Invoke<TResult, T1, T2, T3, T4>(BehaviorPipeline pipeline, object target, StuntMethod[] methods, int slot, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
+            => pipeline.InvokeFast(new StuntInvocation<TResult, T1, T2, T3, T4>(target, methods[slot], arg1, arg2, arg3, arg4, StuntInvocationBase.FlagHasOutputs));
 
         #endregion
     }

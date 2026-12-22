@@ -389,23 +389,31 @@ namespace Stunts
                     defaultImplMembers.Any(pair => pair.Member is IPropertySymbol { IsIndexer: true } prop && IsComplexIndexer(prop)))
                     return null;
 
-                var canUseCompactDispatch = baseType == null && !delegateStunt &&
-                    context.Compilation.GetTypeByMetadataName(WellKnownTypes.StuntDispatch) is INamedTypeSymbol stuntDispatch &&
+                var stuntDispatch = !delegateStunt
+                    ? context.Compilation.GetTypeByMetadataName(WellKnownTypes.StuntDispatch)
+                    : null;
+                var hasCompactDispatch = stuntDispatch != null &&
                     context.Compilation.IsSymbolAccessibleWithin(stuntDispatch, assembly);
-                var canUseCompactForwardHelpers = canUseCompactDispatch &&
-                    context.Compilation.GetTypeByMetadataName(WellKnownTypes.StuntDispatch) is INamedTypeSymbol sd &&
-                    sd.GetMembers("ReturnVoid").Length > 0 &&
-                    sd.GetMembers("Arg0").Length > 0;
-                var behaviorPipeline = canUseCompactDispatch
+                var canUseCompactRefOut = hasCompactDispatch && stuntDispatch!.GetMembers("Invoke").Length > 0;
+                var canUseCompactForwardHelpers = hasCompactDispatch && stuntDispatch!.GetMembers("Arg0").Length > 0;
+                var canUseCompactExtract = hasCompactDispatch && stuntDispatch!.GetMembers("ExtractValue").Length > 0;
+                var behaviorPipeline = hasCompactDispatch
                     ? context.Compilation.GetTypeByMetadataName("Stunts.BehaviorPipeline")
                     : null;
                 var canUseDirectTarget = behaviorPipeline != null &&
                     behaviorPipeline.GetMembers("DirectTarget").Length > 0 &&
                     behaviorPipeline.GetMembers("GetDirectTarget").Length > 0;
+                var canUseCompactClass = hasCompactDispatch && baseType != null &&
+                    context.Compilation.GetTypeByMetadataName("Stunts.StuntMethod") is INamedTypeSymbol stuntMethod &&
+                    context.Compilation.IsSymbolAccessibleWithin(stuntMethod, assembly) &&
+                    stuntMethod.GetMembers("Create").OfType<IMethodSymbol>()
+                        .Any(m => m.Parameters.Length >= 5 && m.Parameters[3].Type.SpecialType == SpecialType.System_Boolean);
+                var canUseCompactDispatch = hasCompactDispatch && (baseType == null || canUseCompactClass);
 
                 var emitter = new Emitter(
                     context, naming, candidate, baseType, implementedInterfaces, delegateStunt,
-                    canUseCompactDispatch, canUseCompactForwardHelpers, canUseDirectTarget, effectiveBase, shortName, defaultImports, canAnnotateAot, languageVersion,
+                    canUseCompactDispatch, canUseCompactRefOut, canUseCompactForwardHelpers, canUseCompactExtract, canUseDirectTarget,
+                    effectiveBase, shortName, defaultImports, canAnnotateAot, languageVersion,
                     constructors, overridables, virtualEvents, unimplemented, defaultImplMembers);
                 return emitter.Emit();
             }
@@ -1681,13 +1689,15 @@ namespace Stunts
         {
             readonly struct CompactSlot
             {
-                public CompactSlot(string clrName, string contractType, string forwardType, string forwardBody)
-                    => (ClrName, ContractType, ForwardType, ForwardBody) = (clrName, contractType, forwardType, forwardBody);
+                public CompactSlot(string clrName, string contractType, string forwardType, string forwardBody, string? baseBody = null)
+                    => (ClrName, ContractType, ForwardType, ForwardBody, BaseBody)
+                     = (clrName, contractType, forwardType, forwardBody, baseBody);
 
                 public string ClrName { get; }
                 public string ContractType { get; }
                 public string ForwardType { get; }
                 public string ForwardBody { get; }
+                public string? BaseBody { get; }
             }
 
             readonly ProcessorContext context;
@@ -1697,7 +1707,9 @@ namespace Stunts
             readonly ImmutableArray<INamedTypeSymbol> implementedInterfaces;
             readonly bool delegateStunt;
             readonly bool useCompactDispatch;
+            readonly bool canUseCompactRefOut;
             readonly bool canUseCompactForwardHelpers;
+            readonly bool canUseCompactExtract;
             readonly bool canUseDirectTarget;
             readonly bool singleDirectContract;
             readonly INamedTypeSymbol effectiveBase;
@@ -1732,7 +1744,9 @@ namespace Stunts
                 ImmutableArray<INamedTypeSymbol> implementedInterfaces,
                 bool delegateStunt,
                 bool useCompactDispatch,
+                bool canUseCompactRefOut,
                 bool canUseCompactForwardHelpers,
+                bool canUseCompactExtract,
                 bool canUseDirectTarget,
                 INamedTypeSymbol effectiveBase,
                 string shortName,
@@ -1751,7 +1765,9 @@ namespace Stunts
                 this.baseType = baseType;
                 this.implementedInterfaces = implementedInterfaces;
                 this.delegateStunt = delegateStunt;
+                this.canUseCompactRefOut = canUseCompactRefOut;
                 this.canUseCompactForwardHelpers = canUseCompactForwardHelpers;
+                this.canUseCompactExtract = canUseCompactExtract;
                 this.canUseDirectTarget = canUseDirectTarget;
                 singleDirectContract = baseType == null && implementedInterfaces.Length == 1 && implementedInterfaces[0].AllInterfaces.IsEmpty;
                 this.effectiveBase = effectiveBase;
@@ -1770,13 +1786,17 @@ namespace Stunts
                 if (useCompactDispatch)
                 {
                     clrNameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                    static bool ShadowsHelper(string name)
+                        => name.StartsWith("__stunt_", StringComparison.Ordinal)
+                            || name is "StuntDispatch" or "StuntMethod" or "StuntForwardHandler";
+
                     void CountName(string name)
                         => clrNameCounts[name] = clrNameCounts.TryGetValue(name, out var count) ? count + 1 : 1;
                     void CountMember(ISymbol member)
                     {
                         // A contract member or a parameter can shadow a helper
                         // used in the generated dispatch expression.
-                        if (member.Name is "__stunt_m" or "__stunt_init" or "__stunt_fwd" or "StuntDispatch" or "StuntMethod" or "StuntForwardHandler")
+                        if (ShadowsHelper(member.Name))
                             useCompactDispatch = false;
                         if (member is IMethodSymbol m)
                         {
@@ -1801,6 +1821,20 @@ namespace Stunts
                         }
                     }
 
+                    if (baseType != null)
+                    {
+                        for (var current = baseType; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+                        {
+                            foreach (var member in current.GetMembers())
+                            {
+                                if (ShadowsHelper(member.Name))
+                                    useCompactDispatch = false;
+                            }
+                        }
+                    }
+
+                    for (var i = 0; i < overridables.Count; i++)
+                        CountMember(overridables[i]);
                     for (var i = 0; i < unimplemented.Count; i++)
                         CountMember(unimplemented[i]);
                     for (var i = 0; i < defaultImplMembers.Count; i++)
@@ -1959,6 +1993,35 @@ namespace Stunts
 
             void EmitCompactSupport(StringBuilder sb, string indent)
             {
+                var anyHasImpl = false;
+                var allHasImpl = true;
+                for (var i = 0; i < compactSlots.Count; i++)
+                {
+                    if (compactSlots[i].BaseBody != null)
+                        anyHasImpl = true;
+                    else
+                        allHasImpl = false;
+                }
+
+                var bIndent = indent + "    ";
+                var cIndent = bIndent + "    ";
+                if (anyHasImpl)
+                {
+                    sb.Append(indent).Append("[CompilerGenerated]\n")
+                        .Append(indent).Append("private IMethodReturn __stunt_base(int __id, IMethodInvocation __invocation)\n")
+                        .Append(indent).Append("{\n")
+                        .Append(bIndent).Append("switch (__id)\n")
+                        .Append(bIndent).Append("{\n");
+                    for (var i = 0; i < compactSlots.Count; i++)
+                    {
+                        if (compactSlots[i].BaseBody is { } baseBody)
+                            sb.Append(cIndent).Append("case ").Append(i).Append(": ").Append(baseBody).Append('\n');
+                    }
+                    sb.Append(cIndent).Append("default: throw new global::System.NotImplementedException();\n")
+                        .Append(bIndent).Append("}\n")
+                        .Append(indent).Append("}\n");
+                }
+
                 sb.Append(indent).Append("private static StuntMethod[]? __stunt_m;\n");
 
                 // Check if all compact slots share the same ContractType.
@@ -1975,9 +2038,11 @@ namespace Stunts
 
                 sb.Append(indent).Append("private static StuntMethod[] __stunt_init() => StuntMethod.Create(typeof(")
                     .Append(shortName).Append("), ");
-                if (singleContract)
+                if (singleContract && (!anyHasImpl || allHasImpl))
                 {
                     sb.Append("typeof(").Append(firstContract).Append("), new StuntForwardHandler(__stunt_fwd)");
+                    if (allHasImpl)
+                        sb.Append(", true");
                 }
                 else
                 {
@@ -2008,7 +2073,18 @@ namespace Stunts
                         if (i > 0) sb.Append(", ");
                         sb.Append(indices[i]);
                     }
-                    sb.Append(" }, new StuntForwardHandler(__stunt_fwd)");
+                    sb.Append(" }, ");
+                    if (anyHasImpl)
+                    {
+                        sb.Append("new bool[] { ");
+                        for (var i = 0; i < compactSlots.Count; i++)
+                        {
+                            if (i > 0) sb.Append(", ");
+                            sb.Append(compactSlots[i].BaseBody != null ? "true" : "false");
+                        }
+                        sb.Append(" }, ");
+                    }
+                    sb.Append("new StuntForwardHandler(__stunt_fwd)");
                 }
 
                 for (var i = 0; i < compactSlots.Count; i++)
@@ -2016,31 +2092,53 @@ namespace Stunts
                 sb.Append(");\n");
 
                 var firstForward = compactSlots[0].ForwardType;
-                var singleForward = true;
-                for (var i = 1; i < compactSlots.Count; i++)
+                var singleForward = firstForward != UnsupportedForwardSentinel;
+                if (singleForward)
                 {
-                    if (!string.Equals(compactSlots[i].ForwardType, firstForward, StringComparison.Ordinal))
+                    for (var i = 1; i < compactSlots.Count; i++)
                     {
-                        singleForward = false;
-                        break;
+                        if (compactSlots[i].ForwardType == UnsupportedForwardSentinel ||
+                            !string.Equals(compactSlots[i].ForwardType, firstForward, StringComparison.Ordinal))
+                        {
+                            singleForward = false;
+                            break;
+                        }
                     }
                 }
 
-                var bIndent = indent + "    ";
+                var isSelfExpr = canUseCompactForwardHelpers
+                    ? "StuntDispatch.IsSelf(__target, __invocation)"
+                    : "object.ReferenceEquals(__target, __invocation.Target)";
+
                 sb.Append(indent).Append("private static IMethodReturn __stunt_fwd(int __id, object __target, IMethodInvocation __invocation)\n")
-                    .Append(indent).Append("{\n")
-                    .Append(bIndent).Append("if (object.ReferenceEquals(__target, __invocation.Target)) throw new global::System.NotImplementedException();\n");
+                    .Append(indent).Append("{\n");
+                if (!anyHasImpl)
+                {
+                    sb.Append(bIndent).Append("if (").Append(isSelfExpr).Append(") throw new global::System.NotImplementedException();\n");
+                }
+                else
+                {
+                    sb.Append(bIndent).Append("if (").Append(isSelfExpr).Append(") return ((").Append(shortName)
+                        .Append(")__target).__stunt_base(__id, __invocation);\n");
+                }
+
                 if (singleForward)
                     sb.Append(bIndent).Append("var __t = (").Append(firstForward).Append(")__target;\n");
                 sb.Append(bIndent).Append("switch (__id)\n")
                     .Append(bIndent).Append("{\n");
-                var cIndent = bIndent + "    ";
                 for (var i = 0; i < compactSlots.Count; i++)
                 {
                     var slot = compactSlots[i];
-                    var receiver = singleForward ? "__t" : "((" + slot.ForwardType + ")__target)";
-                    sb.Append(cIndent).Append("case ").Append(i).Append(": ")
-                        .Append(slot.ForwardBody.Replace("{0}", receiver)).Append('\n');
+                    if (slot.ForwardType == UnsupportedForwardSentinel)
+                    {
+                        sb.Append(cIndent).Append("case ").Append(i).Append(": throw new global::System.NotSupportedException(\"Cannot forward a protected member.\");\n");
+                    }
+                    else
+                    {
+                        var receiver = singleForward ? "__t" : "((" + slot.ForwardType + ")__target)";
+                        sb.Append(cIndent).Append("case ").Append(i).Append(": ")
+                            .Append(slot.ForwardBody.Replace("{0}", receiver)).Append('\n');
+                    }
                 }
                 sb.Append(cIndent).Append("default: throw new global::System.NotImplementedException();\n")
                     .Append(bIndent).Append("}\n")
@@ -2051,34 +2149,129 @@ namespace Stunts
             {
                 var typeStr = type.TypeKind == TypeKind.Dynamic ? "object" : type.FmtType();
                 var suffix = typeStr.EndsWith("?", StringComparison.Ordinal) ? "" : "!";
-                if (canUseCompactForwardHelpers)
-                {
-                    return index switch
-                    {
-                        0 => "StuntDispatch.Arg0<" + typeStr + ">(__invocation)" + suffix,
-                        1 => "StuntDispatch.Arg1<" + typeStr + ">(__invocation)" + suffix,
-                        2 => "StuntDispatch.Arg2<" + typeStr + ">(__invocation)" + suffix,
-                        3 => "StuntDispatch.Arg3<" + typeStr + ">(__invocation)" + suffix,
-                        _ => "StuntDispatch.Arg<" + typeStr + ">(__invocation, " + index + ")" + suffix,
-                    };
-                }
-
+                if (canUseCompactForwardHelpers && index < 4)
+                    return "StuntDispatch.Arg" + index + "<" + typeStr + ">(__invocation)" + suffix;
                 return "__invocation.Arguments.GetNullable<" + typeStr + ">(" + index + ")" + suffix;
             }
 
-            string CompactVoidReturnExpr()
+            string ReturnVoidStmt()
                 => canUseCompactForwardHelpers
                     ? "return StuntDispatch.ReturnVoid(__invocation);"
                     : "return __invocation.CreateReturn();";
 
-            string CompactValueReturnExpr(string expr)
+            string ReturnValueStmt(string expr)
                 => canUseCompactForwardHelpers
                     ? "return StuntDispatch.Return(__invocation, " + expr + ");"
                     : "return __invocation.CreateValueReturn(" + expr + ");";
 
-            static void EmitCompactDispatchCall(StringBuilder sb, ITypeSymbol? returnType, ImmutableArray<IParameterSymbol> parameters, int slotIndex)
+            static bool IsDisposeMethod(IMethodSymbol method)
+                => method.Parameters.Length == 0 && method.Name is "Dispose" or "DisposeAsync";
+
+            string DirectTargetExpr()
+                => singleDirectContract
+                    ? "this.pipeline.DirectTarget"
+                    : "this.pipeline.GetDirectTarget(typeof(" + contractType + "))";
+
+            static bool HasObsoleteAttribute(ISymbol symbol)
             {
-                sb.Append("StuntDispatch.Execute");
+                foreach (var attr in symbol.GetAttributes())
+                {
+                    if (attr.AttributeClass is { Name: "ObsoleteAttribute" } cls && IsNamespace(cls.ContainingNamespace, "System"))
+                        return true;
+                }
+                return false;
+            }
+
+            string BuildCompactRefOutBody(IMethodSymbol method, ITypeSymbol? returnType, string callReceiverAndMethod)
+            {
+                var sb = new StringBuilder();
+                sb.Append("{ ");
+                var writeBackCount = 0;
+                for (var i = 0; i < method.Parameters.Length; i++)
+                {
+                    var p = method.Parameters[i];
+                    if (p.RefKind == RefKind.Ref)
+                        sb.Append("var __p").Append(i).Append(" = ").Append(ReadIndexValue(p.Type, i)).Append("; ");
+                    if (WritesBack(p))
+                        writeBackCount++;
+                }
+
+                if (returnType != null)
+                    sb.Append("var __r = ");
+                sb.Append(callReceiverAndMethod).Append('(');
+                for (var i = 0; i < method.Parameters.Length; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    var p = method.Parameters[i];
+                    if (p.RefKind == RefKind.Ref)
+                        sb.Append("ref __p").Append(i);
+                    else if (p.RefKind == RefKind.Out)
+                        sb.Append("out ").Append(p.Type.FmtType()).Append(" __p").Append(i);
+                    else
+                        sb.Append(ReadIndexValue(p.Type, i));
+                }
+                sb.Append("); return ");
+                if (canUseCompactForwardHelpers && writeBackCount is >= 1 and <= 4)
+                {
+                    if (returnType != null)
+                    {
+                        sb.Append("StuntDispatch.ReturnValueOutputs(__invocation, ")
+                            .Append(returnType.TypeKind == TypeKind.Dynamic ? "(object)__r" : "__r");
+                        for (var i = 0; i < method.Parameters.Length; i++)
+                        {
+                            if (WritesBack(method.Parameters[i]))
+                                sb.Append(", __p").Append(i);
+                        }
+                        sb.Append("); }");
+                    }
+                    else
+                    {
+                        sb.Append("StuntDispatch.ReturnVoidOutputs(__invocation");
+                        for (var i = 0; i < method.Parameters.Length; i++)
+                        {
+                            if (WritesBack(method.Parameters[i]))
+                                sb.Append(", __p").Append(i);
+                        }
+                        sb.Append("); }");
+                    }
+
+                    return sb.ToString();
+                }
+
+                sb.Append("__invocation.");
+                if (returnType != null)
+                {
+                    sb.Append("CreateValueReturn(")
+                        .Append(returnType.TypeKind == TypeKind.Dynamic ? "(object)__r" : "__r");
+                    for (var i = 0; i < method.Parameters.Length; i++)
+                    {
+                        if (WritesBack(method.Parameters[i]))
+                            sb.Append(", __p").Append(i);
+                    }
+                    sb.Append("); }");
+                }
+                else
+                {
+                    sb.Append("CreateReturn(");
+                    var first = true;
+                    for (var i = 0; i < method.Parameters.Length; i++)
+                    {
+                        if (WritesBack(method.Parameters[i]))
+                        {
+                            if (!first) sb.Append(", ");
+                            first = false;
+                            sb.Append("__p").Append(i);
+                        }
+                    }
+                    sb.Append("); }");
+                }
+
+                return sb.ToString();
+            }
+
+            static void EmitCompactDispatchCall(StringBuilder sb, ITypeSymbol? returnType, ImmutableArray<IParameterSymbol> parameters, int slotIndex, string dispatchMethod = "Execute")
+            {
+                sb.Append("StuntDispatch.").Append(dispatchMethod);
                 if (returnType != null || parameters.Length > 0)
                 {
                     sb.Append('<');
@@ -2229,11 +2422,12 @@ namespace Stunts
                 var invocationName = prefix + prefix + "invocation";
 
                 EmitMemberAttributes(sb, indent, ctor, AttributeTargets.Constructor, assembly, includeInherited: true);
-                if (useCompactDispatch && ctor.Parameters.Length == 0)
+                if (useCompactDispatch && ctor.Parameters.Length == 0 && !isUnsafe && !needsHold)
                 {
                     sb.Append(indent).Append("[CompilerGenerated]\n")
                         .Append(indent).Append("public ").Append(shortName)
-                        .Append("() => StuntDispatch.ExecuteConstructor(this.pipeline, this);\n");
+                        .Append(baseType != null ? "() : base() => StuntDispatch.ExecuteConstructor(this.pipeline, this);\n"
+                            : "() => StuntDispatch.ExecuteConstructor(this.pipeline, this);\n");
                     return;
                 }
 
@@ -2415,7 +2609,7 @@ namespace Stunts
                 var returnType = method.ReturnsVoid ? null : method.ReturnType;
                 var receiver = defaultInstance ?? (isOverride && !method.IsAbstract ? "base" : null);
                 var inaccessible = explicitInterface == null && IsProtectedOrPrivate(method.DeclaredAccessibility);
-                var compactObjectHelper = useCompactDispatch && isOverride && method.ContainingType.SpecialType == SpecialType.System_Object
+                var compactObjectHelper = useCompactDispatch && baseType == null && isOverride && method.ContainingType.SpecialType == SpecialType.System_Object
                     ? method.Name switch
                     {
                         nameof(object.Equals) when method.Parameters.Length == 1 && method.Parameters[0].Type.SpecialType == SpecialType.System_Object
@@ -2428,10 +2622,13 @@ namespace Stunts
                     }
                     : null;
 
+                var compactEligibleBase = !isOverride
+                    ? receiver == null && !inaccessible
+                    : defaultInstance == null && !method.IsImplicitlyDeclared && method.MethodKind == MethodKind.Ordinary && !HasObsoleteAttribute(method);
+
                 var canCompact = useCompactDispatch &&
-                    !isOverride &&
+                    compactEligibleBase &&
                     explicitInterface == null &&
-                    receiver == null &&
                     method.TypeParameters.Length == 0 &&
                     !returnsByRef &&
                     !needsHold &&
@@ -2439,12 +2636,25 @@ namespace Stunts
                     !isUnsafe &&
                     method.Parameters.Length <= 16 &&
                     forwardType != null &&
-                    !inaccessible &&
                     IsUniqueClrName(method.Name);
+
+                var canCompactRefOut = useCompactDispatch &&
+                    canUseCompactRefOut &&
+                    compactEligibleBase &&
+                    explicitInterface == null &&
+                    method.TypeParameters.Length == 0 &&
+                    !returnsByRef &&
+                    !needsHold &&
+                    hasRefOut &&
+                    !isUnsafe &&
+                    method.Parameters.Length is >= 1 and <= 4 &&
+                    forwardType != null &&
+                    IsUniqueClrName(method.Name) &&
+                    !method.Parameters.Any(p => p.RefKind == RefKind.RefReadOnlyParameter || (p.Type.TypeKind == TypeKind.Dynamic && WritesBack(p)));
 
                 EmitMemberAttributes(sb, indent, method, AttributeTargets.Method, assembly, includeInherited: !isOverride);
                 EmitReturnAttributes(sb, indent, method, assembly);
-                if (canAnnotateAot && method.TypeParameters.Length == 0 && !canCompact && compactObjectHelper == null)
+                if (canAnnotateAot && method.TypeParameters.Length == 0 && !canCompact && !canCompactRefOut && compactObjectHelper == null)
                     sb.Append(indent).Append(SuppressTrimmingAttr).Append('\n');
                 sb.Append(indent).Append("[CompilerGenerated]\n");
                 sb.Append(indent);
@@ -2479,19 +2689,30 @@ namespace Stunts
                 if (canCompact)
                 {
                     var slotIndex = compactSlots.Count;
-                    var callSb = new StringBuilder();
-                    callSb.Append("{0}.").Append(EscapeIdentifier(method.Name)).Append('(');
+                    var argsSb = new StringBuilder();
+                    argsSb.Append('(');
                     for (var i = 0; i < method.Parameters.Length; i++)
                     {
-                        if (i > 0) callSb.Append(", ");
-                        callSb.Append(ReadIndexValue(method.Parameters[i].Type, i));
+                        if (i > 0) argsSb.Append(", ");
+                        argsSb.Append(ReadIndexValue(method.Parameters[i].Type, i));
                     }
-                    callSb.Append(')');
-                    var callExpr = callSb.ToString();
+                    argsSb.Append(')');
+                    var argsExpr = argsSb.ToString();
+                    var callExpr = "{0}." + EscapeIdentifier(method.Name) + argsExpr;
                     var forwardBody = returnType == null
-                        ? callExpr + "; " + CompactVoidReturnExpr()
-                        : CompactValueReturnExpr(returnType.TypeKind == TypeKind.Dynamic ? "(object)" + callExpr : callExpr);
-                    compactSlots.Add(new CompactSlot(method.Name, contractType!, forwardType!, forwardBody));
+                        ? callExpr + "; " + ReturnVoidStmt()
+                        : ReturnValueStmt(returnType.TypeKind == TypeKind.Dynamic ? "(object)" + callExpr : callExpr);
+
+                    string? baseBody = null;
+                    if (isOverride && !method.IsAbstract)
+                    {
+                        var baseExpr = "base." + EscapeIdentifier(method.Name) + argsExpr;
+                        baseBody = returnType == null
+                            ? baseExpr + "; " + ReturnVoidStmt()
+                            : ReturnValueStmt(returnType.TypeKind == TypeKind.Dynamic ? "(object)" + baseExpr : baseExpr);
+                    }
+
+                    compactSlots.Add(new CompactSlot(method.Name, contractType!, inaccessible ? UnsupportedForwardSentinel : forwardType!, forwardBody, baseBody));
 
                     if (canUseDirectTarget && !isOverride && baseType == null && !inaccessible && !IsDisposeMethod(method))
                     {
@@ -2502,11 +2723,10 @@ namespace Stunts
                         for (var i = 0; i < method.Parameters.Length; i++)
                         {
                             if (i > 0) directCallSb.Append(", ");
-                            if (method.Parameters[i].RefKind is RefKind.In or RefKind.RefReadOnlyParameter)
-                                directCallSb.Append("in ");
                             directCallSb.Append(EscapeIdentifier(method.Parameters[i].Name));
                         }
                         directCallSb.Append(')');
+
                         if (returnType != null)
                         {
                             sb.Append(" => ").Append(DirectTargetExpr()).Append(" is { } ").Append(dtVar)
@@ -2527,6 +2747,99 @@ namespace Stunts
                     sb.Append(" => ");
                     EmitCompactDispatchCall(sb, returnType, method.Parameters, slotIndex);
                     sb.Append(";\n");
+                    return;
+                }
+
+                if (canCompactRefOut)
+                {
+                    var slotIndex = compactSlots.Count;
+                    var forwardBody = BuildCompactRefOutBody(method, returnType, "{0}." + EscapeIdentifier(method.Name));
+                    string? baseBody = null;
+                    if (isOverride && !method.IsAbstract)
+                        baseBody = BuildCompactRefOutBody(method, returnType, "base." + EscapeIdentifier(method.Name));
+
+                    compactSlots.Add(new CompactSlot(method.Name, contractType!, inaccessible ? UnsupportedForwardSentinel : forwardType!, forwardBody, baseBody));
+
+                    var refPrefix = LocalPrefix(method.Parameters);
+                    var refResultVar = refPrefix + refPrefix + "result";
+                    var refOutputsVar = refPrefix + refPrefix + "outputs";
+                    var refDirectForward = inaccessible ? UnsupportedForwardSentinel : forwardType;
+                    var sIndent = indent + "    ";
+
+                    sb.Append('\n').Append(indent).Append("{\n");
+                    EmitReferenceDispatch(sb, sIndent, method, receiver, refDirectForward, refPrefix);
+                    foreach (var p in method.Parameters)
+                    {
+                        if (p.RefKind == RefKind.Out)
+                            sb.Append(sIndent).Append(EscapeIdentifier(p.Name)).Append(" = default;\n");
+                    }
+
+                    sb.Append(sIndent).Append("var ").Append(refResultVar).Append(" = ");
+                    EmitCompactDispatchCall(sb, returnType, method.Parameters, slotIndex, "Invoke");
+                    sb.Append(";\n");
+
+                    var writeBacks = new List<IParameterSymbol>(4);
+                    foreach (var p in method.Parameters)
+                    {
+                        if (WritesBack(p))
+                            writeBacks.Add(p);
+                    }
+
+                    if (canUseCompactExtract && writeBacks.Count is >= 1 and <= 4)
+                    {
+                        if (returnType != null)
+                        {
+                            var retTypeStr = returnType.TypeKind == TypeKind.Dynamic ? "object" : returnType.FmtType();
+                            sb.Append(sIndent).Append("return StuntDispatch.ExtractValue<").Append(retTypeStr);
+                            for (var i = 0; i < writeBacks.Count; i++)
+                                sb.Append(", ").Append(writeBacks[i].Type.FmtType());
+                            sb.Append(">(").Append(refResultVar);
+                            for (var i = 0; i < writeBacks.Count; i++)
+                                sb.Append(", out ").Append(EscapeIdentifier(writeBacks[i].Name));
+                            sb.Append(')');
+                            if (!retTypeStr.EndsWith("?", StringComparison.Ordinal))
+                                sb.Append('!');
+                            sb.Append(";\n");
+                        }
+                        else
+                        {
+                            sb.Append(sIndent).Append("StuntDispatch.ExtractVoid<");
+                            for (var i = 0; i < writeBacks.Count; i++)
+                            {
+                                if (i > 0) sb.Append(", ");
+                                sb.Append(writeBacks[i].Type.FmtType());
+                            }
+                            sb.Append(">(").Append(refResultVar);
+                            for (var i = 0; i < writeBacks.Count; i++)
+                                sb.Append(", out ").Append(EscapeIdentifier(writeBacks[i].Name));
+                            sb.Append(");\n");
+                        }
+                    }
+                    else
+                    {
+                        sb.Append(sIndent).Append("var ").Append(refOutputsVar).Append(" = ").Append(refResultVar).Append(".Outputs;\n");
+
+                        for (var outSlot = 0; outSlot < writeBacks.Count; outSlot++)
+                        {
+                            var p = writeBacks[outSlot];
+                            var typeStr = p.Type.FmtType();
+                            sb.Append(sIndent).Append(EscapeIdentifier(p.Name)).Append(" = ")
+                                .Append(refOutputsVar).Append(".GetNullable<").Append(typeStr).Append(">(").Append(outSlot).Append(')')
+                                .Append(typeStr.EndsWith("?", StringComparison.Ordinal) ? "" : "!")
+                                .Append(";\n");
+                        }
+
+                        if (returnType != null)
+                        {
+                            var retTypeStr = returnType.TypeKind == TypeKind.Dynamic ? "object" : returnType.FmtType();
+                            sb.Append(sIndent).Append("return ").Append(refResultVar).Append(".GetReturnValue<").Append(retTypeStr).Append(">()");
+                            if (!retTypeStr.EndsWith("?", StringComparison.Ordinal))
+                                sb.Append('!');
+                            sb.Append(";\n");
+                        }
+                    }
+
+                    sb.Append(indent).Append("}\n");
                     return;
                 }
 
@@ -2582,14 +2895,6 @@ namespace Stunts
 
             const string UnsupportedForwardSentinel = "__UNSUPPORTED__";
             const string UnsupportedInitForwardSentinel = "__UNSUPPORTED_INIT__";
-
-            static bool IsDisposeMethod(IMethodSymbol method)
-                => method.Parameters.Length == 0 && method.Name is "Dispose" or "DisposeAsync";
-
-            string DirectTargetExpr()
-                => singleDirectContract
-                    ? "this.pipeline.DirectTarget"
-                    : "this.pipeline.GetDirectTarget(typeof(" + contractType + "))";
 
             static bool IsProtectedOrPrivate(Accessibility acc)
                 => acc is Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal or Accessibility.Private;
@@ -3528,8 +3833,7 @@ namespace Stunts
                     {
                         var slotIndex = compactSlots.Count;
                         var expr = "{0}." + propName;
-                        var forwardBody = CompactValueReturnExpr(
-                            property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr);
+                        var forwardBody = ReturnValueStmt(property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr);
                         compactSlots.Add(new CompactSlot(getter.Name, contractType!, forwardType!, forwardBody));
                         var retTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
                         if (canUseDirectTarget && baseType == null)
@@ -3567,8 +3871,7 @@ namespace Stunts
                     {
                         var slotIndex = compactSlots.Count;
                         var expr = "{0}." + propName;
-                        var forwardBody = CompactValueReturnExpr(
-                            property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr);
+                        var forwardBody = ReturnValueStmt(property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr);
                         compactSlots.Add(new CompactSlot(getter.Name, contractType!, forwardType!, forwardBody));
                         var retTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
                         if (canUseDirectTarget && baseType == null)
@@ -3619,7 +3922,7 @@ namespace Stunts
                     if (canCompactSetter)
                     {
                         var slotIndex = compactSlots.Count;
-                        var forwardBody = "{0}." + propName + " = " + ReadIndexValue(property.Type, 0) + "; " + CompactVoidReturnExpr();
+                        var forwardBody = "{0}." + propName + " = " + ReadIndexValue(property.Type, 0) + "; " + ReturnVoidStmt();
                         compactSlots.Add(new CompactSlot(setter.Name, contractType!, forwardType!, forwardBody));
                         var valTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
                         var valArg = property.Type.TypeKind == TypeKind.Dynamic ? "(object)value" : "value";
@@ -3882,7 +4185,7 @@ namespace Stunts
                     if (canCompactEvent && acc != null)
                     {
                         var slotIndex = compactSlots.Count;
-                        var forwardBody = "{0}." + evName + " " + op + " " + ReadIndexValue(ev.Type, 0) + "; " + CompactVoidReturnExpr();
+                        var forwardBody = "{0}." + evName + " " + op + " " + ReadIndexValue(ev.Type, 0) + "; return __invocation.CreateReturn();";
                         compactSlots.Add(new CompactSlot(acc.Name, contractType!, forwardType!, forwardBody));
                         sb.Append(aIndent).Append(kind).Append(" => StuntDispatch.Execute<").Append(evType)
                             .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(", value);\n");
