@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Stunts
 {
@@ -18,6 +19,8 @@ namespace Stunts
     [EditorBrowsable(EditorBrowsableState.Never)]
     public sealed class StuntMethod
     {
+        const byte FlagHasOutputs = 1 << 1;
+
         readonly StuntForwardHandler? forward;
         readonly InvokeHandler? implementation;
         readonly int slot;
@@ -28,15 +31,19 @@ namespace Stunts
             Metadata = metadata;
             this.implementation = implementation;
             HasImplementation = hasImplementation;
+            InitialFlags = metadata.OutputIndices.Length > 0 ? FlagHasOutputs : (byte)0;
+            DirectTargetFast = !metadata.SkipTargetBehavior && metadata.DisposeKind == MethodMetadata.DisposeNone;
         }
 
-        internal StuntMethod(MethodBase method, MethodMetadata metadata, StuntForwardHandler forward, int slot)
+        internal StuntMethod(MethodBase method, MethodMetadata metadata, StuntForwardHandler forward, int slot, bool hasImplementation = false)
         {
             Method = method;
             Metadata = metadata;
             this.forward = forward;
             this.slot = slot;
-            HasImplementation = false;
+            HasImplementation = hasImplementation;
+            InitialFlags = metadata.OutputIndices.Length > 0 ? FlagHasOutputs : (byte)0;
+            DirectTargetFast = !metadata.SkipTargetBehavior && metadata.DisposeKind == MethodMetadata.DisposeNone;
         }
 
         internal MethodBase Method { get; }
@@ -45,6 +52,13 @@ namespace Stunts
 
         internal bool HasImplementation { get; }
 
+        internal byte InitialFlags { get; }
+
+        internal bool DirectTargetFast { get; }
+
+        internal ArgSlotLayout? ArgLayout;
+
+        [MethodImpl(HotPath.InlineOpt)]
         internal IMethodReturn Invoke(object target, IMethodInvocation invocation)
             => forward != null
                 ? forward(slot, target, invocation)

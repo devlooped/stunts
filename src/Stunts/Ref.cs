@@ -16,16 +16,22 @@ namespace Stunts
 
         /// <summary>Allows generated alias checks to inspect an out slot without writing it.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(HotPath.InlineOpt)]
         public static void SkipInit<T>(out T value) => Unsafe.SkipInit(out value);
 
         /// <summary>Rejects aliased parameters before interception would split them into independent values.</summary>
         [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(HotPath.InlineOpt)]
         public static void ThrowIfAliased<T, U>(in T first, in U second)
         {
             if (Unsafe.AreSame(ref Unsafe.As<T, byte>(ref Unsafe.AsRef(in first)),
                 ref Unsafe.As<U, byte>(ref Unsafe.AsRef(in second))))
-                throw new NotSupportedException(ThisAssembly.Strings.AliasedArguments);
+                ThrowAliased();
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowAliased()
+            => throw new NotSupportedException(ThisAssembly.Strings.AliasedArguments);
 
         /// <summary>
         /// Creates an instance of the <see cref="Ref{T}"/> class with the given <paramref name="value"/>.

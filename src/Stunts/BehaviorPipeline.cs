@@ -396,15 +396,52 @@ namespace Stunts
             else
                 result = ExecuteTerminal(invocation);
 
-            if (throwOnException && result.Exception != null)
+            if (throwOnException && result is not CompactReturn && result.Exception != null)
                 ExceptionDispatchInfo.Capture(result.Exception).Throw();
 
             return result;
         }
 
         [MethodImpl(HotPath.InlineOpt)]
+        internal IMethodReturn InvokeFastRaw(StuntInvocationBase invocation)
+        {
+            var snap = Volatile.Read(ref snapshot);
+            if (snap.Single is { } single)
+            {
+                return single.AppliesTo(invocation)
+                    ? single.Execute(invocation, TerminalNext)
+                    : ExecuteTerminalUnchecked(invocation);
+            }
+
+            if (snap.First is { } first)
+            {
+                return first.AppliesTo(invocation)
+                    ? first.Execute(invocation, snap.GetFirstNext())
+                    : ExecuteFrom(snap, 1, invocation);
+            }
+
+            return ExecuteTerminalUnchecked(invocation);
+        }
+
+        [MethodImpl(HotPath.InlineOpt)]
+        internal IMethodReturn InvokeFast(StuntInvocationBase invocation)
+        {
+            var result = InvokeFastRaw(invocation);
+            if (!ReferenceEquals(result, invocation) && result is not CompactReturn && result.Exception is { } ex)
+                Rethrow(ex);
+
+            return result;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Rethrow(Exception ex)
+            => ExceptionDispatchInfo.Capture(ex).Throw();
+
+        [MethodImpl(HotPath.InlineOpt)]
         internal static bool IsSkipped(IStuntBehavior candidate, IMethodInvocation invocation)
         {
+            if (invocation is StuntInvocationBase fast)
+                return fast.methodOrExtra is not StuntMethod && IsSkippedSlow(candidate, fast);
             if (invocation is MethodInvocation mi)
                 return mi.HasSkipBehaviors && IsSkippedSlow(candidate, mi);
             return IsSkippedSlow(candidate, invocation);
@@ -412,7 +449,12 @@ namespace Stunts
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static bool IsSkippedSlow(IStuntBehavior candidate, IMethodInvocation invocation)
-            => invocation.SkipBehaviors.Contains(ScopedBehavior.Unwrap(candidate).GetType());
+        {
+            if (invocation is StuntInvocationBase fast)
+                return fast.HasSkipBehaviors && fast.SkipBehaviors.Contains(ScopedBehavior.Unwrap(candidate).GetType());
+
+            return invocation.SkipBehaviors.Contains(ScopedBehavior.Unwrap(candidate).GetType());
+        }
 
         [MethodImpl(HotPath.AggressiveOpt)]
         static IMethodReturn ExecuteTerminalNext(IMethodInvocation invocation)
@@ -422,6 +464,15 @@ namespace Stunts
 
             try
             {
+                if (invocation is StuntInvocationBase fast)
+                {
+                    var method = fast.Method;
+                    if (method.HasImplementation)
+                        return method.Invoke(fast.primary, fast);
+
+                    return CreateNotImplemented(fast);
+                }
+
                 return ExecuteTerminalUnchecked(invocation);
             }
             catch (Exception ex)
@@ -429,6 +480,11 @@ namespace Stunts
                 return invocation.CreateExceptionReturn(ex);
             }
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static IMethodReturn CreateNotImplemented(StuntInvocationBase fast)
+            => fast.CreateExceptionReturn(new NotImplementedException(
+                ThisAssembly.Strings.NotImplemented(MethodInvocation.FormatSignature(fast.Method.Method))));
 
         [MethodImpl(HotPath.AggressiveOpt)]
         internal static IMethodReturn ExecuteSingle(IStuntBehavior candidate, IMethodInvocation invocation)
@@ -483,10 +539,21 @@ namespace Stunts
 
         [MethodImpl(HotPath.InlineOpt)]
         static IMethodReturn ExecuteTerminalUnchecked(IMethodInvocation invocation)
-            => invocation.HasImplementation
+        {
+            if (invocation is StuntInvocationBase fast)
+            {
+                var method = fast.Method;
+                if (method.HasImplementation)
+                    return method.Invoke(fast.primary, fast);
+
+                return CreateNotImplemented(fast);
+            }
+
+            return invocation.HasImplementation
                 ? invocation.CreateInvokeReturn()
                 : invocation.CreateExceptionReturn(new NotImplementedException(
                     ThisAssembly.Strings.NotImplemented(MethodInvocation.FormatSignature(invocation.MethodBase))));
+        }
 
         // Returns what a behavior or the member throws as the exception of the return, so that
         // next(call) never throws: a behavior can inspect, replace or return the failure.

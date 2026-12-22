@@ -227,6 +227,8 @@ namespace Stunts
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool AppliesTo(IMethodInvocation invocation)
         {
+            if (invocation is StuntInvocationBase fast)
+                return !fast.Metadata.SkipTargetBehavior;
             if (invocation is MethodInvocation concrete)
                 return !concrete.Metadata.SkipTargetBehavior;
 
@@ -243,8 +245,15 @@ namespace Stunts
         [MethodImpl(HotPath.InlineOpt)]
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
+            if (fixedTarget != null && invocation is StuntInvocationBase fastDirect && fastDirect.Method.DirectTargetFast)
+                return fastDirect.InvokeDirect(fixedTarget);
+
             byte disposeKind;
-            if (invocation is MethodInvocation concrete)
+            if (invocation is StuntInvocationBase fast)
+            {
+                disposeKind = fast.Metadata.DisposeKind;
+            }
+            else if (invocation is MethodInvocation concrete)
             {
                 disposeKind = concrete.Metadata.DisposeKind;
                 if (disposeKind == MethodMetadata.DisposeNone && fixedTarget != null)
@@ -273,6 +282,9 @@ namespace Stunts
 
             try
             {
+                if (fixedTarget != null && invocation is StuntInvocationBase fast && fast.methodOrExtra is StuntMethod fastMethod && fastMethod.DirectTargetFast)
+                    return fastMethod.Invoke(fixedTarget, fast);
+
                 return BehaviorPipeline.ExecuteSingleUnchecked(this, invocation);
             }
             catch (Exception ex)
