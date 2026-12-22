@@ -33,6 +33,10 @@ template_footer_content_license_html = "- <a href=\"https://github.com/devlooped
 
 site_project_init
 
+with bundle
+    js "/js/theme-toggle.js"
+end
+
 # The social cards show the square helmet artwork beside the title and the description.
 with cards
     twitter.card = "summary"
