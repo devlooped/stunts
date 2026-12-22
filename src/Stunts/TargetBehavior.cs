@@ -1,11 +1,25 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Stunts
 {
+    /// <summary>
+    /// Internal marker for built-in routing behaviors (<see cref="TargetBehavior"/> and
+    /// <see cref="MixinBehavior{TContract}"/>) that forward directly to a fixed target
+    /// without observing or retaining the <see cref="IMethodInvocation"/>.
+    /// </summary>
+    interface IDirectRoutingBehavior
+    {
+        bool IsFixedDirectRouting { get; }
+        object? FixedTarget { get; }
+        Type? SingleInterfaceContract { get; }
+        bool TryResolveDirectContract(Type contractType, out object? target);
+    }
+
     /// <summary>
     /// Forwards an invocation to another instance, to an instance created on first use,
     /// or to an instance chosen per call.
@@ -25,7 +39,7 @@ namespace Stunts
     /// of the pipeline.
     /// </para>
     /// </remarks>
-    public sealed class TargetBehavior : IStuntBehavior
+    public sealed class TargetBehavior : IStuntBehavior, IDirectRoutingBehavior
     {
         const int StateUncreated = 0;
         const int StateCreating = 1;
@@ -33,6 +47,7 @@ namespace Stunts
         const int StateDisposed = 3;
         const int StateRouted = 4;
 
+        readonly object? fixedTarget;
         readonly object? gate;
         readonly Func<object?>? factory;
         readonly Func<IMethodInvocation, object?>? selector;
@@ -61,7 +76,8 @@ namespace Stunts
         /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
         public TargetBehavior(object target, bool forwardDispose)
         {
-            instance = target ?? throw new ArgumentNullException(nameof(target));
+            fixedTarget = target ?? throw new ArgumentNullException(nameof(target));
+            instance = fixedTarget;
             this.forwardDispose = forwardDispose;
             state = StateCreated;
         }
@@ -142,6 +158,27 @@ namespace Stunts
         /// </summary>
         public bool IsTargetCreated => Volatile.Read(ref state) == StateCreated;
 
+        internal object? FixedTarget => fixedTarget;
+
+        bool IDirectRoutingBehavior.IsFixedDirectRouting => fixedTarget != null;
+
+        object? IDirectRoutingBehavior.FixedTarget => fixedTarget;
+
+        Type? IDirectRoutingBehavior.SingleInterfaceContract => null;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        bool IDirectRoutingBehavior.TryResolveDirectContract(Type contractType, out object? target)
+        {
+            if (fixedTarget != null)
+            {
+                target = fixedTarget;
+                return true;
+            }
+
+            target = null;
+            return false;
+        }
+
         /// <summary>
         /// Gets the target instance if it has already been created and is not <see langword="null"/>,
         /// without invoking a lazy factory or route selector.
@@ -150,6 +187,12 @@ namespace Stunts
         /// <returns><see langword="true"/> when a non-null target is already available; otherwise <see langword="false"/>.</returns>
         public bool TryGetTarget([NotNullWhen(true)] out object? target)
         {
+            if (fixedTarget != null)
+            {
+                target = fixedTarget;
+                return true;
+            }
+
             if (Volatile.Read(ref state) == StateCreated && instance != null)
             {
                 target = instance;
@@ -162,6 +205,12 @@ namespace Stunts
 
         internal bool TryGetDirectTarget(out object? target)
         {
+            if (fixedTarget != null)
+            {
+                target = fixedTarget;
+                return true;
+            }
+
             if (selector != null)
             {
                 target = null;
@@ -175,23 +224,61 @@ namespace Stunts
         /// <summary>
         /// Skips constructors and the object identity members.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool AppliesTo(IMethodInvocation invocation)
-            => invocation.MethodBase is MethodInfo info
+        {
+            if (invocation is MethodInvocation concrete)
+                return !concrete.Metadata.SkipTargetBehavior;
+
+            return invocation.MethodBase is MethodInfo info
                 && !(info.Name is nameof(Equals) or nameof(GetHashCode) or nameof(ToString)
                     && !info.IsGenericMethod
                     && info.GetBaseDefinition().DeclaringType == typeof(object));
+        }
 
         /// <summary>
         /// Invokes the same member on the target, or consumes disposal when configured not to forward it.
         /// The target's exception propagates unchanged.
         /// </summary>
+        [MethodImpl(HotPath.InlineOpt)]
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
         {
-            if (IsDispose(invocation, out var isAsync))
-                return ExecuteDispose(invocation, next, isAsync);
+            byte disposeKind;
+            if (invocation is MethodInvocation concrete)
+            {
+                disposeKind = concrete.Metadata.DisposeKind;
+                if (disposeKind == MethodMetadata.DisposeNone && fixedTarget != null)
+                    return invocation.Invoke(fixedTarget);
+            }
+            else
+            {
+                disposeKind = MethodMetadata.ComputeDisposeKind(invocation.MethodBase, invocation.Arguments.Count, invocation.ContractType);
+            }
 
-            var target = selector != null ? selector(invocation) : ResolveTarget();
+            if (disposeKind != MethodMetadata.DisposeNone)
+                return ExecuteDispose(invocation, next, disposeKind == MethodMetadata.DisposeAsync);
+
+            var target = fixedTarget ?? (selector != null ? selector(invocation) : ResolveTarget());
             return target == null ? next(invocation) : invocation.Invoke(target);
+        }
+
+        /// <summary>
+        /// Specialized continuation when this <see cref="TargetBehavior"/> is the final behavior in a pipeline.
+        /// </summary>
+        [MethodImpl(HotPath.AggressiveOpt)]
+        internal IMethodReturn ExecuteAsLast(IMethodInvocation invocation)
+        {
+            if (invocation == null)
+                throw new ArgumentNullException(nameof(invocation));
+
+            try
+            {
+                return BehaviorPipeline.ExecuteSingleUnchecked(this, invocation);
+            }
+            catch (Exception ex)
+            {
+                return invocation.CreateExceptionReturn(ex);
+            }
         }
 
         IMethodReturn ExecuteDispose(IMethodInvocation invocation, NextHandler next, bool isAsync)
@@ -262,54 +349,5 @@ namespace Stunts
             => isAsync
                 ? invocation.CreateValueReturn(default(ValueTask), invocation.Arguments)
                 : invocation.CreateReturn();
-
-        static bool IsDispose(IMethodInvocation invocation, out bool isAsync)
-        {
-            isAsync = false;
-            if (invocation.MethodBase is not MethodInfo info
-                || info.IsGenericMethod
-                || invocation.Arguments.Count != 0)
-                return false;
-
-            if (info.ReturnType == typeof(void)
-                && HasMemberName(info.Name, nameof(IDisposable.Dispose))
-                && invocation.ContractType is Type syncContract
-                && typeof(IDisposable).IsAssignableFrom(syncContract))
-                return true;
-
-            if (info.ReturnType == typeof(ValueTask)
-                && HasMemberName(info.Name, "DisposeAsync")
-                && IsAsyncDisposableType(invocation.ContractType))
-            {
-                isAsync = true;
-                return true;
-            }
-
-            return false;
-        }
-
-        static bool HasMemberName(string methodName, string memberName)
-            => methodName == memberName
-                || (methodName.Length > memberName.Length
-                    && methodName[methodName.Length - memberName.Length - 1] == '.'
-                    && methodName.EndsWith(memberName, StringComparison.Ordinal));
-
-        static bool IsAsyncDisposableType(Type? type)
-        {
-            if (type == null)
-                return false;
-#if NET8_0_OR_GREATER
-            return typeof(IAsyncDisposable).IsAssignableFrom(type);
-#else
-            if (type.FullName == "System.IAsyncDisposable")
-                return true;
-
-            foreach (var iface in type.GetInterfaces())
-                if (iface.FullName == "System.IAsyncDisposable")
-                    return true;
-
-            return false;
-#endif
-        }
     }
 }

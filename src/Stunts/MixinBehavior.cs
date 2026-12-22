@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Stunts
 {
@@ -19,7 +20,7 @@ namespace Stunts
     /// requiring no reflection on compiled stunts (Native AOT safe).
     /// </para>
     /// </remarks>
-    public sealed class MixinBehavior<TContract> : IStuntBehavior
+    public sealed class MixinBehavior<TContract> : IStuntBehavior, IDirectRoutingBehavior
         where TContract : class
     {
         readonly TargetBehavior target;
@@ -94,6 +95,25 @@ namespace Stunts
         /// </summary>
         public bool IsTargetCreated => target.IsTargetCreated;
 
+        bool IDirectRoutingBehavior.IsFixedDirectRouting => target.FixedTarget != null;
+
+        object? IDirectRoutingBehavior.FixedTarget => target.FixedTarget;
+
+        Type? IDirectRoutingBehavior.SingleInterfaceContract => typeof(TContract);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        bool IDirectRoutingBehavior.TryResolveDirectContract(Type contractType, out object? resolved)
+        {
+            if (target.FixedTarget != null && MatchesContract(contractType))
+            {
+                resolved = target.FixedTarget;
+                return true;
+            }
+
+            resolved = null;
+            return false;
+        }
+
         /// <summary>
         /// Gets the mixin target if it has already been created and is not <see langword="null"/>,
         /// without invoking a lazy factory.
@@ -116,16 +136,21 @@ namespace Stunts
         /// Returns <see langword="true"/> when <see cref="IMethodInvocation.ContractType"/> is an interface
         /// assignable from <typeparamref name="TContract"/>, without instantiating a lazy factory.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool AppliesTo(IMethodInvocation invocation)
-            => invocation.ContractType is { IsInterface: true } contract
-                && contract.IsAssignableFrom(typeof(TContract));
+            => MatchesContract(invocation.ContractType);
 
         /// <summary>
         /// Invokes the member on the mixin target, or falls through to <paramref name="next"/> if a lazy
         /// factory returns <see langword="null"/>.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public IMethodReturn Execute(IMethodInvocation invocation, NextHandler next)
             => target.Execute(invocation, next);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static bool MatchesContract(Type? contract)
+            => contract != null && (contract == typeof(TContract) || (contract.IsInterface && contract.IsAssignableFrom(typeof(TContract))));
 
         static void ValidateContract()
         {

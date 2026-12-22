@@ -392,10 +392,16 @@ namespace Stunts
                 var canUseCompactDispatch = baseType == null && !delegateStunt &&
                     context.Compilation.GetTypeByMetadataName(WellKnownTypes.StuntDispatch) is INamedTypeSymbol stuntDispatch &&
                     context.Compilation.IsSymbolAccessibleWithin(stuntDispatch, assembly);
+                var behaviorPipeline = canUseCompactDispatch
+                    ? context.Compilation.GetTypeByMetadataName("Stunts.BehaviorPipeline")
+                    : null;
+                var canUseDirectTarget = behaviorPipeline != null &&
+                    behaviorPipeline.GetMembers("DirectTarget").Length > 0 &&
+                    behaviorPipeline.GetMembers("GetDirectTarget").Length > 0;
 
                 var emitter = new Emitter(
                     context, naming, candidate, baseType, implementedInterfaces, delegateStunt,
-                    canUseCompactDispatch, effectiveBase, shortName, defaultImports, canAnnotateAot, languageVersion,
+                    canUseCompactDispatch, canUseDirectTarget, effectiveBase, shortName, defaultImports, canAnnotateAot, languageVersion,
                     constructors, overridables, virtualEvents, unimplemented, defaultImplMembers);
                 return emitter.Emit();
             }
@@ -1687,6 +1693,8 @@ namespace Stunts
             readonly ImmutableArray<INamedTypeSymbol> implementedInterfaces;
             readonly bool delegateStunt;
             readonly bool useCompactDispatch;
+            readonly bool canUseDirectTarget;
+            readonly bool singleDirectContract;
             readonly INamedTypeSymbol effectiveBase;
             readonly string shortName;
             readonly string[] defaultImports;
@@ -1719,6 +1727,7 @@ namespace Stunts
                 ImmutableArray<INamedTypeSymbol> implementedInterfaces,
                 bool delegateStunt,
                 bool useCompactDispatch,
+                bool canUseDirectTarget,
                 INamedTypeSymbol effectiveBase,
                 string shortName,
                 string[] defaultImports,
@@ -1736,6 +1745,8 @@ namespace Stunts
                 this.baseType = baseType;
                 this.implementedInterfaces = implementedInterfaces;
                 this.delegateStunt = delegateStunt;
+                this.canUseDirectTarget = canUseDirectTarget;
+                singleDirectContract = baseType == null && implementedInterfaces.Length == 1 && implementedInterfaces[0].AllInterfaces.IsEmpty;
                 this.effectiveBase = effectiveBase;
                 this.shortName = shortName;
                 this.defaultImports = defaultImports;
@@ -2453,6 +2464,37 @@ namespace Stunts
                         : "return __invocation.CreateValueReturn(" + (returnType.TypeKind == TypeKind.Dynamic ? "(object)" + callExpr : callExpr) + ");";
                     compactSlots.Add(new CompactSlot(method.Name, contractType!, forwardType!, forwardBody));
 
+                    if (canUseDirectTarget && !isOverride && baseType == null && !inaccessible && !IsDisposeMethod(method))
+                    {
+                        var dtPrefix = LocalPrefix(method.Parameters);
+                        var dtVar = dtPrefix + dtPrefix + "dt";
+                        var directCallSb = new StringBuilder();
+                        directCallSb.Append("((").Append(forwardType).Append(')').Append(dtVar).Append(").").Append(EscapeIdentifier(method.Name)).Append('(');
+                        for (var i = 0; i < method.Parameters.Length; i++)
+                        {
+                            if (i > 0) directCallSb.Append(", ");
+                            if (method.Parameters[i].RefKind is RefKind.In or RefKind.RefReadOnlyParameter)
+                                directCallSb.Append("in ");
+                            directCallSb.Append(EscapeIdentifier(method.Parameters[i].Name));
+                        }
+                        directCallSb.Append(')');
+                        if (returnType != null)
+                        {
+                            sb.Append(" => ").Append(DirectTargetExpr()).Append(" is { } ").Append(dtVar)
+                                .Append(" ? ").Append(directCallSb).Append(" : ");
+                            EmitCompactDispatchCall(sb, returnType, method.Parameters, slotIndex);
+                            sb.Append(";\n");
+                        }
+                        else
+                        {
+                            sb.Append(" { if (").Append(DirectTargetExpr()).Append(" is { } ").Append(dtVar)
+                                .Append(") { ").Append(directCallSb).Append("; return; } ");
+                            EmitCompactDispatchCall(sb, returnType, method.Parameters, slotIndex);
+                            sb.Append("; }\n");
+                        }
+                        return;
+                    }
+
                     sb.Append(" => ");
                     EmitCompactDispatchCall(sb, returnType, method.Parameters, slotIndex);
                     sb.Append(";\n");
@@ -2511,6 +2553,14 @@ namespace Stunts
 
             const string UnsupportedForwardSentinel = "__UNSUPPORTED__";
             const string UnsupportedInitForwardSentinel = "__UNSUPPORTED_INIT__";
+
+            static bool IsDisposeMethod(IMethodSymbol method)
+                => method.Parameters.Length == 0 && method.Name is "Dispose" or "DisposeAsync";
+
+            string DirectTargetExpr()
+                => singleDirectContract
+                    ? "this.pipeline.DirectTarget"
+                    : "this.pipeline.GetDirectTarget(typeof(" + contractType + "))";
 
             static bool IsProtectedOrPrivate(Accessibility acc)
                 => acc is Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal or Accessibility.Private;
@@ -3453,8 +3503,18 @@ namespace Stunts
                             (property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr) + ");";
                         compactSlots.Add(new CompactSlot(getter.Name, contractType!, forwardType!, forwardBody));
                         var retTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
-                        sb.Append(" => StuntDispatch.Execute<").Append(retTypeStr)
-                            .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
+                        if (canUseDirectTarget && baseType == null)
+                        {
+                            sb.Append(" => ").Append(DirectTargetExpr()).Append(" is { } __dt ? ((")
+                                .Append(forwardType).Append(")__dt).").Append(propName)
+                                .Append(" : StuntDispatch.Execute<").Append(retTypeStr)
+                                .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
+                        }
+                        else
+                        {
+                            sb.Append(" => StuntDispatch.Execute<").Append(retTypeStr)
+                                .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
+                        }
                         return;
                     }
 
@@ -3482,8 +3542,18 @@ namespace Stunts
                             (property.Type.TypeKind == TypeKind.Dynamic ? "(object)" + expr : expr) + ");";
                         compactSlots.Add(new CompactSlot(getter.Name, contractType!, forwardType!, forwardBody));
                         var retTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
-                        sb.Append(accIndent).Append("get => StuntDispatch.Execute<").Append(retTypeStr)
-                            .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
+                        if (canUseDirectTarget && baseType == null)
+                        {
+                            sb.Append(accIndent).Append("get => ").Append(DirectTargetExpr()).Append(" is { } __dt ? ((")
+                                .Append(forwardType).Append(")__dt).").Append(propName)
+                                .Append(" : StuntDispatch.Execute<").Append(retTypeStr)
+                                .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
+                        }
+                        else
+                        {
+                            sb.Append(accIndent).Append("get => StuntDispatch.Execute<").Append(retTypeStr)
+                                .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(");\n");
+                        }
                     }
                     else
                     {
@@ -3524,8 +3594,18 @@ namespace Stunts
                         compactSlots.Add(new CompactSlot(setter.Name, contractType!, forwardType!, forwardBody));
                         var valTypeStr = property.Type.TypeKind == TypeKind.Dynamic ? "object" : property.Type.FmtType();
                         var valArg = property.Type.TypeKind == TypeKind.Dynamic ? "(object)value" : "value";
-                        sb.Append(accIndent).Append("set => StuntDispatch.Execute<").Append(valTypeStr)
-                            .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(", ").Append(valArg).Append(");\n");
+                        if (canUseDirectTarget && baseType == null)
+                        {
+                            sb.Append(accIndent).Append("set { if (").Append(DirectTargetExpr()).Append(" is { } __dt) { ((")
+                                .Append(forwardType).Append(")__dt).").Append(propName)
+                                .Append(" = value; return; } StuntDispatch.Execute<").Append(valTypeStr)
+                                .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(", ").Append(valArg).Append("); }\n");
+                        }
+                        else
+                        {
+                            sb.Append(accIndent).Append("set => StuntDispatch.Execute<").Append(valTypeStr)
+                                .Append(">(this.pipeline, this, __stunt_m ??= __stunt_init(), ").Append(slotIndex).Append(", ").Append(valArg).Append(");\n");
+                        }
                     }
                     else
                     {
