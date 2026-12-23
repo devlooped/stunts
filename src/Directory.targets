@@ -1,0 +1,7 @@
+<Project>
+  <!-- Filter the extractor output before Lunet caches it and builds pages, menus and search. -->
+  <Target Name="FilterLunetApi" AfterTargets="CoreCompile" Condition="'$(FilterLunetApi)' == 'true'">
+    <Exec Condition="Exists('$(IntermediateOutputPath)$(AssemblyName).api.json')"
+          Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)../docs/filter-api.ps1&quot; &quot;$(IntermediateOutputPath)$(AssemblyName).api.json&quot;" />
+  </Target>
+</Project>
