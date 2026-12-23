@@ -1154,6 +1154,8 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
 - The API reference (`/api/`) is generated from the XML documentation of `src/Stunts`,
   `src/Stunts.DependencyInjection` and `src/Stunts.Extensions`. `Stunt`, `StuntReference<T>` and `StuntBuilder` are content files compiled
   into consumers, so only the guide documents them.
+  For site builds, `src/Directory.targets` runs `docs/filter-api.ps1` on the extracted metadata
+  to exclude types marked `[EditorBrowsable(EditorBrowsableState.Never)]` and their members.
 - `docs/css/stunts.scss` holds the palette, taken from the logo: .NET purple and the violet-to-teal
   gradient of `docs/images/hero.jpg`. It overrides the theme's `--lunet-*` variables for both modes,
   and repaints the Bootstrap colors the theme compiles in (buttons, focus rings, pills).
