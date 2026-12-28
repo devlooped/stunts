@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.0.0-rc.6](https://github.com/devlooped/stunts/tree/v1.0.0-rc.6) (2026-12-28)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.5...v1.0.0-rc.6)
+
+:bug: Fixed bugs:
+
+- Resolve enum dependencies from MSBuild references when copying friend assemblies [\#474](https://github.com/devlooped/stunts/pull/474) (@kzu)
+- Keep generated registration helpers local to each friend assembly [\#473](https://github.com/devlooped/stunts/pull/473) (@kzu)
+
 ## [v1.0.0-rc.5](https://github.com/devlooped/stunts/tree/v1.0.0-rc.5) (2026-12-28)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.4...v1.0.0-rc.5)
