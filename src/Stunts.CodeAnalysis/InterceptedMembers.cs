@@ -120,7 +120,8 @@ static class InterceptedMembers
         _ => false,
     };
 
-    static bool Accessible(ISymbol member, IAssemblySymbol assembly)
+    // A stunt derives from the declaring class, so friend access also permits private protected overrides.
+    internal static bool Accessible(ISymbol member, IAssemblySymbol assembly)
     {
         switch (member.DeclaredAccessibility)
         {
@@ -129,9 +130,8 @@ static class InterceptedMembers
             case Accessibility.ProtectedOrInternal:
                 return true;
             case Accessibility.Internal:
-                return member.ContainingAssembly.GivesAccessTo(assembly);
             case Accessibility.ProtectedAndInternal:
-                return SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, assembly);
+                return member.ContainingAssembly.GivesAccessTo(assembly);
             default:
                 return false;
         }

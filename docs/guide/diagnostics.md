@@ -15,13 +15,13 @@ the stunt, at build time.
 | <a id="st003"></a>`ST003` | Error | Invalid sealed base type | A sealed class can't be derived from. Use an interface it implements. |
 | <a id="st004"></a>`ST004` | Error | Invalid enum base type | Enums can't be proxied. |
 | <a id="st005"></a>`ST005` | | Reserved | Not reported. It was the error for pointer signatures, which are supported now (see `ST009`), and the id is not reused. |
-| <a id="st006"></a>`ST006` | Error | Invalid base type | The class needs a public or protected constructor. |
+| <a id="st006"></a>`ST006` | Error | Invalid base type | The generated subclass needs an accessible constructor. For an internal constructor, check [project internals](generation.md#internal-types-and-members). |
 | <a id="st007"></a>`ST007` | Error | Invalid generator attribute | The configured generator attribute isn't in the compilation. |
 | <a id="st008"></a>`ST008` | Error | Containing type is not partial | A private or protected nested type is proxied from inside its containing type: make that type `partial`. |
 | <a id="st009"></a>`ST009` | Error | Ref structs and pointers require compile-time stunts | Enable compile-time stunts. The `Stunts` package sets `AllowUnsafeBlocks` to `true`: a project that sets it to `false` gets this error too. |
 | <a id="st010"></a>`ST010` | Error | Delegate type combined with other types | A delegate stunt has the delegate as its only type argument. |
 | <a id="st011"></a>`ST011` | Warning | Compile-time stunts are disabled or not supported | Install Stunts.DynamicProxy for run-time stunts. Always the case for Visual Basic. Only reported to projects that reference Stunts or Stunts.DynamicProxy themselves. |
-| <a id="st012"></a>`ST012` | Error | Interface member is inaccessible | An abstract interface member (an internal setter of another assembly, for example) can't be implemented here. |
+| <a id="st012"></a>`ST012` | Error | Interface member is inaccessible | The stunt cannot implement an abstract interface member. For an internal setter, check [project internals](generation.md#internal-types-and-members). |
 | <a id="st013"></a>`ST013` | Error | Unsupported CLR signature | `TypedReference`, `ArgIterator` and `RuntimeArgumentHandle` can't go through the pipeline, and neither can a ref struct or pointer returned by reference (`ref Span<int>`): return it by value. |
 | <a id="st014"></a>`ST014` | Warning | Native AOT requires compile-time stunts | Set `EnableCompileTimeStunts` to `true`. See [Native AOT](aot.md). |
 | <a id="st015"></a>`ST015` | Warning | Stunt member requires dynamic code | See the alternatives in [Native AOT](aot.md#warnings). |

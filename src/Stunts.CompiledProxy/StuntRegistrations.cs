@@ -663,15 +663,6 @@ namespace Stunts
             return true;
         }
 
-        static bool ScaffoldEmits(IMethodSymbol constructor, Compilation compilation)
-            => constructor.DeclaredAccessibility switch
-            {
-                Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal => true,
-                Accessibility.Internal => constructor.ContainingAssembly.GivesAccessTo(compilation.Assembly),
-                Accessibility.ProtectedAndInternal => SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, compilation.Assembly),
-                _ => false,
-            };
-
         // Binding a delegate to an Invoke method with a pointer in its signature needs an unsafe context.
         static bool HasUnsafeInvoke(ITypeSymbol type)
         {
@@ -722,7 +713,7 @@ namespace Stunts
                 var accessibility = constructor.DeclaredAccessibility;
                 if (symbol == null)
                 {
-                    if (!ScaffoldEmits(constructor, compilation))
+                    if (!InterceptedMembers.Accessible(constructor, compilation.Assembly))
                         continue;
 
                     // The scaffold republishes a callable base constructor as public when every

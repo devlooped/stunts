@@ -10,6 +10,7 @@
   <Project Path="Dynamic/Dynamic.csproj" />
   <Project Path="DynamicOnly/DynamicOnly.csproj" />
   <Project Path="Extensions/Extensions.csproj" />
+  <Project Path="Internals/Internals.csproj" />
   <Project Path="Library/Library.csproj" />
   <Project Path="Static/Static.csproj" />
   <Project Path="Transitive.Basic/Transitive.Basic.vbproj" />

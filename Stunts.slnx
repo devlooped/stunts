@@ -29,6 +29,7 @@
   </Folder>
   <Project Path="src/ManualStunts/ManualStunts.csproj" />
   <Project Path="src/Pack/Pack.msbuildproj" Type="13b669be-bb05-4ddf-9536-439f39a36129" />
+  <Project Path="src/Stunts.Build/Stunts.Build.csproj" />
   <Project Path="src/Stunts.CodeAnalysis/Stunts.CodeAnalysis.csproj" />
   <Project Path="src/Stunts.CodeFixes/Stunts.CodeFixes.csproj" />
   <Project Path="src/Stunts.DependencyInjection/Stunts.DependencyInjection.csproj" />

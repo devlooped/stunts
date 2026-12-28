@@ -395,13 +395,18 @@ not supported (or unwanted), install the `Stunts.DynamicProxy` package, which sw
 
 The package sets `EnableCompileTimeStunts=false` for you and brings in `Stunts`, so it is the only reference needed.
 Projects that reference `Stunts`, can't use compile-time stunts and don't reference `Stunts.DynamicProxy` get a build warning (`ST011`).
-Projects that only get Stunts from another package (such as a library built on it) are left alone.
+Projects that only get Stunts from another package (such as a library built on it) skip this warning.
 Visual Basic projects only support run-time stunts, so they always need `Stunts.DynamicProxy`.
 
 Compile-time stunts support optional parameters, inherited generic constraints, long signatures,
 `init`-only accessors, default values of structs with `required` members, and `ref`/`out` arguments alongside spans
 and other ref structs. Ref-struct ones need .NET 9 and
 C# 13 or later.
+
+By default, C# projects using compile-time stunts can use internal types and members from
+direct project references without changing the referenced projects. This applies to handwritten
+code too and works with Native AOT. Set `StuntsProjectInternals` to `false` to opt out or select
+assemblies with [`StuntsAccessInternals`](docs/guide/generation.md#internal-types-and-members).
 
 Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard
 .NET `.gitignore` already excludes. A later build reuses a stunt as long as the types it implements
@@ -411,11 +416,10 @@ consumed by several test projects is generated once. Set `StuntsCacheDir` to use
 or `<EnableStuntsCache>false</EnableStuntsCache>` to always regenerate.
 
 Unsupported targets produce diagnostics at the factory call: `ST012` identifies inaccessible
-abstract interface members (such as an internal setter from another assembly, which C# cannot
-implement), while `ST013` identifies signatures the behavior pipeline cannot represent: those
-using `TypedReference`, `ArgIterator`, or `RuntimeArgumentHandle`, and those returning a ref
-struct or pointer by reference (`ref Span<int>`). Internal interface members remain supported
-when accessible through the same assembly or `InternalsVisibleTo`.
+abstract interface members (such as an internal setter in a non-friend assembly), while `ST013`
+identifies signatures the behavior pipeline cannot represent. These include `TypedReference`,
+`ArgIterator`, `RuntimeArgumentHandle`, and by-reference returns of ref structs or pointers
+(`ref Span<int>`).
 
 Generated members preserve `ref` returns and aliased arguments on direct calls and with a single
 `TargetBehavior`. Other behaviors can supply their own `Ref<T>` storage. See

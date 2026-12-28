@@ -153,6 +153,34 @@ namespace Stunts.UnitTests
             Assert.DoesNotContain(Marker, Stunt(Generate(consumer, "FriendTests", core).Compilation, "ICalculatorStunt"));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void BothEmittersImplementFriendMembers(bool syntaxPipeline)
+        {
+            var core = Library("Core", """
+                [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FriendTests")]
+                internal abstract class Counter
+                {
+                    private protected Counter() { }
+                    private protected abstract int Read();
+                    internal abstract int Value { get; set; }
+                    public abstract int Count { get; internal set; }
+                }
+                """);
+            var generator = new StuntGenerator();
+            if (syntaxPipeline)
+                generator = generator.WithProcessor(new NoopProcessor());
+
+            var (diagnostics, compilation) = Generate(
+                "using Stunts; public static class Test { public static object Create() => Stunt.Of<Counter>(); }",
+                "FriendTests", core, generator: generator);
+
+            Assert.Empty(diagnostics);
+            var result = compilation.Emit(new MemoryStream());
+            Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+        }
+
         [Fact]
         public void RegistersCachedNestedAndDelegateStunts()
         {

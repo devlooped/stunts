@@ -66,6 +66,8 @@
     <PackageVersion Include="Microsoft.Build" Version="18.13.1" />
     <PackageVersion Include="Microsoft.Build.Tasks.Core" Version="18.13.1" />
     <PackageVersion Include="Microsoft.Build.Locator" Version="1.11.2" />
+    <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="18.13.1" />
+    <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <PackageVersion Include="MSBuild.StructuredLogger" Version="2.3.269" />
   </ItemGroup>
   

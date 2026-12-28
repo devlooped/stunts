@@ -6,7 +6,9 @@ title: Native AOT
 
 Compile-time stunts support Native AOT on .NET 8 and later. Interfaces, classes, delegates,
 additional interfaces, constructor interception, default interface members and closed generic
-types are supported.
+types are supported. This includes [internal types and members](generation.md#internal-types-and-members)
+of direct project references. Native AOT uses the original referenced assemblies without
+requiring an `InternalsVisibleTo` declaration.
 
 ```xml
 <PropertyGroup>
