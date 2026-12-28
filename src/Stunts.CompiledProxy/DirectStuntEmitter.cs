@@ -364,7 +364,7 @@ namespace Stunts
                 var constructors = new List<IMethodSymbol>();
                 foreach (var ctor in effectiveBase.InstanceConstructors)
                 {
-                    if (ctor.MethodKind == MethodKind.Constructor && !ctor.IsStatic && Accessible(ctor, assembly))
+                    if (ctor.MethodKind == MethodKind.Constructor && !ctor.IsStatic && InterceptedMembers.Accessible(ctor, assembly))
                         constructors.Add(ctor);
                 }
 
@@ -511,7 +511,7 @@ namespace Stunts
             }
             else if (member is IPropertySymbol property)
             {
-                EmitPropertyAttributes(sb, "        ", property, stuntAssembly: assembly, assembly);
+                EmitPropertyAttributes(sb, "        ", property, assembly);
                 if (property.IsIndexer && property.MetadataName != "Item" && explicitInterface == null)
                     sb.Append("        [global::System.Runtime.CompilerServices.IndexerNameAttribute(")
                         .Append(SymbolDisplay.FormatLiteral(property.MetadataName, true)).Append(")]\n");
@@ -953,7 +953,7 @@ namespace Stunts
                 return false;
             if (!member.IsAbstract && !member.IsVirtual && !member.IsOverride)
                 return false;
-            if (!Accessible(member, assembly))
+            if (!InterceptedMembers.Accessible(member, assembly))
                 return false;
             if (member is IMethodSymbol method)
                 return method.MethodKind == MethodKind.Ordinary && method.CanBeReferencedByName;
@@ -1026,17 +1026,8 @@ namespace Stunts
             return true;
         }
 
-        static bool Accessible(ISymbol member, IAssemblySymbol assembly)
-            => member.DeclaredAccessibility switch
-            {
-                Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal => true,
-                Accessibility.Internal => member.ContainingAssembly.GivesAccessTo(assembly),
-                Accessibility.ProtectedAndInternal => SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, assembly),
-                _ => false,
-            };
-
         static bool ImplementableAccessor(IMethodSymbol accessor, IAssemblySymbol assembly)
-            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || Accessible(accessor, assembly);
+            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || InterceptedMembers.Accessible(accessor, assembly);
 
         static bool IsPublicType(ITypeSymbol type) => type switch
         {
@@ -1312,10 +1303,10 @@ namespace Stunts
             }
         }
 
-        static void EmitPropertyAttributes(StringBuilder sb, string indent, IPropertySymbol property, IAssemblySymbol stuntAssembly, IAssemblySymbol assembly)
+        static void EmitPropertyAttributes(StringBuilder sb, string indent, IPropertySymbol property, IAssemblySymbol assembly)
         {
             EmitMemberAttributes(sb, indent, property, AttributeTargets.Property, assembly, includeInherited: true);
-            if (property.GetMethod != null && Accessible(property.GetMethod, stuntAssembly))
+            if (property.GetMethod != null && InterceptedMembers.Accessible(property.GetMethod, assembly))
                 EmitReturnAttributes(sb, indent, property.GetMethod, assembly);
         }
 
@@ -3652,7 +3643,7 @@ namespace Stunts
                 var isHeldProp = !property.IsIndexer && holder != HolderKind.None;
                 var returnsByRef = getter != null && (getter.ReturnsByRef || getter.ReturnsByRefReadonly);
 
-                EmitPropertyAttributes(sb, indent, property, assembly, assembly);
+                EmitPropertyAttributes(sb, indent, property, assembly);
                 if (property.IsIndexer && property.MetadataName != "Item" && explicitInterface == null)
                     sb.Append(indent).Append("[global::System.Runtime.CompilerServices.IndexerNameAttribute(")
                         .Append(SymbolDisplay.FormatLiteral(property.MetadataName, true)).Append(")]\n");

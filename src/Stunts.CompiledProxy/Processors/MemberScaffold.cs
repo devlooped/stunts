@@ -235,7 +235,7 @@ namespace Stunts.Processors
             {
                 if (constructor.MethodKind != MethodKind.Constructor || constructor.IsStatic)
                     continue;
-                if (!Accessible(constructor, symbol))
+                if (!InterceptedMembers.Accessible(constructor, symbol.ContainingAssembly))
                     continue;
 
                 var parameters = constructor.Parameters.Select(parameter => Parameter(parameter, symbol.ContainingAssembly, languageVersion)).ToArray();
@@ -262,23 +262,6 @@ namespace Stunts.Processors
             _ => true,
         };
 
-        static bool Accessible(IMethodSymbol method, INamedTypeSymbol? stunt)
-        {
-            switch (method.DeclaredAccessibility)
-            {
-                case Accessibility.Public:
-                case Accessibility.Protected:
-                case Accessibility.ProtectedOrInternal:
-                    return true;
-                case Accessibility.Internal:
-                    return stunt != null && method.ContainingAssembly.GivesAccessTo(stunt.ContainingAssembly);
-                case Accessibility.ProtectedAndInternal:
-                    return stunt != null && SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, stunt.ContainingAssembly);
-                default:
-                    return false;
-            }
-        }
-
         // A null receiver throws NotImplementedException. Otherwise, the member proceeds to 
         // base (overrides) or to the default instance (default interface implementations).
         static MemberDeclarationSyntax Stub(ISymbol member, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? defaultInstance = null, INamedTypeSymbol? stunt = null, IAssemblySymbol? assembly = null, LanguageVersion languageVersion = LanguageVersion.Default)
@@ -289,7 +272,7 @@ namespace Stunts.Processors
             if (member is IMethodSymbol method)
                 declaration = Method(method, isOverride, explicitInterface, receiver, assembly, languageVersion);
             else if (member is IPropertySymbol property)
-                declaration = property.IsIndexer ? Indexer(property, isOverride, explicitInterface, receiver, stunt, assembly, languageVersion) : Property(property, isOverride, explicitInterface, receiver, stunt, assembly);
+                declaration = property.IsIndexer ? Indexer(property, isOverride, explicitInterface, receiver, assembly, languageVersion) : Property(property, isOverride, explicitInterface, receiver, assembly);
             else
                 declaration = Event((IEventSymbol)member, isOverride, explicitInterface, defaultInstance, assembly);
 
@@ -336,24 +319,24 @@ namespace Stunts.Processors
             return Annotate(declaration, method.ReturnType);
         }
 
-        static PropertyDeclarationSyntax Property(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, INamedTypeSymbol? stunt, IAssemblySymbol assembly)
+        static PropertyDeclarationSyntax Property(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, IAssemblySymbol assembly)
         {
             var declaration = PropertyDeclaration(ReturnType(property.Type, property.GetMethod), IdentifierToken(property.Name))
-                .WithAttributeLists(MemberAttributes(property, property.GetMethod, stunt, assembly))
+                .WithAttributeLists(MemberAttributes(property, property.GetMethod, assembly))
                 .WithModifiers(Modifiers(property, isOverride, explicitInterface != null, assembly))
-                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, stunt, assembly))));
+                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, assembly))));
             if (explicitInterface != null)
                 declaration = declaration.WithExplicitInterfaceSpecifier(ExplicitInterfaceSpecifier(ParseName(explicitInterface.ToDisplayString(TypeFormat))));
             return Annotate(declaration, property.Type);
         }
 
-        static IndexerDeclarationSyntax Indexer(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, INamedTypeSymbol? stunt, IAssemblySymbol assembly, LanguageVersion languageVersion)
+        static IndexerDeclarationSyntax Indexer(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, IAssemblySymbol assembly, LanguageVersion languageVersion)
         {
             var declaration = IndexerDeclaration(ReturnType(property.Type, property.GetMethod))
-                .WithAttributeLists(MemberAttributes(property, property.GetMethod, stunt, assembly))
+                .WithAttributeLists(MemberAttributes(property, property.GetMethod, assembly))
                 .WithModifiers(Modifiers(property, isOverride, explicitInterface != null, assembly))
                 .WithParameterList(BracketedParameterList(SeparatedList(property.Parameters.Select(parameter => Parameter(parameter, assembly, languageVersion)))))
-                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, stunt, assembly))));
+                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, assembly))));
             if (property.MetadataName != "Item" && explicitInterface == null)
                 declaration = declaration.AddAttributeLists(AttributeList(SingletonSeparatedList(
                     Attribute(ParseName("global::System.Runtime.CompilerServices.IndexerNameAttribute"))
@@ -397,17 +380,17 @@ namespace Stunts.Processors
         }
 
         // Property and event attributes are not visible on an override. Accessor methods are.
-        static SyntaxList<AttributeListSyntax> MemberAttributes(IPropertySymbol property, IMethodSymbol? getter, INamedTypeSymbol? stunt, IAssemblySymbol assembly)
+        static SyntaxList<AttributeListSyntax> MemberAttributes(IPropertySymbol property, IMethodSymbol? getter, IAssemblySymbol assembly)
         {
             var lists = AttributeReplication.Replicate(property, AttributeTargets.Property, assembly, includeInherited: true);
-            if (getter != null && Accessible(getter, stunt))
+            if (getter != null && InterceptedMembers.Accessible(getter, assembly))
                 lists = lists.AddRange(AttributeReplication.ReplicateReturn(getter, assembly));
             return lists;
         }
 
-        static IEnumerable<AccessorDeclarationSyntax> Accessors(IPropertySymbol property, bool isOverride, ExpressionSyntax? receiver, INamedTypeSymbol? stunt, IAssemblySymbol assembly)
+        static IEnumerable<AccessorDeclarationSyntax> Accessors(IPropertySymbol property, bool isOverride, ExpressionSyntax? receiver, IAssemblySymbol assembly)
         {
-            if (property.GetMethod != null && ImplementableAccessor(property.GetMethod, stunt))
+            if (property.GetMethod != null && ImplementableAccessor(property.GetMethod, assembly))
             {
                 ExpressionSyntax value = receiver != null
                     ? Proceed(receiver, property.IsIndexer
@@ -423,7 +406,7 @@ namespace Stunts.Processors
                     .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
             }
 
-            if (property.SetMethod != null && ImplementableAccessor(property.SetMethod, stunt))
+            if (property.SetMethod != null && ImplementableAccessor(property.SetMethod, assembly))
             {
                 ExpressionSyntax value = receiver != null
                     ? Proceed(receiver, property.IsIndexer
@@ -440,8 +423,8 @@ namespace Stunts.Processors
             }
         }
 
-        static bool ImplementableAccessor(IMethodSymbol accessor, INamedTypeSymbol? stunt)
-            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || Accessible(accessor, stunt);
+        static bool ImplementableAccessor(IMethodSymbol accessor, IAssemblySymbol assembly)
+            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || InterceptedMembers.Accessible(accessor, assembly);
 
         static SyntaxTokenList NarrowedModifiers(ISymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
         {

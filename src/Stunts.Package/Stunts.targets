@@ -6,7 +6,34 @@
     <!-- Visual Basic only supports run-time stunts (Stunts.DynamicProxy). -->
     <EnableCompileTimeStunts Condition="'$(Language)' == 'VB'">false</EnableCompileTimeStunts>
     <EnableCompileTimeStunts Condition="'$(EnableCompileTimeStunts)' == '' AND '$(SourceGeneratorSupported)' == 'true'">true</EnableCompileTimeStunts>
+    <StuntsProjectInternals Condition="'$(StuntsProjectInternals)' == ''">true</StuntsProjectInternals>
   </PropertyGroup>
+
+  <UsingTask TaskName="Stunts.Build.PrepareInternals" AssemblyFile="$(MSBuildThisFileDirectory)..\..\tools\msbuild\Stunts.Build.dll" />
+
+  <!-- Include the generated file in the compile dependency cache so toggling access off
+       also rebuilds the consumer. Keep runtime and publish references unchanged. -->
+  <Target Name="PrepareStuntsInternals" BeforeTargets="_GenerateCompileDependencyCache;CoreCompile"
+          DependsOnTargets="FindReferenceAssembliesForReferences"
+          Condition="'$(EnableCompileTimeStunts)' == 'true' AND '$(Language)' == 'C#' AND
+                     (('$(StuntsProjectInternals)' == 'true' AND '@(ProjectReference)' != '') OR '@(StuntsAccessInternals)' != '')">
+    <ItemGroup Condition="'$(StuntsProjectInternals)' == 'true'">
+      <_StuntsProjects Include="@(ProjectReference)" Exclude="@(_TransitiveProjectReferences)" />
+    </ItemGroup>
+    <PrepareInternals AssemblyName="$(AssemblyName)" IntermediateDirectory="$(IntermediateOutputPath)stunts"
+                      Projects="@(_StuntsProjects)" Assemblies="@(StuntsAccessInternals)"
+                      References="@(ReferencePathWithRefAssemblies)">
+      <Output TaskParameter="Originals" ItemName="_StuntsOriginals" />
+      <Output TaskParameter="Friends" ItemName="_StuntsFriends" />
+      <Output TaskParameter="Source" ItemName="_StuntsInternalsSource" />
+    </PrepareInternals>
+    <ItemGroup>
+      <ReferencePathWithRefAssemblies Remove="@(_StuntsOriginals)" />
+      <ReferencePathWithRefAssemblies Include="@(_StuntsFriends)" />
+      <Compile Include="@(_StuntsInternalsSource)" Visible="false" />
+      <FileWrites Include="@(_StuntsFriends);@(_StuntsInternalsSource)" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup Condition="'$(EnableCompileTimeStunts)' == 'true'">
     <CompilerVisibleProperty Include="DebugSourceGenerators" />

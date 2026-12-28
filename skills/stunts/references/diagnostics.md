@@ -7,13 +7,13 @@
 | `ST003` | Error | Invalid sealed base type. Proxy an interface the sealed class implements instead. |
 | `ST004` | Error | Invalid enum base type. Enums cannot be proxied. |
 | `ST005` | Reserved | Not reported (legacy pointer diagnostic; pointers are supported under `AllowUnsafeBlocks`). |
-| `ST006` | Error | Invalid base type. Class requires an accessible `public` or `protected` constructor. |
+| `ST006` | Error | Invalid base type. The generated subclass needs an accessible constructor. For internal constructors, check `StuntsProjectInternals` and `StuntsAccessInternals`. |
 | `ST007` | Error | Invalid generator attribute. Configured custom generator attribute is missing from the compilation. |
 | `ST008` | Error | Containing type is not `partial`. Make enclosing type `partial` when proxying a private/protected nested type from within it (code fix available). |
 | `ST009` | Error | Ref structs and pointers require compile-time stunts and `AllowUnsafeBlocks=true`. |
 | `ST010` | Error | Delegate type combined with other types. Pass the delegate as the sole type argument. |
 | `ST011` | Warning | Compile-time stunts are disabled or unsupported (e.g., VB). Install `Stunts.DynamicProxy`. |
-| `ST012` | Error | Interface member is inaccessible (e.g., external `internal` setter). Cannot be implemented outside same/friend assembly. |
+| `ST012` | Error | For an inaccessible internal interface member, check `StuntsProjectInternals`, `StuntsAccessInternals` or `InternalsVisibleTo`. |
 | `ST013` | Error | Unsupported CLR signature (`TypedReference`, `ArgIterator`, `RuntimeArgumentHandle`, or `ref` return of ref struct/pointer). Return ref structs by value. |
 | `ST014` | Warning | Native AOT requires compile-time stunts (`EnableCompileTimeStunts=true`; remove `Stunts.DynamicProxy`). |
 | `ST015` | Warning | Member requires dynamic code in AOT: generic intercepted method (use closed non-generic members) or `IQueryable` default (register typed `DefaultValueProvider` factory). |

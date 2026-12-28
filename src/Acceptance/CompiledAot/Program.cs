@@ -13,6 +13,20 @@ var recording = new RecordingBehavior();
 var builder = new StuntBuilder().AddBehavior(recording).AddBehavior(new DefaultValueBehavior());
 var sample = builder.Build<ISample, IDisposable>();
 Check(sample.Add(1, 2) == 0, "Interface interception");
+
+// No InternalsVisibleTo in the referenced project. Calls from its original code must reach the overrides.
+var counter = Stunt.For<Contracts.Counter>()
+    .AddBehavior((call, next) => call.MethodBase.Name switch
+    {
+        nameof(Contracts.Counter.Read) => call.CreateValueReturn(40),
+        "get_Value" => call.CreateValueReturn(2),
+        "Offset" => call.CreateValueReturn(0),
+        _ => next(call)
+    }).ToObject();
+Check(counter.Total() == 42, "Internal virtual method and property");
+var internalCounter = builder.Build<Contracts.ICounter>();
+internalCounter.Count = 1;
+Check(internalCounter.Read() == 0 && internalCounter.Count == 0, "Internal interface and setter");
 sample.Split(out var number, out var names);
 Check(number == 0 && names.Length == 0, "Output defaults");
 Check(await sample.Load() == 0, "Task<int> defaults");

@@ -36,8 +36,66 @@ through the pipeline (`StructRef<T>`, `SpanRef<T>`, `ReadOnlySpanRef<T>`) are in
 
 What can't be proxied is reported at the call or the `[assembly: Stunt<T>]` attribute that asks
 for it: see [Diagnostics](diagnostics.md).
-Internal interface members are supported when the stunt is in the same assembly, or in a friend
-assembly through `InternalsVisibleTo`.
+
+### Internal types and members
+
+A C# test project using compile-time stunts can access internal types and members in its
+direct project references by default. The referenced projects need no changes.
+
+Suppose `MyLibrary` defines an internal class with an internal virtual method.
+
+```csharp
+namespace MyLibrary;
+
+internal class Counter
+{
+    internal virtual int Read() => -1;
+    public int Total() => Read() + 2;
+}
+```
+
+With a `ProjectReference` to `MyLibrary`, the test can create a stunt of `Counter`.
+The call to `Read()` inside the original `Total()` reaches the generated override.
+
+```csharp
+using MyLibrary;
+using Stunts;
+using Xunit;
+
+var stunt = Stunt.For<Counter>();
+stunt.AddBehavior((call, next) => call.MethodBase.Name == nameof(Counter.Read)
+    ? call.CreateValueReturn(40)
+    : next(call));
+
+Counter counter = stunt.ToObject();
+Assert.Equal(42, counter.Total());
+```
+
+Access applies to **all code in the consuming assembly**, including handwritten code.
+It also applies when the project receives Stunts through another package. Automatic access
+excludes transitive project references and NuGet packages. Run-time proxies keep their
+usual visibility rules.
+
+Set `StuntsProjectInternals` to `false` in the consuming project to disable automatic access.
+Existing `InternalsVisibleTo` declarations still apply. Each `StuntsAccessInternals` item
+selects a referenced assembly by name without the file extension, regardless of the switch.
+The following configuration requests access only to `MyLibrary`.
+
+```xml
+<PropertyGroup>
+  <StuntsProjectInternals>false</StuntsProjectInternals>
+</PropertyGroup>
+<ItemGroup>
+  <StuntsAccessInternals Include="MyLibrary" />
+</ItemGroup>
+```
+
+The build adds `InternalsVisibleTo` to a compiler-only copy under `obj/` and generates
+`IgnoresAccessChecksTo` in the consumer. Execution and Native AOT publishing use the original
+library. Build the referenced project once if your editor cannot yet resolve its internal
+types. For a package, the compile asset must contain the internal metadata you need.
+See [name conflicts between a library and its tests](compatibility.md#a-library-and-its-tests)
+if both projects use Stunts.
 
 ### Preserving references
 
@@ -64,6 +122,7 @@ used by several test projects is generated once.
 | --- | --- |
 | `EnableCompileTimeStunts` | `true` by default on C#; `false` on Visual Basic or when `Stunts.DynamicProxy` is installed. |
 | `StuntsDynamicProxy` | Set to `true` by `Stunts.DynamicProxy` so run-time proxy projects do not trigger `ST011`. |
+| `StuntsProjectInternals` | `true` by default. Gives the whole compilation access to [internals of direct project references](#internal-types-and-members). |
 | `StuntsCacheDir` | Another folder for the generation cache. |
 | `EnableStuntsCache` | `false` generates every stunt on every build. |
 | `EmitCompilerGeneratedFiles` | `true` writes generated `.cs` files to `obj/` (pretty-printed). |

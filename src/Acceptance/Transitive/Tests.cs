@@ -11,15 +11,25 @@ namespace Transitive
             => Assert.Null(typeof(Tests).Assembly.GetType("Stunts.Stunt"));
 
         [Fact]
+        public void OnlyExplicitInternalsAreEnabled()
+        {
+            Assert.Equal(-1, new Contracts.Counter().Read());
+            var access = Assert.Single(typeof(Tests).Assembly.CustomAttributes,
+                attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IgnoresAccessChecksToAttribute");
+            Assert.Equal("InternalContracts", access.ConstructorArguments[0].Value);
+        }
+
+        [Fact]
         public void LibraryCreatesItsStunts()
             => Assert.Equal(0, Calculators.Create().Add(1, 2));
 
         [Fact]
         public void GenericWrapperClosesHere()
         {
-            IDictionary<string, int> lookup = Calculators.Lookup<int>();
+            IDictionary<string, Contracts.Counter> lookup = Calculators.Lookup<Contracts.Counter>();
 
-            Assert.Equal(0, lookup.Count);
+            Assert.False(lookup.TryGetValue("missing", out var counter));
+            Assert.Null(counter);
             Assert.Same(typeof(Tests).Assembly, lookup.GetType().Assembly);
         }
     }

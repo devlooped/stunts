@@ -652,9 +652,25 @@ DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi
 without the SDK. `src/Acceptance` covers them from the packed packages: `Transitive` (C#),
 `Transitive.Basic` and `Transitive.FSharp` reference `Library` (multi-targeted, with a generic
 wrapper the C# project closes) with `ST011` as an error, and `DynamicOnly` and `Dynamic.Basic`
-reference `Stunts.DynamicProxy` alone. A library and its test project that both reference Stunts,
-with `InternalsVisibleTo` from the library, get `CS0436` for `Stunt`, `StuntReference<T>`,
-`StuntBuilder` and the stunts both generate: the compiler picks the types of the test project.
+reference `Stunts.DynamicProxy` alone. A library and its test project that both reference Stunts
+can get `CS0436` for the content types and stunts both generate when the test project has
+friend access. The compiler picks the types of the test project.
+
+### Project internals
+
+For C# with compile-time stunts, `StuntsProjectInternals` defaults to true even when Stunts
+arrives transitively. `PrepareStuntsInternals` selects direct project references, excluding
+`_TransitiveProjectReferences`. `StuntsAccessInternals` items select additional assembly names
+independently of the switch. This affects the entire consumer compilation.
+
+`Stunts.Build` and Mono.Cecil ship under `tools/msbuild`. Before the compile dependency cache
+is computed, the task substitutes compiler-only copies in `ReferencePathWithRefAssemblies`.
+It reads each implementation via `OriginalPath` because reference assemblies can omit internals,
+adds `InternalsVisibleTo` for the consumer and reuses the copy under `obj` by consumer and MVID.
+The generated `IgnoresAccessChecksTo` attributes let the consumer run against the original
+assemblies, including Native AOT. `InterceptedMembers.Accessible` keeps the analyzers, both
+emitters and constructor registration in agreement about friend access. `CompiledAot` and
+`Transitive` exercise default and explicit access to the signed `Internals` project.
 
 ## Generator execution
 

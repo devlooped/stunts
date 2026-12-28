@@ -108,10 +108,11 @@ every release, so the compiler tells the releases apart.
 
 ## A library and its tests
 
-A library and its test project that both reference Stunts, with `InternalsVisibleTo` from the
-library to the tests, get warning `CS0436`: each compiles its own internal `Stunt` class and its own
-stunts, and the test project sees both. The build works, and the test project uses its own types.
-Silence the warning in the test project:
+When a library and its tests both reference Stunts, each compiles its own internal `Stunt` class
+and stunts. The test project can see both sets through [project internals](generation.md#internal-types-and-members)
+or an explicit `InternalsVisibleTo`. If this triggers `CS0436`, the compiler uses the local types.
+Set `StuntsProjectInternals` to `false` if the tests do not need automatic access, or silence the
+warning in the test project:
 
 ```xml
 <PropertyGroup>

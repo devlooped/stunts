@@ -104,6 +104,7 @@ Target framework: `net10.0` (Native AOT compatible). Recommended outer-to-inner 
   - Use `Ref.Create<T>()` instead of `Ref.Create(Type, object?)`.
   - Ref-struct signatures require `.NET 9+`, `C# 13+` (`ST023`), and `AllowUnsafeBlocks=true` (`ST009`, enabled by `Stunts`).
   - Set `<PublishAot>true</PublishAot>` or `<IsAotCompatible>true</IsAotCompatible>` to surface `ST014` (runtime proxy fallback) and `ST015` (generic intercepted methods / `IQueryable` defaults).
+- C# compile-time stunts and handwritten code can access internals of direct project references by default, including under Native AOT. Set `StuntsProjectInternals=false` to opt out. Use `<StuntsAccessInternals Include="AssemblyName" />` to select specific assemblies independently.
 - **Useful MSBuild properties:** `EnableCompileTimeStunts` (`true` on C# unless `Stunts.DynamicProxy` is installed), `StuntsCacheDir`, `EnableStuntsCache`, `EmitCompilerGeneratedFiles`, `SkipCompilerExecution`, `DebugStuntGenerator`. Set `STUNTS_PROFILE=<path>` to log generator timings and cache hits/misses.
 
 ## Reference Guides

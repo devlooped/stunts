@@ -203,7 +203,7 @@ public static class INamedTypeSymbolExtensions
             if (stunt.FindImplementationForInterfaceMember(accessor) is not IMethodSymbol implementation ||
                 !MappedToBase(stunt, implementation) ||
                 implementation.IsSealed || (!implementation.IsVirtual && !implementation.IsAbstract && !implementation.IsOverride) ||
-                !Accessible(implementation, stunt))
+                !InterceptedMembers.Accessible(implementation, stunt.ContainingAssembly))
                 return false;
         }
 
@@ -255,31 +255,12 @@ public static class INamedTypeSymbolExtensions
             return false;
         if (!member.IsAbstract && !member.IsVirtual && !member.IsOverride)
             return false;
-        if (!Accessible(member, stunt))
+        if (!InterceptedMembers.Accessible(member, stunt.ContainingAssembly))
             return false;
 
         if (member is IMethodSymbol method)
             return method.MethodKind == MethodKind.Ordinary && method.CanBeReferencedByName;
         return member is IPropertySymbol || member is IEventSymbol;
-    }
-
-    // The stunt derives from the member's type, in this compilation's assembly.
-    // Internal includes InternalsVisibleTo; private protected does not.
-    static bool Accessible(ISymbol member, INamedTypeSymbol stunt)
-    {
-        switch (member.DeclaredAccessibility)
-        {
-            case Accessibility.Public:
-            case Accessibility.Protected:
-            case Accessibility.ProtectedOrInternal:
-                return true;
-            case Accessibility.Internal:
-                return member.ContainingAssembly.GivesAccessTo(stunt.ContainingAssembly);
-            case Accessibility.ProtectedAndInternal:
-                return SymbolEqualityComparer.Default.Equals(member.ContainingAssembly, stunt.ContainingAssembly);
-            default:
-                return false;
-        }
     }
 
     static void RemoveOverridden(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)

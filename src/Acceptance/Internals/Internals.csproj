@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <IsTestProject>false</IsTestProject>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <AssemblyName>InternalContracts</AssemblyName>
+  </PropertyGroup>
+</Project>

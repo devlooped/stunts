@@ -18,6 +18,7 @@
     <PackageReference Include="Stunts.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" VersionOverride="8.0.0" />
     <PackageReference Include="Stunts" />
+    <ProjectReference Include="..\Internals\Internals.csproj" />
   </ItemGroup>
 
 </Project>
