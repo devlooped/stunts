@@ -1036,15 +1036,7 @@ namespace Stunts
             };
 
         static bool ImplementableAccessor(IMethodSymbol accessor, IAssemblySymbol assembly)
-            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || OverridableAccessor(accessor, assembly);
-
-        static bool OverridableAccessor(IMethodSymbol accessor, IAssemblySymbol assembly)
-            => accessor.DeclaredAccessibility switch
-            {
-                Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal => true,
-                Accessibility.Internal or Accessibility.ProtectedAndInternal => SymbolEqualityComparer.Default.Equals(accessor.ContainingAssembly, assembly),
-                _ => false,
-            };
+            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || Accessible(accessor, assembly);
 
         static bool IsPublicType(ITypeSymbol type) => type switch
         {
@@ -1323,7 +1315,7 @@ namespace Stunts
         static void EmitPropertyAttributes(StringBuilder sb, string indent, IPropertySymbol property, IAssemblySymbol stuntAssembly, IAssemblySymbol assembly)
         {
             EmitMemberAttributes(sb, indent, property, AttributeTargets.Property, assembly, includeInherited: true);
-            if (property.GetMethod != null && OverridableAccessor(property.GetMethod, stuntAssembly))
+            if (property.GetMethod != null && Accessible(property.GetMethod, stuntAssembly))
                 EmitReturnAttributes(sb, indent, property.GetMethod, assembly);
         }
 

@@ -262,18 +262,18 @@ namespace Stunts.Processors
             _ => true,
         };
 
-        static bool Accessible(IMethodSymbol constructor, INamedTypeSymbol stunt)
+        static bool Accessible(IMethodSymbol method, INamedTypeSymbol? stunt)
         {
-            switch (constructor.DeclaredAccessibility)
+            switch (method.DeclaredAccessibility)
             {
                 case Accessibility.Public:
                 case Accessibility.Protected:
                 case Accessibility.ProtectedOrInternal:
                     return true;
                 case Accessibility.Internal:
-                    return constructor.ContainingAssembly.GivesAccessTo(stunt.ContainingAssembly);
+                    return stunt != null && method.ContainingAssembly.GivesAccessTo(stunt.ContainingAssembly);
                 case Accessibility.ProtectedAndInternal:
-                    return SymbolEqualityComparer.Default.Equals(constructor.ContainingAssembly, stunt.ContainingAssembly);
+                    return stunt != null && SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, stunt.ContainingAssembly);
                 default:
                     return false;
             }
@@ -400,7 +400,7 @@ namespace Stunts.Processors
         static SyntaxList<AttributeListSyntax> MemberAttributes(IPropertySymbol property, IMethodSymbol? getter, INamedTypeSymbol? stunt, IAssemblySymbol assembly)
         {
             var lists = AttributeReplication.Replicate(property, AttributeTargets.Property, assembly, includeInherited: true);
-            if (getter != null && OverridableAccessor(getter, stunt))
+            if (getter != null && Accessible(getter, stunt))
                 lists = lists.AddRange(AttributeReplication.ReplicateReturn(getter, assembly));
             return lists;
         }
@@ -441,25 +441,7 @@ namespace Stunts.Processors
         }
 
         static bool ImplementableAccessor(IMethodSymbol accessor, INamedTypeSymbol? stunt)
-            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || OverridableAccessor(accessor, stunt);
-
-        // An override cannot widen an accessor (CS0507). Private, and internal or
-        // private protected from another assembly, are not part of the override.
-        static bool OverridableAccessor(IMethodSymbol accessor, INamedTypeSymbol? stunt)
-        {
-            switch (accessor.DeclaredAccessibility)
-            {
-                case Accessibility.Public:
-                case Accessibility.Protected:
-                case Accessibility.ProtectedOrInternal:
-                    return true;
-                case Accessibility.Internal:
-                case Accessibility.ProtectedAndInternal:
-                    return stunt != null && SymbolEqualityComparer.Default.Equals(accessor.ContainingAssembly, stunt.ContainingAssembly);
-                default:
-                    return false;
-            }
-        }
+            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || Accessible(accessor, stunt);
 
         static SyntaxTokenList NarrowedModifiers(ISymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
         {

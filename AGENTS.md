@@ -995,8 +995,9 @@ depends on Unsafe for these checks. A behavior may supply a `Ref<T>` for a ref r
 forwarding the return through an object-valued invoker cannot preserve the reference.
 
 `MemberScaffold` preserves optional defaults, escaped identifiers, indexer metadata names,
-and inherited override constraints. External `protected internal` overrides become
-`protected`; constructor signatures exposing protected nested types remain protected.
+and inherited override constraints. Both emitters honor `InternalsVisibleTo` for internal
+virtual properties and individual accessors. Without internal access, `protected internal`
+overrides become `protected`. Constructor signatures exposing protected nested types remain protected.
 Attribute replication must not introduce inaccessible type references or invalid constants.
 
 A property or event that shares its name with another member of another kind (a property `Count`
