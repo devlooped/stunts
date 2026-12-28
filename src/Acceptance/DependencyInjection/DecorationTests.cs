@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.Metrics;
 using System.Linq;
 using System.Threading.Tasks;
+using Library;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -54,6 +55,16 @@ public class ClassOrders
 
 public class DecorationTests
 {
+    [Fact]
+    public void FriendAssembliesRegisterTheirOwnStunts()
+    {
+        Assert.Equal(Castle.Core.Logging.LoggerLevel.Warn, Calculators.GetLevel());
+        Assert.Same(typeof(Calculators).Assembly, Calculators.Create().GetType().Assembly);
+        var assembly = typeof(IExplicit).Assembly;
+        var local = new CompiledStuntFactory().CreateStunt(assembly, typeof(IExplicit), [], []);
+        Assert.Same(assembly, local.GetType().Assembly);
+    }
+
     [Fact]
     public void ResolvesAndScopesExtensionBehaviors()
     {
