@@ -1,5 +1,23 @@
 # Changelog
 
+## [v1.0.0-rc.5](https://github.com/devlooped/stunts/tree/v1.0.0-rc.5) (2026-12-28)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.4...v1.0.0-rc.5)
+
+:sparkles: Implemented enhancements:
+
+- Enable internal access to direct project references for compile-time stunts [\#471](https://github.com/devlooped/stunts/pull/471) (@kzu)
+
+:bug: Fixed bugs:
+
+- Preserve internal virtual property accessors for friend assemblies [\#469](https://github.com/devlooped/stunts/pull/469) (@kzu)
+
+:twisted_rightwards_arrows: Merged:
+
+- docs: Exclude EditorBrowsable\(Never\) members from the API reference [\#467](https://github.com/devlooped/stunts/pull/467) (@kzu)
+- docs: Exclude EditorBrowsable\(Never\) types from the API reference [\#466](https://github.com/devlooped/stunts/pull/466) (@kzu)
+- Isolate StuntCache tests that mutate shared state [\#465](https://github.com/devlooped/stunts/pull/465) (@kzu)
+
 ## [v1.0.0-rc.4](https://github.com/devlooped/stunts/tree/v1.0.0-rc.4) (2026-12-22)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.3...v1.0.0-rc.4)
