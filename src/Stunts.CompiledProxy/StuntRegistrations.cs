@@ -342,9 +342,15 @@ namespace Stunts
                     .Append("using __MO = global::System.Runtime.CompilerServices.MethodImplOptions;\n");
             }
 
+            // A friend assembly can expose the same generator's helper to the typeof below.
+            // Before C# 11, distinguish the helpers by assembly instead of file scope.
+            var fileLocal = ((CSharpParseOptions)context.ParseOptions).LanguageVersion >= LanguageVersion.CSharp11;
+            if (!fileLocal)
+                className += "_" + NamingConvention.Hash(assemblyName);
+
             code.Append("namespace Stunts.Generated\n")
                 .Append("{\n")
-                .Append("    static partial class ").Append(className).Append('\n')
+                .Append(fileLocal ? "    file static class " : "    static class ").Append(className).Append('\n')
                 .Append("    {\n");
 
             if (hasSelf)

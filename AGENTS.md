@@ -924,9 +924,12 @@ attribute tells them apart: `StuntClosure.GeneratorName` is its full name.
 - A generator with its own attribute appends `StuntClosure.GeneratedSuffix`
   (`_Moq_MockGeneratorAttribute`) to the names it emits besides its stunts: `StuntRegistrations`,
   `StuntDefinitions` and the forwarders (`__RegisterStunt_Moq_MockGeneratorAttribute_{n}`). The
-  names of the default generator have no suffix. `StuntClosure.DefinitionsTypeName` is therefore an
+  default generator omits the generator suffix. `StuntClosure.DefinitionsTypeName` is therefore an
   instance member, so analyzers read the definitions of their own generator attribute.
-- It passes its name as the first argument of `CompiledStuntFactory.Register`. The registry key is
+- The registration class is file-local on C# 11 and later. On C# 9 and 10 its name ends in a
+  stable hash of the assembly name. Both keep the initializer's `typeof` unambiguous when the
+  same generator runs in a friend assembly. The hint name and public definitions stay unchanged.
+- A custom generator passes its name as the first argument of `CompiledStuntFactory.Register`. The registry key is
   the generator name and the set of types, so a stunt and a mock of the same types coexist in one
   assembly. Its runtime creates them with `new CompiledStuntFactory(typeof(MockGeneratorAttribute))`.
 - The `ModuleInitializerAttribute` polyfill is a partial class without attributes, so the
