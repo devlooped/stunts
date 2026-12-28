@@ -166,7 +166,7 @@ namespace Stunts.CodeAnalysis
         }
 
         // FNV-1a: string.GetHashCode is randomized per process, and names must be stable across builds.
-        static string Hash(string value)
+        internal static string Hash(string value)
         {
             var hash = 2166136261;
             foreach (var c in value)

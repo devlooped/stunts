@@ -57,10 +57,13 @@ and it stays part of the source contract. Nothing promises that it throws when u
 
 ## Generated names
 
-The stunt types follow a stable naming convention, and so do `Stunts.Generated.StuntRegistrations`
-and `Stunts.Generated.StuntDefinitions`. When two stunt types would get the same name, both get a
-hash suffix: that exact name is not part of the promise, and `StuntNaming` predicts the names that
-don't collide only.
+The stunt types and `Stunts.Generated.StuntDefinitions` follow a stable naming convention.
+When two stunt types would get the same name, both get a hash suffix. The compatibility
+promise and the names predicted by `StuntNaming` cover only names that don't collide.
+
+Each assembly has its own `Stunts.Generated.StuntRegistrations` helper so friend assemblies
+can use the same generator. The helper is file-local on C# 11 and later. On C# 9 and 10 its
+name includes a stable hash of the assembly name.
 
 ## The base of StuntGeneratorAttribute
 

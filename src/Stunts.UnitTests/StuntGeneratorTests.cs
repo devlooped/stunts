@@ -369,6 +369,45 @@ public static class Test { }");
             }
         }
 
+        [Theory]
+        [InlineData(LanguageVersion.CSharp9)]
+        [InlineData(LanguageVersion.CSharp11)]
+        public void SameGeneratorRegistersInBothFriendAssemblies(LanguageVersion version)
+        {
+            Compilation Generate(string name, Type contract, params MetadataReference[] references)
+            {
+                var friend = references.Length == 0
+                    ? $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"FakeConsumer.{version}\")]"
+                    : "";
+                var (diagnostics, compilation) = GetGeneratedOutput($$"""
+                    {{friend}}
+                    internal static class {{name}}
+                    {
+                        [Stunts.UnitTests.FakeGenerator]
+                        static T Make<T>() => throw new System.NotSupportedException();
+                        public static object Create() => Make<{{contract.FullName}}>();
+                    }
+                    """, test: name + "." + version, languageVersion: version, references: references,
+                    generators: new[] { FakeGenerator }, includeStuntApi: false);
+                Assert.Empty(diagnostics);
+                compilation = compilation.WithOptions(compilation.Options.WithGeneralDiagnosticOption(ReportDiagnostic.Error));
+                Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+                return compilation;
+            }
+
+            var library = Generate("FakeLibrary", typeof(IDisposable));
+            using var stream = new MemoryStream();
+            library.Emit(stream).AssertSuccess();
+            var image = stream.ToArray();
+            var compilation = Generate("FakeConsumer", typeof(IFormattable), MetadataReference.CreateFromImage(image));
+
+            var factory = new CompiledStuntFactory(typeof(FakeGeneratorAttribute));
+            var first = Assembly.Load(image);
+            var second = compilation.Emit(false);
+            Assert.Same(first, factory.CreateStunt(first, typeof(IDisposable), [], []).GetType().Assembly);
+            Assert.Same(second, factory.CreateStunt(second, typeof(IFormattable), [], []).GetType().Assembly);
+        }
+
         [Fact]
         public void ModuleInitializerPolyfillsOfTwoGeneratorsMerge()
         {
@@ -1607,7 +1646,8 @@ public class BaseTypeInternalCtor
         }
 
         static (ImmutableArray<Diagnostic>, Compilation) GetGeneratedOutput(string source, string[] additionalSources = null, [CallerMemberName] string? test = null, string aotProperty = null, bool aotEnabled = true,
-            LanguageVersion languageVersion = LanguageVersion.Latest, MetadataReference[] references = null, ISourceGenerator[] generators = null)
+            LanguageVersion languageVersion = LanguageVersion.Latest, MetadataReference[] references = null, ISourceGenerator[] generators = null,
+            bool includeStuntApi = true)
         {
             var libs = new HashSet<string>(File.ReadAllLines("lib.txt"), StringComparer.OrdinalIgnoreCase)
                 .Distinct(FileNameEqualityComparer.Default)
@@ -1628,9 +1668,11 @@ public class BaseTypeInternalCtor
                     options: parseOptions,
                     path: $"AdditionalSource{index}.cs",
                     encoding: Encoding.UTF8))
-                .Concat(new[]
+                .Append(CSharpSyntaxTree.ParseText(source, options: parseOptions, path: test + ".cs", encoding: Encoding.UTF8));
+
+            if (includeStuntApi)
+                sources = sources.Concat(new[]
                 {
-                    CSharpSyntaxTree.ParseText(source, options: parseOptions, path: test + ".cs", encoding: Encoding.UTF8),
                     CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.cs"), options: parseOptions, path: "Stunt.cs", encoding: Encoding.UTF8),
                     CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.StaticFactory.cs"), options: parseOptions, path: "Stunt.StaticFactory.cs", encoding: Encoding.UTF8),
                 });
