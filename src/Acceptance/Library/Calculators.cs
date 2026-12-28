@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Castle.Core.Logging;
 using Stunts;
 
 namespace Library
@@ -10,6 +11,8 @@ namespace Library
 
     public static class Calculators
     {
+        internal static LoggerLevel GetLevel(LoggerLevel level = LoggerLevel.Warn) => level;
+
         public static ICalculator Create()
             => Stunt.For<ICalculator>().AddBehavior(new DefaultValueBehavior()).ToObject();
 

@@ -31,6 +31,8 @@ public sealed class PrepareInternals : Task
         var friends = new List<ITaskItem>();
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var directory = Path.Combine(IntermediateDirectory, AssemblyName);
+        using var resolver = new ReferenceResolver(References);
+        var reader = new ReaderParameters { AssemblyResolver = resolver };
 
         foreach (var reference in References)
         {
@@ -38,11 +40,7 @@ public sealed class PrepareInternals : Task
                 !assemblies.Contains(reference.GetMetadata("Filename")))
                 continue;
 
-            // SDK reference assemblies can omit internal members. OriginalPath points to
-            // the implementation when FindReferenceAssembliesForReferences substituted a ref.
-            var path = reference.GetMetadata("OriginalPath");
-            if (path.Length == 0)
-                path = reference.ItemSpec;
+            var path = ImplementationPath(reference);
 
             // The project may not have built yet during a design-time build.
             if (!File.Exists(path))
@@ -50,7 +48,7 @@ public sealed class PrepareInternals : Task
 
             try
             {
-                using var module = ModuleDefinition.ReadModule(path);
+                using var module = ModuleDefinition.ReadModule(path, reader);
                 if (module.Assembly == null)
                     continue;
 
@@ -98,6 +96,54 @@ public sealed class PrepareInternals : Task
         Originals = originals.ToArray();
         Friends = friends.ToArray();
         return !Log.HasLoggedErrors;
+    }
+
+    // SDK reference assemblies can omit internal members. OriginalPath points to
+    // the implementation when FindReferenceAssembliesForReferences substituted a ref.
+    static string ImplementationPath(ITaskItem reference)
+        => reference.GetMetadata("OriginalPath") is { Length: > 0 } path ? path : reference.ItemSpec;
+
+    // Writing a constant can require the underlying type of an enum in another assembly.
+    // Use the consumer's resolved references, including packages absent from the project output.
+    sealed class ReferenceResolver(ITaskItem[] references) : DefaultAssemblyResolver
+    {
+        public override AssemblyDefinition Resolve(AssemblyNameReference name, ReaderParameters parameters)
+        {
+            ITaskItem? match = null;
+            var prefix = name.Name + ",";
+            foreach (var reference in references)
+            {
+                var identity = reference.GetMetadata("FusionName");
+                if (identity.Length == 0)
+                {
+                    if (string.Equals(reference.GetMetadata("Filename"), name.Name, StringComparison.OrdinalIgnoreCase))
+                        match ??= reference;
+                    continue;
+                }
+
+                if (!identity.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (string.Equals(identity, name.FullName, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = reference;
+                    break;
+                }
+
+                // MSBuild can unify versions, but a different public key or culture is a different dependency.
+                var candidate = AssemblyNameReference.Parse(identity);
+                if (string.Equals(candidate.Culture, name.Culture, StringComparison.OrdinalIgnoreCase) &&
+                    candidate.PublicKeyToken.SequenceEqual(name.PublicKeyToken))
+                    match = reference;
+            }
+
+            if (match == null)
+                return base.Resolve(name, parameters);
+
+            parameters.AssemblyResolver = this;
+            var path = ImplementationPath(match);
+            return AssemblyDefinition.ReadAssembly(File.Exists(path) ? path : match.ItemSpec, parameters);
+        }
     }
 
     void WriteFriend(ModuleDefinition module, string output)

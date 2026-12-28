@@ -667,6 +667,9 @@ independently of the switch. This affects the entire consumer compilation.
 is computed, the task substitutes compiler-only copies in `ReferencePathWithRefAssemblies`.
 It reads each implementation via `OriginalPath` because reference assemblies can omit internals,
 adds `InternalsVisibleTo` for the consumer and reuses the copy under `obj` by consumer and MVID.
+When writing an optional enum constant, Cecil resolves its type from the consumer's full
+`ReferencePathWithRefAssemblies` list. The `DependencyInjection` acceptance project references
+`Library` with a default from Castle.Core, which is absent from the library output.
 The generated `IgnoresAccessChecksTo` attributes let the consumer run against the original
 assemblies, including Native AOT. `InterceptedMembers.Accessible` keeps the analyzers, both
 emitters and constructor registration in agreement about friend access. `CompiledAot` and
