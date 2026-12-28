@@ -1226,12 +1226,64 @@ namespace Stunts.UnitTests
                 }));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void OverridesInternalPropertyAccessorsOnlyForFriends(bool syntaxPipeline)
+        {
+            var options = ParseOptions();
+            var consumer = CreateCompilation("Friend", options, CSharpSyntaxTree.ParseText("""
+                using Stunts;
+                public static class Test { public static Widget Create() => Stunt.Of<Widget>(); }
+                """, options, path: "Test.cs", encoding: Encoding.UTF8));
+            var source = CSharpSyntaxTree.ParseText("""
+                [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Friend")]
+                public class Widget
+                {
+                    internal virtual int Offset => -2;
+                    internal virtual int Count { get; set; }
+                    public virtual int Value { get; internal set; }
+                }
+                """, options, path: "Library.cs", encoding: Encoding.UTF8);
+            var library = CSharpCompilation.Create("Library", new[] { source }, consumer.References, consumer.Options);
+            using var stream = new MemoryStream();
+            library.Emit(stream).AssertSuccess();
+            consumer = consumer.AddReferences(MetadataReference.CreateFromImage(stream.ToArray()));
+
+            INamedTypeSymbol Generate(CSharpCompilation compilation)
+                => GenerateConsumer(compilation, options, syntaxPipeline).GetTypeByMetadataName("Stunts.WidgetStunt")!;
+
+            var friend = Generate(consumer);
+            var offset = Assert.Single(friend.GetMembers("Offset").OfType<IPropertySymbol>());
+            Assert.True(offset.GetMethod?.IsOverride);
+            var count = Assert.Single(friend.GetMembers("Count").OfType<IPropertySymbol>());
+            Assert.True(count.GetMethod?.IsOverride);
+            Assert.True(count.SetMethod?.IsOverride);
+            var value = Assert.Single(friend.GetMembers("Value").OfType<IPropertySymbol>());
+            Assert.True(value.GetMethod?.IsOverride);
+            Assert.Equal(Accessibility.Internal, value.SetMethod?.DeclaredAccessibility);
+
+            var other = Generate(consumer.WithAssemblyName("Other"));
+            Assert.Empty(other.GetMembers("Offset"));
+            Assert.Empty(other.GetMembers("Count"));
+            var readOnly = Assert.Single(other.GetMembers("Value").OfType<IPropertySymbol>());
+            Assert.True(readOnly.GetMethod?.IsOverride);
+            Assert.Null(readOnly.SetMethod);
+        }
+
         static T RunConsumer<T>(bool syntaxPipeline, string source, Action<Compilation>? inspect = null)
         {
             var options = ParseOptions();
             var tree = CSharpSyntaxTree.ParseText("using System;\nusing Stunts;\n" + source,
                 options, path: "Consumer.cs", encoding: Encoding.UTF8);
             var compilation = CreateCompilation("Consumer_" + Guid.NewGuid().ToString("N"), options, tree);
+            var updated = GenerateConsumer(compilation, options, syntaxPipeline);
+            inspect?.Invoke(updated);
+            return (T)updated.Emit(false).GetType("Runner")!.GetMethod("Run")!.Invoke(null, null)!;
+        }
+
+        static Compilation GenerateConsumer(CSharpCompilation compilation, CSharpParseOptions options, bool syntaxPipeline)
+        {
             var generator = new StuntGenerator();
             if (syntaxPipeline)
                 generator = generator.WithProcessor(new NoopProcessor());
@@ -1244,8 +1296,7 @@ namespace Stunts.UnitTests
 
             Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
             Assert.Empty(updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-            inspect?.Invoke(updated);
-            return (T)updated.Emit(false).GetType("Runner")!.GetMethod("Run")!.Invoke(null, null)!;
+            return updated;
         }
 
         [Fact]
