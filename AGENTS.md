@@ -1184,7 +1184,10 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
   whose members are all excluded).
   `docs/.lunet/layouts/_default.api-dotnet-member.sbn-md` adds a `Package` line (mapped from
   `api.dotnet.packages` in `docs/config.scriban`, linking to NuGet) to the Definition section of
-  every API type and member page.
+  every API type and member page. It also adds to the Extensions section of a class, struct or interface
+  the extension members of generic types, base types and implemented interfaces, which Lunet misses. It
+  looks for them in the namespaces named like the projects of `api.dotnet` (all the extension classes
+  are in `Stunts`). Extensions whose receiver is a type parameter (`AddBehavior<TStunt>`) are not listed.
 - `docs/css/stunts.scss` holds the palette, taken from the logo: .NET purple and the violet-to-teal
   gradient of `docs/images/hero.jpg`. It overrides the theme's `--lunet-*` variables for both modes,
   and repaints the Bootstrap colors the theme compiles in (buttons, focus rings, pills).
