@@ -328,7 +328,7 @@ public static class INamedTypeSymbolExtensions
         return true;
     }
 
-    static ISymbol? Overridden(ISymbol member)
+    internal static ISymbol? Overridden(ISymbol member)
     {
         if (member is IMethodSymbol method)
             return method.OverriddenMethod;

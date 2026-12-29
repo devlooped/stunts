@@ -964,13 +964,7 @@ namespace Stunts
         {
             foreach (var member in type.GetMembers())
             {
-                var overridden = member switch
-                {
-                    IMethodSymbol m => (ISymbol?)m.OverriddenMethod,
-                    IPropertySymbol p => p.OverriddenProperty,
-                    IEventSymbol e => e.OverriddenEvent,
-                    _ => null,
-                };
+                var overridden = INamedTypeSymbolExtensions.Overridden(member);
                 if (overridden != null && active.Remove(overridden) &&
                     byName.TryGetValue(overridden.Name, out var list))
                     list.Remove(overridden);
@@ -1287,7 +1281,7 @@ namespace Stunts
 
         static void EmitMemberAttributes(StringBuilder sb, string indent, ISymbol symbol, AttributeTargets target, IAssemblySymbol assembly, bool includeInherited)
         {
-            foreach (var attr in symbol.GetAttributes())
+            foreach (var attr in AttributeReplication.MemberAttributes(symbol))
             {
                 if (TryFormatAttribute(attr, symbol, target, assembly, includeInherited, targetPrefix: null, out var text))
                     sb.Append(indent).Append(text).Append('\n');
@@ -1953,13 +1947,14 @@ namespace Stunts
 
                 if (aotRegistrations.Count > 0)
                 {
+                    var warnings = RegistrationWarnings.ForDefaults(aotTypes);
                     sb.Append(mIndent).Append("[CompilerGenerated]\n")
                         .Append(mIndent).Append("static ").Append(shortName).Append("()\n")
-                        .Append(mIndent).Append("{\n");
+                        .Append(mIndent).Append("{\n").Append(warnings.Disable);
                     var sIndent = mIndent + "    ";
                     for (var i = 0; i < aotRegistrations.Count; i++)
                         sb.Append(sIndent).Append(aotRegistrations[i]).Append('\n');
-                    sb.Append(mIndent).Append("}\n");
+                    sb.Append(mIndent).Append("}\n").Append(warnings.Restore);
                 }
 
                 sb.Append(indent).Append("}\n");
@@ -2159,16 +2154,6 @@ namespace Stunts
                 => singleDirectContract
                     ? "this.pipeline.DirectTarget"
                     : "this.pipeline.GetDirectTarget(typeof(" + contractType + "))";
-
-            static bool HasObsoleteAttribute(ISymbol symbol)
-            {
-                foreach (var attr in symbol.GetAttributes())
-                {
-                    if (attr.AttributeClass is { Name: "ObsoleteAttribute" } cls && IsNamespace(cls.ContainingNamespace, "System"))
-                        return true;
-                }
-                return false;
-            }
 
             string BuildCompactRefOutBody(IMethodSymbol method, ITypeSymbol? returnType, string callReceiverAndMethod)
             {
@@ -2620,12 +2605,12 @@ namespace Stunts
                     }
                     : null;
 
-                var compactEligibleBase = !isOverride
-                    ? receiver == null && !inaccessible
-                    : defaultInstance == null && !method.IsImplicitlyDeclared && method.MethodKind == MethodKind.Ordinary && !HasObsoleteAttribute(method);
+                // Keep obsolete calls inside the attributed member, outside the shared forwarding switch.
+                var compactEligibleBase = useCompactDispatch && AttributeReplication.ObsoleteAttribute(method) == null &&
+                    (!isOverride ? receiver == null && !inaccessible :
+                        defaultInstance == null && !method.IsImplicitlyDeclared && method.MethodKind == MethodKind.Ordinary);
 
-                var canCompact = useCompactDispatch &&
-                    compactEligibleBase &&
+                var canCompact = compactEligibleBase &&
                     explicitInterface == null &&
                     method.TypeParameters.Length == 0 &&
                     !returnsByRef &&
@@ -2636,9 +2621,8 @@ namespace Stunts
                     forwardType != null &&
                     IsUniqueClrName(method.Name);
 
-                var canCompactRefOut = useCompactDispatch &&
+                var canCompactRefOut = compactEligibleBase &&
                     canUseCompactRefOut &&
-                    compactEligibleBase &&
                     explicitInterface == null &&
                     method.TypeParameters.Length == 0 &&
                     !returnsByRef &&
@@ -3809,6 +3793,7 @@ namespace Stunts
                     !isOverride &&
                     explicitInterface == null &&
                     receiver == null &&
+                    AttributeReplication.ObsoleteAttribute(property) == null &&
                     !property.IsIndexer &&
                     !isHeldProp &&
                     !isUnsafe &&

@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Stunts.CodeAnalysis;
 using static Microsoft.CodeAnalysis.CSharp.SyntaxFactory;
 
 namespace Stunts.Processors
@@ -64,10 +65,37 @@ namespace Stunts.Processors
             "System.Runtime.InteropServices.TypeIdentifierAttribute",
         };
 
+        public static ImmutableArray<AttributeData> MemberAttributes(ISymbol symbol)
+        {
+            var attributes = symbol.GetAttributes();
+            if (!symbol.IsOverride || FindObsolete(attributes) != null)
+                return attributes;
+
+            // C# checks the original virtual member even when an intermediate
+            // override omitted its Obsolete attribute (CS0672).
+            while (INamedTypeSymbolExtensions.Overridden(symbol) is ISymbol parent)
+                symbol = parent;
+            return FindObsolete(symbol.GetAttributes()) is AttributeData obsolete ? attributes.Add(obsolete) : attributes;
+        }
+
+        public static AttributeData? ObsoleteAttribute(ISymbol symbol) => FindObsolete(MemberAttributes(symbol));
+
+        static AttributeData? FindObsolete(ImmutableArray<AttributeData> attributes)
+        {
+            foreach (var attribute in attributes)
+            {
+                if (attribute.AttributeClass is { Name: "ObsoleteAttribute", ContainingType: null } type &&
+                    type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+                    return attribute;
+            }
+
+            return null;
+        }
+
         public static SyntaxList<AttributeListSyntax> Replicate(ISymbol symbol, AttributeTargets target, IAssemblySymbol assembly, bool includeInherited)
         {
             var lists = new List<AttributeListSyntax>();
-            foreach (var attribute in symbol.GetAttributes())
+            foreach (var attribute in MemberAttributes(symbol))
             {
                 if (Replicate(attribute, symbol, target, assembly, includeInherited, targetKind: null) is AttributeListSyntax list)
                     lists.Add(list);

@@ -163,7 +163,7 @@ namespace Stunts.Processors
             if (registrations.Count > 0)
                 updated = updated.AddMembers(ConstructorDeclaration(declaration.Identifier)
                     .WithModifiers(TokenList(Token(SyntaxKind.StaticKeyword)))
-                    .WithBody(Block(registrations)));
+                    .WithBody(RegistrationWarnings.ForDefaults(types).ApplyTo(Block(registrations))));
             if (usesQueryable)
                 updated = updated.WithAdditionalAnnotations(new SyntaxAnnotation("Stunts.AotQueryable"));
             return unit.ReplaceNode(declaration, updated);

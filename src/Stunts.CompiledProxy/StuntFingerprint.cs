@@ -326,6 +326,8 @@ namespace Stunts
                         break;
                     case INamedTypeSymbol named:
                         builder.Append("|arity ").Append(named.Arity).Append(Flag(named.IsGenericType)).Append(Flag(named.IsUnboundGenericType)).Append(Flag(named.IsFileLocal));
+                        if (RegistrationWarnings.WarningId(AttributeReplication.ObsoleteAttribute(named)) is string warning)
+                            builder.Append("|obsolete ").Append(warning);
                         var typeArgs = named.TypeArguments;
                         for (var i = 0; i < typeArgs.Length; i++)
                             builder.Append("|argument ").Append(Reference(typeArgs[i]));

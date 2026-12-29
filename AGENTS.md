@@ -833,6 +833,14 @@ Factory selection must preserve user registrations, `DefaultValueProvider.Unregi
 and virtual provider fallbacks. Static constructors do not count as available instance constructors
 during generation.
 
+`RegistrationWarnings` scopes obsolete warning IDs to each stunt's constructor registrations
+and to the static constructor that registers defaults. Both emitters use the warning ID from
+`ObsoleteAttribute` or the C# default (`CS0612` or `CS0618`). `StuntFingerprint` includes that ID
+for referenced types. Constructors marked obsolete as errors remain unregistered.
+Both emitters copy the original virtual member's `ObsoleteAttribute` if an override omitted it
+(`CS0672`). The direct emitter keeps forwarding calls to obsolete methods and properties inside
+the attributed member, since a shared dispatch helper would warn again.
+
 `PublishAot`, `IsAotCompatible`, and `EnableAotAnalyzer` are compiler-visible properties.
 `ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts. `ST015`
 warns about queryable defaults and dispatch that calls `MakeGenericMethod` after fixups.
