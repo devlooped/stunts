@@ -84,17 +84,8 @@ public class ProxyAssemblyTests
 
         Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "Contract")));
 
-        foreach (var generator in new[] { new StuntGenerator(), new StuntGenerator().WithProcessor(new NoopProcessor()) })
-        {
-            CSharpGeneratorDriver.Create(new[] { generator.AsSourceGenerator() }, parseOptions: ParseOptions)
-                .RunGeneratorsAndUpdateCompilation(consumer, out var updated, out _);
-            Assert.Empty(updated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-
-            var stunt = Type(updated, "Stunts.ContractStunt");
-            Assert.Equal(expected, stunt.GetMembers().OfType<IMethodSymbol>()
-                .Where(method => method.IsOverride && !IsObjectMember(method.Name))
-                .Select(Describe).OrderBy(x => x, StringComparer.Ordinal));
-        }
+        foreach (var overrides in CompiledOverrides(consumer, "Contract"))
+            Assert.Equal(expected, overrides);
     }
 
     [Theory]
@@ -107,14 +98,7 @@ public class ProxyAssemblyTests
         var expected = Expected(internals);
 
         Assert.Equal(expected, Methods(ProxyAssembly.DynamicProxy, Type(library, "Contract")));
-
-        var contract = Assembly.Load(Emit(library)).GetType("Contract", true)!;
-        var proxy = new DynamicStuntFactory().CreateStunt(GetType().Assembly, contract, System.Type.EmptyTypes, Array.Empty<object>());
-        Assert.Equal(expected, proxy.GetType()
-            .GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .Where(method => method.GetBaseDefinition().DeclaringType!.IsAssignableFrom(contract) && !IsObjectMember(method.Name))
-            .Select(method => $"{method.Name}({string.Join(",", method.GetParameters().Select(parameter => parameter.ParameterType.Name))})")
-            .OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal(expected, DynamicOverrides(library, "Contract"));
     }
 
     [Fact]
@@ -205,12 +189,215 @@ public class ProxyAssemblyTests
     public void SkipsPropertiesWithoutAnAccessibleAccessor()
     {
         var consumer = Consumer("""
-            public class A { public virtual int Value { get; internal set; } }
-            public class B : A { public override int Value { internal set { } } }
+            public class A { public virtual int Value { get; internal set; } internal virtual int Internal { get; set; } }
+            public class B : A { public override int Value { internal set { } } internal override int Internal { get => 1; } }
+            """);
+        var proxy = ProxyAssembly.Compiled(consumer.Assembly);
+
+        // The override declares only the setter, which is inaccessible, and inherits the getter.
+        var property = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(proxy.GetOverridableMembers(Type(consumer, "B"))));
+        Assert.Equal("Value", property.Name);
+        Assert.Null(property.GetMethod);
+        Assert.Equal("A", proxy.GetOverridableGetter(property)!.ContainingType.Name);
+        Assert.Null(proxy.GetOverridableSetter(property));
+    }
+
+    // Every way a class can override one accessor of a property and inherit the other.
+    const string Partials = """
+        public class A<TValue>
+        {
+            public virtual TValue Getter { get; set; }
+            public virtual TValue Setter { get; set; }
+            public virtual TValue Twice { get; set; }
+            public virtual int Init { get; init; }
+            public virtual int ProtectedSetter { get; protected set; }
+            public virtual int ProtectedGetter { protected get; set; }
+            public virtual int PrivateSetter { get; private set; }
+            public virtual int InternalSetter { get; internal set; }
+            public virtual int InternalGetter { internal get; set; }
+            protected internal virtual int ProtectedInternal { get; set; }
+            protected internal virtual int Mixed { get; protected set; }
+            public virtual int Sealed { get; set; }
+            public virtual int Hidden { get; set; }
+            public virtual int this[int index] { get => index; set { } }
+            public virtual int this[string index] { get => 0; set { } }
+        }
+
+        public class B : A<string>
+        {
+            public override string Getter { get => ""; }
+            public override string Setter { set { } }
+            public override string Twice { get => ""; }
+            public override int Init { get => 1; }
+            public override int ProtectedSetter { get => 1; }
+            public override int ProtectedGetter { set { } }
+            public override int PrivateSetter { get => 1; }
+            public override int InternalSetter { get => 1; }
+            public override int InternalGetter { set { } }
+            protected internal override int ProtectedInternal { get => 1; }
+            protected internal override int Mixed { get => 1; }
+            public sealed override int Sealed { get => 1; }
+            public new virtual int Hidden { get => 1; }
+            public override int this[int index] { get => 1; }
+            public override int this[string index] { set { } }
+        }
+
+        public class C : B
+        {
+            public override string Twice { get => ""; }
+        }
+        """;
+
+    static readonly string[] PartialAccessors =
+    {
+        "get_Getter()", "set_Getter(String)", "get_Setter()", "set_Setter(String)", "get_Twice()", "set_Twice(String)",
+        "get_Init()", "set_Init(Int32)", "get_ProtectedSetter()", "set_ProtectedSetter(Int32)",
+        "get_ProtectedGetter()", "set_ProtectedGetter(Int32)", "get_PrivateSetter()", "get_InternalSetter()", "set_InternalGetter(Int32)",
+        "get_ProtectedInternal()", "set_ProtectedInternal(Int32)", "get_Mixed()", "set_Mixed(Int32)", "get_Hidden()",
+        "get_Item(Int32)", "set_Item(Int32,Int32)", "get_Item(String)", "set_Item(String,Int32)",
+    };
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(Friend, true)]
+    public void CompiledStuntsOverrideInheritedAccessors(string friends, bool internals)
+    {
+        var consumer = Consumer(friends + Partials, "[assembly: Stunts.Stunt<C>]");
+        var expected = PartialAccessors
+            .Concat(internals ? new[] { "set_InternalSetter(Int32)", "get_InternalGetter()" } : Array.Empty<string>())
+            .OrderBy(x => x, StringComparer.Ordinal);
+
+        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "C")));
+        foreach (var overrides in CompiledOverrides(consumer, "C"))
+            Assert.Equal(expected, overrides);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData(Castle, true)]
+    public void DynamicProxyOverridesInheritedAccessors(string friends, bool internals)
+    {
+        var library = Library(friends + Partials);
+        var expected = PartialAccessors
+            .Concat(internals ? new[] { "set_InternalSetter(Int32)", "get_InternalGetter()" } : Array.Empty<string>())
+            .OrderBy(x => x, StringComparer.Ordinal);
+
+        Assert.Equal(expected, Methods(ProxyAssembly.DynamicProxy, Type(library, "C")));
+        // Castle overrides slots, so it also reaches the setter of the hidden property, which C# cannot name.
+        Assert.Equal(expected.Append("set_Hidden(Int32)").OrderBy(x => x, StringComparer.Ordinal), DynamicOverrides(library, "C"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FindsTheClosestDeclarationOfAnAccessor(bool metadata)
+    {
+        var compilation = metadata ? Consumer(Partials) : Library(Partials);
+        var proxy = ProxyAssembly.Compiled(compilation.Assembly);
+        var contract = Type(compilation, "B");
+
+        (string?, string?) Declaring(INamedTypeSymbol type, string name)
+        {
+            var property = type.GetMembers(name).OfType<IPropertySymbol>().Single();
+            return (proxy.GetOverridableGetter(property)?.ContainingType.ToDisplayString(),
+                proxy.GetOverridableSetter(property)?.ContainingType.ToDisplayString());
+        }
+
+        Assert.Equal(("B", "A<string>"), Declaring(contract, "Getter"));
+        Assert.Equal(("A<string>", "B"), Declaring(contract, "Setter"));
+        Assert.Equal(("C", "A<string>"), Declaring(Type(compilation, "C"), "Twice"));
+        Assert.Equal(("B", null), Declaring(contract, "PrivateSetter"));
+        Assert.Equal(("B", null), Declaring(contract, "Hidden"));
+        Assert.Equal((null, null), Declaring(contract, "Sealed"));
+        Assert.Equal(metadata ? (null, "B") : ("A<string>", "B"), Declaring(contract, "InternalGetter"));
+    }
+
+    // The override is in an assembly without friend access to the one of the base class.
+    [Theory]
+    [InlineData("", "set_Both(Int32)", "set_Narrow(Int32)", "set_Mixed(Int32)")]
+    // The setter must be protected internal, which the protected property does not allow (CS0273).
+    [InlineData(Friend, "set_Narrow(Int32)", "set_Mixed(Int32)", "set_Internal(Int32)")]
+    public void OverridesAccessorsInheritedAcrossAssemblies(string friends, params string[] setters)
+    {
+        var contracts = MetadataReference.CreateFromImage(Emit(Library(friends + """
+            public class A
+            {
+                protected internal virtual int Both { get; set; }
+                public virtual int Narrow { get; protected internal set; }
+                protected internal virtual int Mixed { get; protected set; }
+                public virtual int Internal { get; internal set; }
+            }
+            """)));
+        var overrides = MetadataReference.CreateFromImage(Emit(Compile("Overrides", """
+            public class B : A
+            {
+                protected override int Both { get => 1; }
+                public override int Narrow { get => 1; }
+                protected override int Mixed { get => 1; }
+                public override int Internal { get => 1; }
+            }
+            """, contracts)));
+        var consumer = Compile("Consumer", "[assembly: Stunts.Stunt<A>]\n[assembly: Stunts.Stunt<B>]", contracts, overrides);
+        var expected = setters.Concat(new[] { "get_Both()", "get_Narrow()", "get_Mixed()", "get_Internal()" })
+            .OrderBy(x => x, StringComparer.Ordinal);
+
+        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "B")));
+        foreach (var actual in CompiledOverrides(consumer, "B"))
+            Assert.Equal(expected, actual);
+    }
+
+    // Ref structs and pointers go through the pipeline in holders, which both emitters write apart.
+    [Fact]
+    public void OverridesInheritedAccessorsOfHeldTypes()
+    {
+        var consumer = Consumer("""
+            public abstract unsafe class A
+            {
+                public virtual System.Span<int> Span { get => default; set { } }
+                public virtual System.Span<int> Init { get => default; protected init { } }
+                public virtual int* Pointer { get => null; set { } }
+                public abstract int* Abstract { get; set; }
+            }
+            public abstract unsafe class B : A
+            {
+                public override System.Span<int> Span { get => default; }
+                public override System.Span<int> Init { get => default; }
+                public override int* Pointer { set { } }
+                public override int* Abstract { get => null; }
+            }
+            """, "[assembly: Stunts.Stunt<B>]");
+        var expected = new[]
+        {
+            "get_Abstract()", "get_Init()", "get_Pointer()", "get_Span()",
+            "set_Abstract(Int32*)", "set_Init(Span`1)", "set_Pointer(Int32*)", "set_Span(Span`1)",
+        };
+
+        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "B")).Select(Pointer));
+        foreach (var overrides in CompiledOverrides(consumer, "B"))
+            Assert.Equal(expected, overrides.Select(Pointer));
+
+        // A pointer symbol has no metadata name.
+        static string Pointer(string method) => method.StartsWith("set_", StringComparison.Ordinal) ? method.Replace("()", "(Int32*)") : method;
+    }
+
+    [Fact]
+    public void ReturnsNoAccessorsForInterfacesAndSealedClasses()
+    {
+        var library = Library("""
+            public interface IContract { int Value { get; set; } }
+            public class A { public virtual int Value { get; set; } public int NonVirtual { get; set; } }
+            public sealed class B : A { public override int Value { get => 1; } }
             """);
 
-        Assert.Empty(ProxyAssembly.Compiled(consumer.Assembly).GetOverridableMembers(Type(consumer, "B")));
-        Assert.Single(ProxyAssembly.Compiled(consumer.Assembly).GetOverridableMembers(Type(consumer, "A")));
+        foreach (var proxy in new[] { ProxyAssembly.Compiled(library.Assembly), ProxyAssembly.DynamicProxy })
+        {
+            foreach (var property in new[] { ("IContract", "Value"), ("A", "NonVirtual"), ("B", "Value") }
+                .Select(x => (IPropertySymbol)Type(library, x.Item1).GetMembers(x.Item2).Single()))
+            {
+                Assert.Null(proxy.GetOverridableGetter(property));
+                Assert.Null(proxy.GetOverridableSetter(property));
+            }
+        }
     }
 
     [Fact]
@@ -254,6 +441,32 @@ public class ProxyAssemblyTests
     static IEnumerable<string> Expected(bool internals)
         => (internals ? Always.Concat(Friends) : Always).OrderBy(x => x, StringComparer.Ordinal);
 
+    // The methods the stunt of each emitter overrides, after checking that it compiles.
+    static IEnumerable<IEnumerable<string>> CompiledOverrides(Compilation consumer, string contract)
+    {
+        foreach (var generator in new[] { new StuntGenerator(), new StuntGenerator().WithProcessor(new NoopProcessor()) })
+        {
+            CSharpGeneratorDriver.Create(new[] { generator.AsSourceGenerator() }, parseOptions: ParseOptions)
+                .RunGeneratorsAndUpdateCompilation(consumer, out var updated, out _);
+            Assert.Empty(updated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+
+            yield return Type(updated, "Stunts." + contract + "Stunt").GetMembers().OfType<IMethodSymbol>()
+                .Where(method => method.IsOverride && !IsObjectMember(method.Name))
+                .Select(Describe).OrderBy(x => x, StringComparer.Ordinal);
+        }
+    }
+
+    static IEnumerable<string> DynamicOverrides(Compilation library, string name)
+    {
+        var contract = Assembly.Load(Emit(library)).GetType(name, true)!;
+        var proxy = new DynamicStuntFactory().CreateStunt(typeof(ProxyAssemblyTests).Assembly, contract, System.Type.EmptyTypes, Array.Empty<object>());
+        return proxy.GetType()
+            .GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(method => method.GetBaseDefinition().DeclaringType!.IsAssignableFrom(contract) && !IsObjectMember(method.Name))
+            .Select(method => $"{method.Name}({string.Join(",", method.GetParameters().Select(parameter => parameter.ParameterType.Name))})")
+            .OrderBy(x => x, StringComparer.Ordinal);
+    }
+
     static bool IsObjectMember(string name) => name is nameof(ToString) or nameof(Equals) or nameof(GetHashCode);
 
     static IEnumerable<string> Names(ProxyAssembly proxy, INamedTypeSymbol contract)
@@ -263,7 +476,7 @@ public class ProxyAssemblyTests
         => proxy.GetOverridableMembers(contract)
             .SelectMany(member => member switch
             {
-                IPropertySymbol property => new[] { property.GetMethod, property.SetMethod },
+                IPropertySymbol property => new[] { proxy.GetOverridableGetter(property), proxy.GetOverridableSetter(property) },
                 IEventSymbol symbol => new[] { symbol.AddMethod, symbol.RemoveMethod },
                 _ => new[] { (IMethodSymbol)member },
             })

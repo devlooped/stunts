@@ -39,8 +39,9 @@ public sealed class ProxyAssembly
     /// <remarks>
     /// Members that a more derived class overrides, seals or hides are not returned, nor are those declared by
     /// <see cref="object"/> or the ones the compiler overrides in every record. A property is returned when the
-    /// proxy can override one of its accessors: check each one with <see cref="CanOverride"/>. It has only the
-    /// accessors its own declaration has: an override can leave out one that it inherits.
+    /// proxy can override one of its accessors, which <see cref="GetOverridableGetter"/> and
+    /// <see cref="GetOverridableSetter"/> find: an override can leave out one that it inherits, so its own
+    /// <see cref="IPropertySymbol.GetMethod"/> or <see cref="IPropertySymbol.SetMethod"/> can be null.
     /// The result doesn't tell whether the proxy can be created, nor whether other code can name a member or
     /// the types of its signature.
     /// </remarks>
@@ -53,11 +54,37 @@ public sealed class ProxyAssembly
             : ImmutableArray<ISymbol>.Empty;
 
     /// <summary>
+    /// The getter that a proxy overrides when it overrides a property or indexer: the one its declaration has
+    /// or, when it is an override that leaves it out, the one it inherits from the closest base declaration.
+    /// </summary>
+    /// <remarks>
+    /// The <see cref="ISymbol.ContainingType"/> of an inherited accessor is the class that declares it, and
+    /// its accessibility and whether it is abstract can differ from those of <paramref name="property"/>. A
+    /// property that hides another one doesn't inherit its accessors.
+    /// </remarks>
+    /// <param name="property">The property or indexer, such as one of <see cref="GetOverridableMembers"/>.</param>
+    /// <returns>
+    /// The getter, or null when there is none or the proxy can't override it: the property or its class is
+    /// sealed, the property is not virtual or belongs to an interface, or the getter is not accessible.
+    /// </returns>
+    public IMethodSymbol? GetOverridableGetter(IPropertySymbol property)
+        => IsInheritable(property.ContainingType) ? InterceptedMembers.OverridableGetter(property, assembly) : null;
+
+    /// <summary>
+    /// The setter or init accessor that a proxy overrides when it overrides a property or indexer, found as
+    /// <see cref="GetOverridableGetter"/> finds the getter.
+    /// </summary>
+    /// <param name="property">The property or indexer, such as one of <see cref="GetOverridableMembers"/>.</param>
+    /// <returns>The accessor, or null when there is none or the proxy can't override it.</returns>
+    public IMethodSymbol? GetOverridableSetter(IPropertySymbol property)
+        => IsInheritable(property.ContainingType) ? InterceptedMembers.OverridableSetter(property, assembly) : null;
+
+    /// <summary>
     /// Whether a proxy can override a class member: a method, a property or an event, or a single property or
     /// event accessor.
     /// </summary>
     /// <remarks>
-    /// Reads the declaration of the member only. <see cref="GetOverridableMembers"/> also leaves out what a
+    /// Reads the declaration of the member only, with the accessors that a property inherits. <see cref="GetOverridableMembers"/> also leaves out what a
     /// class derived from the declaring one overrides, seals or hides.
     /// </remarks>
     /// <param name="member">The member or accessor.</param>
@@ -66,8 +93,10 @@ public sealed class ProxyAssembly
     /// a derived class in this assembly. False for the members of an interface.
     /// </returns>
     public bool CanOverride(ISymbol member)
-        => member.ContainingType is { TypeKind: TypeKind.Class, IsSealed: false } &&
+        => IsInheritable(member.ContainingType) &&
            (member is IMethodSymbol { AssociatedSymbol: not null }
                ? InterceptedMembers.IsOverridableSlot(member, assembly)
                : InterceptedMembers.IsOverridable(member, assembly));
+
+    static bool IsInheritable(INamedTypeSymbol? type) => type is { TypeKind: TypeKind.Class, IsSealed: false };
 }

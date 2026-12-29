@@ -150,16 +150,91 @@ static class InterceptedMembers
     internal static bool IsOverridable(ISymbol member, IAssemblySymbol? assembly) => member switch
     {
         IMethodSymbol method => method.MethodKind == MethodKind.Ordinary && method.CanBeReferencedByName && IsOverridableSlot(method, assembly),
-        // An override can declare only the accessor that the proxy cannot access.
-        IPropertySymbol property => IsVirtual(property) &&
-            (property.GetMethod is { } getter && Accessible(getter, assembly) ||
-             property.SetMethod is { } setter && Accessible(setter, assembly)),
+        IPropertySymbol property => OverridableGetter(property, assembly) != null || OverridableSetter(property, assembly) != null,
         IEventSymbol => IsOverridableSlot(member, assembly),
         _ => false,
     };
 
     internal static bool IsOverridableSlot(ISymbol member, IAssemblySymbol? assembly)
         => IsVirtual(member) && Accessible(member, assembly);
+
+    /// <summary>
+    /// The getter a proxy overrides when it overrides the property of a class: the one the property
+    /// declares or, when it is an override without a getter, the one it inherits.
+    /// </summary>
+    internal static IMethodSymbol? OverridableGetter(IPropertySymbol property, IAssemblySymbol? assembly)
+        => OverridableAccessor(property, current => current.GetMethod, assembly);
+
+    /// <summary>The setter or init accessor, found as <see cref="OverridableGetter"/> finds the getter.</summary>
+    internal static IMethodSymbol? OverridableSetter(IPropertySymbol property, IAssemblySymbol? assembly)
+        => OverridableAccessor(property, current => current.SetMethod, assembly);
+
+    static IMethodSymbol? OverridableAccessor(IPropertySymbol property, Func<IPropertySymbol, IMethodSymbol?> declared, IAssemblySymbol? assembly)
+    {
+        if (!IsVirtual(property))
+            return null;
+
+        for (var current = property; current != null; current = current.OverriddenProperty)
+        {
+            if (declared(current) is IMethodSymbol accessor)
+                return IsOverridableSlot(accessor, assembly) && (assembly == null || CanDeclare(property, accessor, assembly)) ? accessor : null;
+        }
+
+        return null;
+    }
+
+    // C# overrides the accessors through the property, unlike Castle: the property must be accessible too, and
+    // no accessor can be more accessible than it (CS0273). An inherited accessor is when it is protected internal
+    // in an assembly that gives friend access to the proxy, but not to the assembly of the protected override.
+    static bool CanDeclare(IPropertySymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
+    {
+        if (!Accessible(property, assembly))
+            return false;
+
+        var allowed = OverrideAccessibility(property, assembly);
+        var required = OverrideAccessibility(accessor, assembly);
+        return required == allowed || allowed switch
+        {
+            Accessibility.Public => true,
+            Accessibility.ProtectedOrInternal => required != Accessibility.Public,
+            Accessibility.Protected or Accessibility.Internal => required == Accessibility.ProtectedAndInternal,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// The accessibility an override in the assembly must declare (CS0507): protected for a member that is
+    /// protected internal in an assembly without friend access.
+    /// </summary>
+    internal static Accessibility OverrideAccessibility(ISymbol member, IAssemblySymbol assembly)
+        => member.DeclaredAccessibility == Accessibility.ProtectedOrInternal && !member.ContainingAssembly.GivesAccessTo(assembly)
+            ? Accessibility.Protected
+            : member.DeclaredAccessibility;
+
+    /// <summary>
+    /// The accessibility the override of a class property must declare on the accessor, or null when it is
+    /// the one of the property, which the accessor cannot repeat (CS0273).
+    /// </summary>
+    internal static Accessibility? AccessorAccessibility(IPropertySymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
+        => property.ContainingType.TypeKind != TypeKind.Interface &&
+           OverrideAccessibility(accessor, assembly) is var accessibility && accessibility != OverrideAccessibility(property, assembly)
+            ? accessibility
+            : null;
+
+    /// <summary>
+    /// The accessors a compile-time stunt declares for a property it overrides or, for the property of an
+    /// interface, implements.
+    /// </summary>
+    internal static (IMethodSymbol? Getter, IMethodSymbol? Setter) Accessors(IPropertySymbol property, IAssemblySymbol assembly)
+    {
+        if (property.ContainingType.TypeKind != TypeKind.Interface)
+            return (OverridableGetter(property, assembly), OverridableSetter(property, assembly));
+
+        return (Implementable(property.GetMethod), Implementable(property.SetMethod));
+
+        IMethodSymbol? Implementable(IMethodSymbol? accessor)
+            => accessor != null && (accessor.IsAbstract || Accessible(accessor, assembly)) ? accessor : null;
+    }
 
     static bool IsVirtual(ISymbol member)
         => !member.IsStatic && !member.IsSealed && (member.IsAbstract || member.IsVirtual || member.IsOverride);

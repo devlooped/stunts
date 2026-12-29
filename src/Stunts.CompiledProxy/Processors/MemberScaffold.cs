@@ -267,19 +267,23 @@ namespace Stunts.Processors
         static MemberDeclarationSyntax Stub(ISymbol member, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? defaultInstance = null, INamedTypeSymbol? stunt = null, IAssemblySymbol? assembly = null, LanguageVersion languageVersion = LanguageVersion.Default)
         {
             assembly ??= stunt?.ContainingAssembly ?? member.ContainingAssembly;
-            var receiver = defaultInstance ?? (isOverride && !member.IsAbstract ? BaseExpression() : null);
             MemberDeclarationSyntax declaration;
             if (member is IMethodSymbol method)
-                declaration = Method(method, isOverride, explicitInterface, receiver, assembly, languageVersion);
+                declaration = Method(method, isOverride, explicitInterface, Receiver(method, isOverride, defaultInstance), assembly, languageVersion);
             else if (member is IPropertySymbol property)
-                declaration = property.IsIndexer ? Indexer(property, isOverride, explicitInterface, receiver, assembly, languageVersion) : Property(property, isOverride, explicitInterface, receiver, assembly);
+                declaration = property.IsIndexer ? Indexer(property, isOverride, explicitInterface, defaultInstance, assembly, languageVersion) : Property(property, isOverride, explicitInterface, defaultInstance, assembly);
             else
                 declaration = Event((IEventSymbol)member, isOverride, explicitInterface, defaultInstance, assembly);
 
             return WithForward(declaration, member, explicitInterface, stunt)
-                .WithAdditionalAnnotations(new SyntaxAnnotation(Annotations.ContractKind,
-                    member.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+                .WithAdditionalAnnotations(Contract(member));
         }
+
+        static SyntaxAnnotation Contract(ISymbol member)
+            => new(Annotations.ContractKind, member.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+
+        static ExpressionSyntax? Receiver(IMethodSymbol method, bool isOverride, ExpressionSyntax? defaultInstance)
+            => defaultInstance ?? (isOverride && !method.IsAbstract ? BaseExpression() : null);
 
         // The rewrite casts another invocation target to this type. Interface members use
         // the interface they belong to; class members use the stunt's base class.
@@ -322,24 +326,26 @@ namespace Stunts.Processors
             return Annotate(declaration, method.ReturnType);
         }
 
-        static PropertyDeclarationSyntax Property(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, IAssemblySymbol assembly)
+        static PropertyDeclarationSyntax Property(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? defaultInstance, IAssemblySymbol assembly)
         {
-            var declaration = PropertyDeclaration(ReturnType(property.Type, property.GetMethod), IdentifierToken(property.Name))
-                .WithAttributeLists(MemberAttributes(property, property.GetMethod, assembly))
+            var (getter, setter) = InterceptedMembers.Accessors(property, assembly);
+            var declaration = PropertyDeclaration(ReturnType(property.Type, getter), IdentifierToken(property.Name))
+                .WithAttributeLists(MemberAttributes(property, getter, assembly))
                 .WithModifiers(Modifiers(property, isOverride, explicitInterface != null, assembly))
-                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, assembly))));
+                .WithAccessorList(AccessorList(List(Accessors(property, getter, setter, isOverride, defaultInstance, assembly))));
             if (explicitInterface != null)
                 declaration = declaration.WithExplicitInterfaceSpecifier(ExplicitInterfaceSpecifier(ParseName(explicitInterface.ToDisplayString(TypeFormat))));
             return Annotate(declaration, property.Type);
         }
 
-        static IndexerDeclarationSyntax Indexer(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? receiver, IAssemblySymbol assembly, LanguageVersion languageVersion)
+        static IndexerDeclarationSyntax Indexer(IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, ExpressionSyntax? defaultInstance, IAssemblySymbol assembly, LanguageVersion languageVersion)
         {
-            var declaration = IndexerDeclaration(ReturnType(property.Type, property.GetMethod))
-                .WithAttributeLists(MemberAttributes(property, property.GetMethod, assembly))
+            var (getter, setter) = InterceptedMembers.Accessors(property, assembly);
+            var declaration = IndexerDeclaration(ReturnType(property.Type, getter))
+                .WithAttributeLists(MemberAttributes(property, getter, assembly))
                 .WithModifiers(Modifiers(property, isOverride, explicitInterface != null, assembly))
                 .WithParameterList(BracketedParameterList(SeparatedList(property.Parameters.Select(parameter => Parameter(parameter, assembly, languageVersion)))))
-                .WithAccessorList(AccessorList(List(Accessors(property, isOverride, receiver, assembly))));
+                .WithAccessorList(AccessorList(List(Accessors(property, getter, setter, isOverride, defaultInstance, assembly))));
             if (property.MetadataName != "Item" && explicitInterface == null)
                 declaration = declaration.AddAttributeLists(AttributeList(SingletonSeparatedList(
                     Attribute(ParseName("global::System.Runtime.CompilerServices.IndexerNameAttribute"))
@@ -391,26 +397,29 @@ namespace Stunts.Processors
             return lists;
         }
 
-        static IEnumerable<AccessorDeclarationSyntax> Accessors(IPropertySymbol property, bool isOverride, ExpressionSyntax? receiver, IAssemblySymbol assembly)
+        static IEnumerable<AccessorDeclarationSyntax> Accessors(IPropertySymbol property, IMethodSymbol? getter, IMethodSymbol? setter, bool isOverride, ExpressionSyntax? defaultInstance, IAssemblySymbol assembly)
         {
-            if (property.GetMethod != null && ImplementableAccessor(property.GetMethod, assembly))
+            if (getter != null)
             {
+                var receiver = Receiver(getter, isOverride, defaultInstance);
                 ExpressionSyntax value = receiver != null
                     ? Proceed(receiver, property.IsIndexer
                         ? (ExpressionSyntax)ElementAccess(receiver, property)
                         : MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, receiver, IdentifierName(IdentifierToken(property.Name))))
                     : ThrowNotImplemented();
-                if (property.GetMethod.ReturnsByRef || property.GetMethod.ReturnsByRefReadonly)
+                if (getter.ReturnsByRef || getter.ReturnsByRefReadonly)
                     value = RefExpression(value);
                 yield return AccessorDeclaration(SyntaxKind.GetAccessorDeclaration)
-                    .WithAttributeLists(AttributeReplication.Replicate(property.GetMethod, AttributeTargets.Method, assembly, includeInherited: !isOverride))
-                    .WithModifiers(property.ContainingType.TypeKind == TypeKind.Interface ? default : NarrowedModifiers(property, property.GetMethod, assembly))
+                    .WithAttributeLists(AttributeReplication.Replicate(getter, AttributeTargets.Method, assembly, includeInherited: !isOverride))
+                    .WithModifiers(NarrowedModifiers(property, getter, assembly))
                     .WithExpressionBody(ArrowExpressionClause(value))
-                    .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
+                    .WithSemicolonToken(Token(SyntaxKind.SemicolonToken))
+                    .WithAdditionalAnnotations(Contract(getter));
             }
 
-            if (property.SetMethod != null && ImplementableAccessor(property.SetMethod, assembly))
+            if (setter != null)
             {
+                var receiver = Receiver(setter, isOverride, defaultInstance);
                 ExpressionSyntax value = receiver != null
                     ? Proceed(receiver, property.IsIndexer
                         ? AssignmentExpression(SyntaxKind.SimpleAssignmentExpression, ElementAccess(receiver, property), IdentifierName("value"))
@@ -418,38 +427,28 @@ namespace Stunts.Processors
                             MemberAccessExpression(SyntaxKind.SimpleMemberAccessExpression, receiver, IdentifierName(IdentifierToken(property.Name))),
                             IdentifierName("value")))
                     : ThrowNotImplemented();
-                yield return AccessorDeclaration(SetterKind(property.SetMethod))
-                    .WithAttributeLists(AttributeReplication.Replicate(property.SetMethod, AttributeTargets.Method, assembly, includeInherited: !isOverride))
-                    .WithModifiers(property.ContainingType.TypeKind == TypeKind.Interface ? default : NarrowedModifiers(property, property.SetMethod, assembly))
+                yield return AccessorDeclaration(SetterKind(setter))
+                    .WithAttributeLists(AttributeReplication.Replicate(setter, AttributeTargets.Method, assembly, includeInherited: !isOverride))
+                    .WithModifiers(NarrowedModifiers(property, setter, assembly))
                     .WithExpressionBody(ArrowExpressionClause(value))
-                    .WithSemicolonToken(Token(SyntaxKind.SemicolonToken));
+                    .WithSemicolonToken(Token(SyntaxKind.SemicolonToken))
+                    .WithAdditionalAnnotations(Contract(setter));
             }
         }
 
-        static bool ImplementableAccessor(IMethodSymbol accessor, IAssemblySymbol assembly)
-            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || InterceptedMembers.Accessible(accessor, assembly);
+        static SyntaxTokenList NarrowedModifiers(IPropertySymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
+            => InterceptedMembers.AccessorAccessibility(property, accessor, assembly) is Accessibility accessibility
+                ? TokenList(AccessibilityModifiers(accessibility))
+                : TokenList();
 
-        static SyntaxTokenList NarrowedModifiers(ISymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
+        static SyntaxToken[] AccessibilityModifiers(Accessibility accessibility) => accessibility switch
         {
-            if (accessor.DeclaredAccessibility == property.DeclaredAccessibility)
-                return TokenList();
-
-            switch (accessor.DeclaredAccessibility)
-            {
-                case Accessibility.Protected:
-                    return TokenList(Token(SyntaxKind.ProtectedKeyword));
-                case Accessibility.Internal:
-                    return TokenList(Token(SyntaxKind.InternalKeyword));
-                case Accessibility.ProtectedOrInternal:
-                    return accessor.ContainingAssembly.GivesAccessTo(assembly)
-                        ? TokenList(Token(SyntaxKind.ProtectedKeyword), Token(SyntaxKind.InternalKeyword))
-                        : TokenList(Token(SyntaxKind.ProtectedKeyword));
-                case Accessibility.ProtectedAndInternal:
-                    return TokenList(Token(SyntaxKind.PrivateKeyword), Token(SyntaxKind.ProtectedKeyword));
-                default:
-                    return TokenList();
-            }
-        }
+            Accessibility.Protected => new[] { Token(SyntaxKind.ProtectedKeyword) },
+            Accessibility.Internal => new[] { Token(SyntaxKind.InternalKeyword) },
+            Accessibility.ProtectedOrInternal => new[] { Token(SyntaxKind.ProtectedKeyword), Token(SyntaxKind.InternalKeyword) },
+            Accessibility.ProtectedAndInternal => new[] { Token(SyntaxKind.PrivateKeyword), Token(SyntaxKind.ProtectedKeyword) },
+            _ => new[] { Token(SyntaxKind.PublicKeyword) },
+        };
 
         static SyntaxKind SetterKind(IMethodSymbol setter)
             => setter.IsInitOnly ? SyntaxKind.InitAccessorDeclaration : SyntaxKind.SetAccessorDeclaration;
@@ -625,29 +624,9 @@ namespace Stunts.Processors
                 return isUnsafe ? TokenList(Token(SyntaxKind.UnsafeKeyword)) : TokenList();
 
             // An override cannot change accessibility (CS0507).
-            var tokens = new List<SyntaxToken>();
-            switch (symbol.DeclaredAccessibility)
-            {
-                case Accessibility.Protected:
-                    tokens.Add(Token(SyntaxKind.ProtectedKeyword));
-                    break;
-                case Accessibility.Internal:
-                    tokens.Add(Token(SyntaxKind.InternalKeyword));
-                    break;
-                case Accessibility.ProtectedOrInternal:
-                    tokens.Add(Token(SyntaxKind.ProtectedKeyword));
-                    if (!isOverride || symbol.ContainingAssembly.GivesAccessTo(assembly))
-                        tokens.Add(Token(SyntaxKind.InternalKeyword));
-                    break;
-                case Accessibility.ProtectedAndInternal:
-                    tokens.Add(Token(SyntaxKind.PrivateKeyword));
-                    tokens.Add(Token(SyntaxKind.ProtectedKeyword));
-                    break;
-                default:
-                    tokens.Add(Token(SyntaxKind.PublicKeyword));
-                    break;
-            }
-
+            var tokens = new List<SyntaxToken>(AccessibilityModifiers(isOverride
+                ? InterceptedMembers.OverrideAccessibility(symbol, assembly)
+                : symbol.DeclaredAccessibility));
             if (isOverride)
                 tokens.Add(Token(SyntaxKind.OverrideKeyword));
             if (isUnsafe)

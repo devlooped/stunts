@@ -45,7 +45,7 @@ public class MyGenerator : IIncrementalGenerator
 
 ## Querying Contract Members
 
-To emit code about a class contract's members before a proxy exists, use `ProxyAssembly` (`Stunts.CodeAnalysis`) instead of walking base types: `ProxyAssembly.Compiled(compilation.Assembly)` for compile-time proxies or `ProxyAssembly.DynamicProxy` for run-time ones, then `GetOverridableMembers(contract)` and `CanOverride(accessor)` for each property accessor. It does not check whether your code can name the member or its signature types.
+To emit code about a class contract's members before a proxy exists, use `ProxyAssembly` (`Stunts.CodeAnalysis`) instead of walking base types: `ProxyAssembly.Compiled(compilation.Assembly)` for compile-time proxies or `ProxyAssembly.DynamicProxy` for run-time ones, then `GetOverridableMembers(contract)`, with `GetOverridableGetter(property)` and `GetOverridableSetter(property)` for the accessors of each property: an override can inherit one, which leaves its own `GetMethod` or `SetMethod` null. `CanOverride(member)` checks a single member or accessor. It does not check whether your code can name the member or its signature types.
 
 ## Runtime Factory & Analyzers
 

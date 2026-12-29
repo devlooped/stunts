@@ -3,4 +3,6 @@ static Stunts.CodeAnalysis.ProxyAssembly.Compiled(Microsoft.CodeAnalysis.IAssemb
 static Stunts.CodeAnalysis.ProxyAssembly.DynamicProxy.get -> Stunts.CodeAnalysis.ProxyAssembly!
 Stunts.CodeAnalysis.ProxyAssembly
 Stunts.CodeAnalysis.ProxyAssembly.CanOverride(Microsoft.CodeAnalysis.ISymbol! member) -> bool
+Stunts.CodeAnalysis.ProxyAssembly.GetOverridableGetter(Microsoft.CodeAnalysis.IPropertySymbol! property) -> Microsoft.CodeAnalysis.IMethodSymbol?
 Stunts.CodeAnalysis.ProxyAssembly.GetOverridableMembers(Microsoft.CodeAnalysis.INamedTypeSymbol! contract, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.ISymbol!>
+Stunts.CodeAnalysis.ProxyAssembly.GetOverridableSetter(Microsoft.CodeAnalysis.IPropertySymbol! property) -> Microsoft.CodeAnalysis.IMethodSymbol?
