@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.0.0-rc.9](https://github.com/devlooped/stunts/tree/v1.0.0-rc.9) (2026-12-29)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.8...v1.0.0-rc.9)
+
+:twisted_rightwards_arrows: Merged:
+
+- Intercept inherited accessors of property and indexer overrides [\#483](https://github.com/devlooped/stunts/pull/483) (@kzu)
+
 ## [v1.0.0-rc.8](https://github.com/devlooped/stunts/tree/v1.0.0-rc.8) (2026-12-29)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.7...v1.0.0-rc.8)
