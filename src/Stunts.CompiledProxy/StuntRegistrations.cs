@@ -101,6 +101,8 @@ namespace Stunts
 
             public string? DirectCall { get; }
 
+            public RegistrationWarnings Warnings { get; init; }
+
             public bool IsDirectCall => DirectCall != null;
         }
 
@@ -245,9 +247,11 @@ namespace Stunts
                 var member = inner < 0
                     ? $"[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] internal static void {method}() {{ {body} }}"
                     : $"[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] internal static void {method}() => {containers[inner].Identifier.ValueText}.{method}();";
+                var forwarder = (MethodDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration(member, options: (CSharpParseOptions)context.ParseOptions)!;
+                if (forwarder.Body != null)
+                    forwarder = forwarder.WithBody(generatedEntries[0].Warnings.ApplyTo(forwarder.Body));
                 // Cached stunts are written without re-emitting, so the member brings its own line break.
-                return rewritten.AddMembers(((MemberDeclarationSyntax)SyntaxFactory.ParseMemberDeclaration(member, options: (CSharpParseOptions)context.ParseOptions)!)
-                    .WithLeadingTrivia(SyntaxFactory.LineFeed));
+                return rewritten.AddMembers(forwarder.WithLeadingTrivia(SyntaxFactory.LineFeed));
             });
 
             stunt.Syntax = updated;
@@ -519,6 +523,7 @@ namespace Stunts
 
         static void AppendRegisterHelper(StringBuilder code, string indent, string methodName, RegistrationEntry entry, ref int ctorIndex)
         {
+            code.Append(entry.Warnings.Disable);
             if (entry.GenericStuntName is string genericStuntName)
             {
                 var ctorName = "C" + ctorIndex++;
@@ -526,7 +531,8 @@ namespace Stunts
                     .Append(indent).Append("[__MI(__MO.NoInlining)]\n")
                     .Append(indent).Append("static void ").Append(methodName).Append("() => ").Append(entry.Prefix)
                     .Append("new global::System.Func<").Append(genericStuntName).Append(">(").Append(ctorName).Append("));\n")
-                    .Append(indent).Append("static ").Append(genericStuntName).Append(' ').Append(ctorName).Append("() => new ").Append(genericStuntName).Append("();\n");
+                    .Append(indent).Append("static ").Append(genericStuntName).Append(' ').Append(ctorName).Append("() => new ").Append(genericStuntName).Append("();\n")
+                    .Append(entry.Warnings.Restore);
                 return;
             }
 
@@ -560,6 +566,7 @@ namespace Stunts
                 else
                     code.Append(" => ").Append(body).Append(";\n");
             }
+            code.Append(entry.Warnings.Restore);
         }
 
         static List<(ulong Hash, List<RegistrationEntry> Items)> GroupByHash(List<RegistrationEntry> entries)
@@ -705,6 +712,7 @@ namespace Stunts
             var within = (ISymbol?)symbol?.ContainingType ?? compilation.Assembly;
 
             var constructors = new List<ConstructorSpec>(2);
+            var warnings = new RegistrationWarnings();
             var singleParameterlessPublic = false;
             HashSet<string>? signatures = null;
             List<(string Signature, ConstructorSpec Constructor)>? expanded = null;
@@ -756,9 +764,11 @@ namespace Stunts
                     }
                 }
 
-                if (!usable || IsObsoleteError(constructor) || RequiresMemberInitializer(constructor, requiredMembers))
+                var obsolete = AttributeReplication.ObsoleteAttribute(constructor);
+                if (!usable || RegistrationWarnings.IsError(obsolete) || RequiresMemberInitializer(constructor, requiredMembers))
                     continue;
 
+                warnings.Add(obsolete);
                 var parameterTypes = parameters.Length == 0 ? Array.Empty<string>() : new string[parameters.Length];
                 for (var p = 0; p < parameters.Length; p++)
                     parameterTypes[p] = FormatType(parameters[p].Type, typeNames);
@@ -808,7 +818,7 @@ namespace Stunts
                         : SymbolDisplay.FormatLiteral(assembly, true);
 
                     var genericPrefix = $"global::Stunts.CompiledStuntFactory.Register<{contractName}, {stuntName}>({generator}{requester}, ";
-                    genericResult.Add(new RegistrationEntry(assembly, hash, genericPrefix, stuntName));
+                    genericResult.Add(new RegistrationEntry(assembly, hash, genericPrefix, stuntName) { Warnings = warnings });
                 }
 
                 return genericResult;
@@ -834,7 +844,7 @@ namespace Stunts
                     : SymbolDisplay.FormatLiteral(assembly, true);
 
                 var prefix = $"global::Stunts.CompiledStuntFactory.Register({generator}{requester}, typeof({stuntName}), {types}, ";
-                result.Add(new RegistrationEntry(assembly, hash, prefix, ctorArray));
+                result.Add(new RegistrationEntry(assembly, hash, prefix, ctorArray) { Warnings = warnings });
             }
 
             return result;
@@ -1134,25 +1144,7 @@ namespace Stunts
             return true;
         }
 
-        // An obsolete-as-error constructor can be declared, but the registration is not
-        // itself obsolete, so calling it is CS0619. Required members make `new T(...)`
-        // illegal unless the constructor is marked SetsRequiredMembers (CS9035).
-        static bool IsObsoleteError(ISymbol symbol)
-        {
-            var attrs = symbol.GetAttributes();
-            for (var i = 0; i < attrs.Length; i++)
-            {
-                var attribute = attrs[i];
-                if (attribute.AttributeClass is { Name: "ObsoleteAttribute", ContainingType: null } type &&
-                    type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
-                    attribute.ConstructorArguments.Length >= 2 &&
-                    attribute.ConstructorArguments[1].Value is true)
-                    return true;
-            }
-
-            return false;
-        }
-
+        // Required members make `new T(...)` illegal unless the constructor is marked SetsRequiredMembers (CS9035).
         static bool RequiresMemberInitializer(IMethodSymbol constructor, ConcurrentDictionary<INamedTypeSymbol, bool> cache)
         {
             if (HasSetsRequiredMembers(constructor))

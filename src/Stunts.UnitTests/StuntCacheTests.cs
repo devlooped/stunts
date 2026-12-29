@@ -189,7 +189,12 @@ namespace Stunts.UnitTests
                 using Stunts;
                 public partial class Outer
                 {
-                    class Hidden { public virtual int Value() => 1; }
+                    class Hidden
+                    {
+                        [Obsolete]
+                        public Hidden() { }
+                        public virtual int Value() => 1;
+                    }
                     public static object Create() => Stunt.Of<Hidden>();
                     public static Func<int, int> Delegate() => Stunt.Builder().Build<Func<int, int>>(value => value);
                 }
@@ -201,7 +206,7 @@ namespace Stunts.UnitTests
             var (diagnostics, compilation) = Generate(source, "NestedSecond");
 
             Assert.Empty(diagnostics);
-            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error || d.Id == "CS0612"));
             var nested = Stunt(compilation, "HiddenStunt");
             Assert.Contains(Marker, nested);
             Assert.Contains("__RegisterStunt", nested);
@@ -235,6 +240,106 @@ namespace Stunts.UnitTests
             Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
             Assert.Contains(Marker, Stunt(compilation, "IGreeterStunt"));
             Assert.Contains(Marker, Stunt(compilation, "DefaultIGreeter"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RegistrationsKeepObsoleteConstructorsAndDefaultsWithoutWarnings(bool syntaxPipeline)
+        {
+            const string source = """
+                using System;
+                using Stunts;
+
+                [Obsolete("Old status", DiagnosticId = "OLD001")]
+                public enum Status { None }
+
+                public class Simple
+                {
+                    [Obsolete("Old default constructor")]
+                    public Simple() { }
+                    public virtual int Value => 1;
+                }
+
+                public class Service
+                {
+                    [Obsolete("Old constructor", DiagnosticId = "OLD002")]
+                    protected Service(int value) => Value = value;
+                    public int Value { get; }
+
+                    [Obsolete("Old property")]
+                    public virtual Status State => default;
+                }
+
+                public static class Test
+                {
+                    public static int Run() => Stunt.Of<Service>(41).Value + Stunt.Of<Simple>().Value;
+                }
+                """;
+
+            var generator = new StuntGenerator();
+            if (syntaxPipeline)
+                generator = generator.WithProcessor(new PrepareProcessor());
+
+            // Only the diagnostic ID of a referenced type changes between builds.
+            Assert.Empty(Generate(source, generator: generator).Diagnostics);
+            MarkEntries();
+            var (diagnostics, compilation) = Generate(source.Replace("OLD001", "OLD003"), generator: generator);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error || d.Id is "CS0618" or "OLD002" or "OLD003"));
+            Assert.Contains(Marker, Stunt(compilation, "SimpleStunt"));
+            Assert.Contains("DefaultValueProvider.RegisterGenerated<global::Status>", Stunt(compilation, "ServiceStunt"));
+            Assert.Equal(42, Invoke(compilation));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ForwardingRespectsObsoleteInterfaceMembersAndVirtualSlots(bool syntaxPipeline)
+        {
+            const string source = """
+                using System;
+                using Stunts;
+
+                public interface IService
+                {
+                    [Obsolete("Old property", DiagnosticId = "OLD001")]
+                    int State { get; set; }
+                    [Obsolete("Old method", DiagnosticId = "OLD002")]
+                    void Reset();
+                }
+
+                public class Base
+                {
+                    [Obsolete("Old method", DiagnosticId = "OLD003")]
+                    public virtual int Read() => 1;
+                }
+
+                public class Derived : Base
+                {
+                #pragma warning disable CS0672
+                    public override int Read() => 2;
+                #pragma warning restore CS0672
+                }
+
+                public static class Test
+                {
+                    public static IService Create() => Stunt.Of<IService>();
+                    [Obsolete]
+                    public static int Run() => Stunt.Of<Derived>().Read();
+                }
+                """;
+
+            var generator = new StuntGenerator();
+            if (syntaxPipeline)
+                generator = generator.WithProcessor(new PrepareProcessor());
+            var (diagnostics, compilation) = Generate(source, generator: generator);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error ||
+                d.Id is "CS0672" or "OLD001" or "OLD002" or "OLD003"));
+            Assert.Equal(2, Invoke(compilation));
         }
 
         [Theory]
