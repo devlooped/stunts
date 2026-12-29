@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.0.0-rc.8](https://github.com/devlooped/stunts/tree/v1.0.0-rc.8) (2026-12-29)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.7...v1.0.0-rc.8)
+
+:twisted_rightwards_arrows: Merged:
+
+- Expose class override discovery for compiled and dynamic proxies [\#482](https://github.com/devlooped/stunts/pull/482) (@kzu)
+- Avoid obsolete API warnings in generated stunt registrations [\#481](https://github.com/devlooped/stunts/pull/481) (@kzu)
+- Resolve NuGet warnings in Static comparison packages [\#480](https://github.com/devlooped/stunts/pull/480) (@kzu)
+
 ## [v1.0.0-rc.7](https://github.com/devlooped/stunts/tree/v1.0.0-rc.7) (2026-12-29)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.6...v1.0.0-rc.7)
