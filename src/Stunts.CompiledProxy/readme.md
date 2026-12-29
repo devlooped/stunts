@@ -297,6 +297,50 @@ class RecursiveMocksProvider : IStuntCandidatesProvider
 }
 ```
 
+### Querying the members of a contract
+
+A generator that emits code *about* the proxies, such as a typed setup for each member, needs to know
+what a proxy of a class can override, in projects that use run-time proxies too, where no proxy
+exists at compile time. `ProxyAssembly`, in `Stunts.CodeAnalysis`, answers it with the rules the
+generator itself follows. Create it for the assembly that will contain the proxies, since that
+decides the internal members they can override:
+
+```csharp
+using System.Collections.Generic;
+using Microsoft.CodeAnalysis;
+using Stunts.CodeAnalysis;
+
+static class SetupMembers
+{
+    public static IEnumerable<IMethodSymbol> Of(INamedTypeSymbol contract, Compilation compilation, bool dynamicProxy)
+    {
+        var proxy = dynamicProxy ? ProxyAssembly.DynamicProxy : ProxyAssembly.Compiled(compilation.Assembly);
+        foreach (var member in proxy.GetOverridableMembers(contract))
+        {
+            if (member is IMethodSymbol method)
+                yield return method;
+            // public virtual int Count { internal get; set; }: the proxy may override the setter alone.
+            else if (member is IPropertySymbol { GetMethod: { } getter } && proxy.CanOverride(getter))
+                yield return getter;
+        }
+    }
+}
+```
+
+- `ProxyAssembly.Compiled` can access the internals of its own assembly and of those that give it
+  friend access. `ProxyAssembly.DynamicProxy` can access those of the assemblies that declare
+  `[InternalsVisibleTo("DynamicProxyGenAssembly2")]`, even when the contract is in the project
+  being compiled.
+- `GetOverridableMembers` starts at the contract and goes toward its furthest base. It leaves out the
+  members that a more derived class overrides, seals or hides, those of `object`, and those the
+  compiler overrides in every record. It returns none for interfaces and sealed classes.
+- `CanOverride` checks the declaration of one member or accessor.
+- Neither tells whether *your* generated code can name the member or the types of its signature:
+  a proxy overrides protected members that other code can't call. Check that with
+  `Compilation.IsSymbolAccessibleWithin`.
+- An override that declares one accessor of a property has only that one. Run-time proxies also
+  intercept the accessor it inherits, and compile-time ones don't.
+
 ## Creating the proxies at run time
 
 Generated proxies are created without reflection: the generator emits a module initializer that

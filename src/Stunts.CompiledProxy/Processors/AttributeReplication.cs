@@ -73,7 +73,7 @@ namespace Stunts.Processors
 
             // C# checks the original virtual member even when an intermediate
             // override omitted its Obsolete attribute (CS0672).
-            while (INamedTypeSymbolExtensions.Overridden(symbol) is ISymbol parent)
+            while (InterceptedMembers.Overridden(symbol) is ISymbol parent)
                 symbol = parent;
             return FindObsolete(symbol.GetAttributes()) is AttributeData obsolete ? attributes.Add(obsolete) : attributes;
         }

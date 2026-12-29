@@ -1,1 +1,6 @@
 #nullable enable
+static Stunts.CodeAnalysis.ProxyAssembly.Compiled(Microsoft.CodeAnalysis.IAssemblySymbol! assembly) -> Stunts.CodeAnalysis.ProxyAssembly!
+static Stunts.CodeAnalysis.ProxyAssembly.DynamicProxy.get -> Stunts.CodeAnalysis.ProxyAssembly!
+Stunts.CodeAnalysis.ProxyAssembly
+Stunts.CodeAnalysis.ProxyAssembly.CanOverride(Microsoft.CodeAnalysis.ISymbol! member) -> bool
+Stunts.CodeAnalysis.ProxyAssembly.GetOverridableMembers(Microsoft.CodeAnalysis.INamedTypeSymbol! contract, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.ISymbol!>

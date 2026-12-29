@@ -43,6 +43,10 @@ public class MyGenerator : IIncrementalGenerator
 - **`ISyntaxProcessor`**: Phases run in order: `Prepare` -> `Scaffold` -> `Rewrite` -> `Fixup`. Adding a `Scaffold` processor replaces the built-in `MemberScaffold`. Mark syntax-only processors with `[SyntaxOnlyProcessor]` (`ST022` forbids semantic inputs) and implement `IConfiguredSyntaxProcessor` when instance settings affect output so `StuntCache` stays active.
 - **`IStuntCandidatesProvider`**: Implement `IsCandidate(SyntaxNode)` and `GetCandidates(SyntaxNode, ProcessorContext)` to nominate proxies implied by syntax other than generator attribute calls.
 
+## Querying Contract Members
+
+To emit code about a class contract's members before a proxy exists, use `ProxyAssembly` (`Stunts.CodeAnalysis`) instead of walking base types: `ProxyAssembly.Compiled(compilation.Assembly)` for compile-time proxies or `ProxyAssembly.DynamicProxy` for run-time ones, then `GetOverridableMembers(contract)` and `CanOverride(accessor)` for each property accessor. It does not check whether your code can name the member or its signature types.
+
 ## Runtime Factory & Analyzers
 
 - **Factory:** Instantiate `new CompiledStuntFactory(typeof(MyGeneratorAttribute))` in your runtime. Pass the requesting assembly (`typeof(MyApi).Assembly` for fixed APIs, or `invocation.Target.GetType().Assembly` for candidate-provider proxies).

@@ -14,7 +14,8 @@ break what this page promises, and a breaking change waits for the next major ve
 - The `Stunt`, `StuntReference<T>` and `StuntBuilder` classes the `Stunts` package compiles into
   your project (`Stunt.cs` and `Stunt.vb`).
 - The generator API of `Stunts.CompiledProxy` and the analyzers a library derives for its own
-  generator (`ValidateTypesAnalyzer`, `UnsafeSignatureAnalyzer` and `GenericWrapperAnalyzer`).
+  generator (`ValidateTypesAnalyzer`, `UnsafeSignatureAnalyzer` and `GenericWrapperAnalyzer`), with
+  `ProxyAssembly`, which finds the members of a class that a proxy can override.
 - The names the generator emits, as described in [Generated names](#generated-names).
 - The MSBuild properties this guide documents.
 - The `ST` diagnostic ids. An id is never reused: one that is no longer reported stays reserved, as

@@ -727,7 +727,16 @@ and implements, see `src/Stunts.CompiledProxy/readme.md`:
 - `ISyntaxProcessor` has no `Language`: compile-time stunts are C# only. `ProcessorContext.Language`
   stays, since `StuntPipeline` and `StuntFingerprint` read it and `ST022` allows it.
 - `INamedTypeSymbolExtensions` (overridable, unimplemented and default-implemented members) is in
-  the namespace `Stunts.CodeAnalysis`, in the `Stunts.CompiledProxy` assembly.
+  the namespace `Stunts.CodeAnalysis`, in the `Stunts.CompiledProxy` assembly. It starts from an
+  existing derived type.
+- `ProxyAssembly` (`Stunts.CodeAnalysis`) starts from the contract, before a proxy exists:
+  `GetOverridableMembers(contract)` for the members of a class and `CanOverride(member)` for one member
+  or accessor. `Compiled(assembly)` and `DynamicProxy` decide the friend access to internals; the latter
+  looks for the name `DynamicProxyGenAssembly2` in `InternalsVisibleTo`, as Castle does.
+- `InterceptedMembers.Overridable` is the only walk over the overridable members of a class: both
+  emitters, `INamedTypeSymbolExtensions`, the analyzers and `ProxyAssembly` use it, so the query and the
+  generated code cannot disagree. `ProxyAssemblyTests` compares the query with the overrides of both
+  emitters and of a Castle proxy.
 - `DependencyResolver` and `SyntaxProcessorDriver` are internal, as are `StuntClosure` and its result
   types, `NestedTypeStunt` and the `SymbolExtensions` members other than `CanBeIntercepted` (which
   Moq's generator calls) in `Stunts.CodeAnalysis`. `Stunts.CodeAnalysis` gives `InternalsVisibleTo`

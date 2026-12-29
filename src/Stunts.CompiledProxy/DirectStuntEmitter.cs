@@ -372,7 +372,8 @@ namespace Stunts
                     return new DirectEmitResult(null, StuntCacheFlags.NoConstructor, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
 
                 // Discover overridable members and virtual events from effectiveBase.
-                var overridables = GetOverridableMembers(effectiveBase, assembly, out var virtualEvents);
+                var overridables = InterceptedMembers.Overridable(effectiveBase, assembly);
+                var virtualEvents = VirtualEvents(effectiveBase);
 
                 // Discover unimplemented interface members and default interface implementations.
                 var unimplemented = new List<ISymbol>();
@@ -867,157 +868,19 @@ namespace Stunts
             _ => default,
         };
 
-        // Mirrors INamedTypeSymbolExtensions.GetOverridableMembers without needing a derived stunt symbol.
-        static List<ISymbol> GetOverridableMembers(INamedTypeSymbol baseType, IAssemblySymbol assembly, out HashSet<string>? virtualEvents)
+        static HashSet<string>? VirtualEvents(INamedTypeSymbol baseType)
         {
-            virtualEvents = null;
-            var bases = new List<INamedTypeSymbol>();
-            for (var current = baseType; current != null; current = current.BaseType)
-                bases.Add(current);
-
-            var ordered = new List<ISymbol>();
-            var active = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            var byName = new Dictionary<string, List<ISymbol>>(StringComparer.Ordinal);
-
-            for (var i = bases.Count - 1; i >= 0; i--)
+            HashSet<string>? result = null;
+            for (var type = baseType; type != null; type = type.BaseType)
             {
-                var type = bases[i];
-                RemoveOverridden(active, byName, type);
-                RemoveCollisions(active, byName, type);
                 foreach (var member in type.GetMembers())
                 {
-                    if (member is IEventSymbol ev && ev.IsVirtual && !ev.IsAbstract)
-                        (virtualEvents ??= new HashSet<string>(StringComparer.Ordinal)).Add(ev.Name);
-
-                    if (!IsOverridable(member, assembly) || !active.Add(member))
-                        continue;
-
-                    ordered.Add(member);
-                    if (!byName.TryGetValue(member.Name, out var list))
-                        byName[member.Name] = list = new List<ISymbol>(1);
-                    list.Add(member);
+                    if (member is IEventSymbol { IsVirtual: true, IsAbstract: false })
+                        (result ??= new HashSet<string>(StringComparer.Ordinal)).Add(member.Name);
                 }
-            }
-
-            var isRecord = baseType.IsRecord;
-            var result = new List<ISymbol>(active.Count);
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                var member = ordered[i];
-                if (active.Contains(member) && (!isRecord || !IsRecordSynthesizedMember(member, bases)))
-                    result.Add(member);
             }
 
             return result;
-        }
-
-        // Derived record classes automatically synthesize overrides for these members;
-        // emitting them again would collide with CS0111.
-        static bool IsRecordSynthesizedMember(ISymbol member, List<INamedTypeSymbol> bases)
-        {
-            if (member is IPropertySymbol prop)
-                return prop.Name == "EqualityContract" && prop.Parameters.Length == 0;
-
-            if (member is not IMethodSymbol { Arity: 0 } method)
-                return false;
-
-            switch (method.Name)
-            {
-                case nameof(object.GetHashCode):
-                case nameof(object.ToString):
-                    return method.Parameters.Length == 0;
-                case "PrintMembers":
-                    return method.Parameters.Length == 1 &&
-                        method.Parameters[0].Type is INamedTypeSymbol { Name: "StringBuilder", Arity: 0, ContainingType: null } sb &&
-                        IsNamespace(sb.ContainingNamespace, "System", "Text");
-                case nameof(object.Equals):
-                    if (method.Parameters.Length != 1)
-                        return false;
-                    var paramType = method.Parameters[0].Type;
-                    if (paramType.SpecialType == SpecialType.System_Object)
-                        return true;
-                    for (var i = 0; i < bases.Count; i++)
-                    {
-                        if (bases[i].IsRecord && SymbolEqualityComparer.Default.Equals(bases[i], paramType))
-                            return true;
-                    }
-                    return false;
-                default:
-                    return false;
-            }
-        }
-
-        static bool IsOverridable(ISymbol member, IAssemblySymbol assembly)
-        {
-            if (member.IsStatic || member.IsSealed)
-                return false;
-            if (!member.IsAbstract && !member.IsVirtual && !member.IsOverride)
-                return false;
-            if (!InterceptedMembers.Accessible(member, assembly))
-                return false;
-            if (member is IMethodSymbol method)
-                return method.MethodKind == MethodKind.Ordinary && method.CanBeReferencedByName;
-            return member is IPropertySymbol or IEventSymbol;
-        }
-
-        static void RemoveOverridden(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
-        {
-            foreach (var member in type.GetMembers())
-            {
-                var overridden = INamedTypeSymbolExtensions.Overridden(member);
-                if (overridden != null && active.Remove(overridden) &&
-                    byName.TryGetValue(overridden.Name, out var list))
-                    list.Remove(overridden);
-            }
-        }
-
-        static void RemoveCollisions(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
-        {
-            foreach (var member in type.GetMembers())
-            {
-                if (member.IsImplicitlyDeclared || !byName.TryGetValue(member.Name, out var candidates))
-                    continue;
-                for (var i = candidates.Count - 1; i >= 0; i--)
-                {
-                    if (SameSignature(member, candidates[i]) && active.Remove(candidates[i]))
-                        candidates.RemoveAt(i);
-                }
-            }
-        }
-
-        static bool SameSignature(ISymbol left, ISymbol right)
-        {
-            if (left.Name != right.Name)
-                return false;
-            if (left.Kind != right.Kind)
-                return true;
-            if (left is IPropertySymbol lp && right is IPropertySymbol rp)
-            {
-                if (!lp.IsIndexer && !rp.IsIndexer)
-                    return true;
-                if (lp.IsIndexer != rp.IsIndexer)
-                    return false;
-                return SameParameters(lp.Parameters, rp.Parameters);
-            }
-            if (left is not IMethodSymbol lm || right is not IMethodSymbol rm)
-                return true;
-            if (lm.TypeParameters.Length != rm.TypeParameters.Length)
-                return false;
-            return SameParameters(lm.Parameters, rm.Parameters);
-        }
-
-        static bool SameParameters(ImmutableArray<IParameterSymbol> left, ImmutableArray<IParameterSymbol> right)
-        {
-            if (left.Length != right.Length)
-                return false;
-            for (var i = 0; i < left.Length; i++)
-            {
-                if ((left[i].RefKind == RefKind.None) != (right[i].RefKind == RefKind.None))
-                    return false;
-                if (!SymbolEqualityComparer.Default.Equals(left[i].Type, right[i].Type))
-                    return false;
-            }
-            return true;
         }
 
         static bool ImplementableAccessor(IMethodSymbol accessor, IAssemblySymbol assembly)
