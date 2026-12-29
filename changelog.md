@@ -1,5 +1,18 @@
 # Changelog
 
+## [v1.0.0-rc.7](https://github.com/devlooped/stunts/tree/v1.0.0-rc.7) (2026-12-29)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.6...v1.0.0-rc.7)
+
+:twisted_rightwards_arrows: Merged:
+
+- Avoid unreachable returns in protected member invokers [\#479](https://github.com/devlooped/stunts/pull/479) (@kzu)
+- Use closed generic proxy metadata and report ST015 after fixups [\#478](https://github.com/devlooped/stunts/pull/478) (@kzu)
+- docs: List extensions of generic and implemented types in the API reference [\#477](https://github.com/devlooped/stunts/pull/477) (@kzu)
+- docs: Keep EditorBrowsable\(Never\) types with public extension methods [\#476](https://github.com/devlooped/stunts/pull/476) (@kzu)
+- docs: Show NuGet package in API reference Definition section [\#475](https://github.com/devlooped/stunts/pull/475) (@kzu)
+- Restore test discovery in Stunts.IntegrationTests [\#472](https://github.com/devlooped/stunts/pull/472) (@kzu)
+
 ## [v1.0.0-rc.6](https://github.com/devlooped/stunts/tree/v1.0.0-rc.6) (2026-12-28)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.5...v1.0.0-rc.6)
