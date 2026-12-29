@@ -6,7 +6,7 @@
 #:property ComparisonStuntsGenerator=true
 #:property ManagePackageVersionsCentrally=false
 #:package AGUI.Abstractions@1.0.0
-#:package Aspire.Hosting.AppHost@13.5.3
+#:package Aspire.Hosting.AppHost@13.6.5
 #:package Autofac@4.9.1
 #:package AutoFixture@4.17.0
 #:package AwesomeAssertions@8.0.2
@@ -24,7 +24,7 @@
 #:package Microsoft.Agents.ObjectModel.Json@2026.5.5
 #:package Microsoft.Agents.ObjectModel.PowerFx@2026.5.5
 #:package Microsoft.AspNetCore.Diagnostics.Middleware@10.10.0
-#:package Microsoft.AspNetCore.Mvc.NewtonsoftJson@10.0.0
+#:package Microsoft.AspNetCore.Mvc.NewtonsoftJson@10.0.16
 #:package Microsoft.AspNetCore.TestHost@10.0.12
 #:package Microsoft.Bcl.AsyncInterfaces@10.0.12
 #:package Microsoft.Extensions.AI@10.10.0
@@ -39,6 +39,7 @@
 #:package OpenTelemetry@1.18.0
 #:package OpenTelemetry.Exporter.InMemory@1.18.0
 #:package System.ClientModel@1.15.0
+#:package YamlDotNet@18.1.2
 
 using System.Reflection;
 using System.Reflection.Metadata;
@@ -190,7 +191,8 @@ static bool RequiresPreviewFeatures(Type type)
         .Where(member => member is not MethodBase method || method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly)
         .Any(member => HasPreviewFeature(member.GetCustomAttributesData()) || member switch
         {
-            MethodInfo method => RequiresPreviewType(method.ReturnType) || method.GetParameters().Any(parameter => RequiresPreviewType(parameter.ParameterType)),
+            MethodInfo method => HasPreviewFeature(method.GetBaseDefinition().GetCustomAttributesData()) ||
+                RequiresPreviewType(method.ReturnType) || method.GetParameters().Any(parameter => RequiresPreviewType(parameter.ParameterType)),
             ConstructorInfo constructor => constructor.GetParameters().Any(parameter => RequiresPreviewType(parameter.ParameterType)),
             PropertyInfo property => RequiresPreviewType(property.PropertyType),
             EventInfo ev => ev.EventHandlerType != null && RequiresPreviewType(ev.EventHandlerType),

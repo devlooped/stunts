@@ -2,7 +2,7 @@
 
   <ItemGroup>
     <PackageVersion Include="AGUI.Abstractions" Version="1.0.0" />
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.5.3" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.6.5" />
     <PackageVersion Include="Autofac" Version="4.9.1" />
     <PackageVersion Include="AutoFixture" Version="4.17.0" />
     <PackageVersion Include="AwesomeAssertions" Version="8.0.2" />
@@ -20,7 +20,7 @@
     <PackageVersion Include="Microsoft.Agents.ObjectModel.Json" Version="2026.5.5" />
     <PackageVersion Include="Microsoft.Agents.ObjectModel.PowerFx" Version="2026.5.5" />
     <PackageVersion Include="Microsoft.AspNetCore.Diagnostics.Middleware" Version="10.10.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.0" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.12" />
     <PackageVersion Include="Microsoft.Extensions.AI" Version="10.10.0" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="10.10.1" />
@@ -33,9 +33,9 @@
     <PackageVersion Include="Microsoft.Extensions.DependencyModel" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.FileProviders.Composite" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.FileProviders.Physical" Version="10.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.12" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.14" />
+    <PackageVersion Update="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.TraceSource" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.VectorData.Abstractions" Version="10.10.0" />
@@ -47,6 +47,8 @@
     <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.18.0" />
     <PackageVersion Include="System.ClientModel" Version="1.15.0" />
     <PackageVersion Include="System.IO.Pipelines" Version="4.7.2" />
+    <!-- Aspire.Hosting.AppHost 13.6.5 still resolves a version affected by GHSA-r5w3-c3gf-w53h. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -99,6 +101,7 @@
     <PackageReference Include="OpenTelemetry.Exporter.InMemory" IncludeAssets="compile;runtime;native" PrivateAssets="all" />
     <PackageReference Include="System.ClientModel" IncludeAssets="compile;runtime;native" PrivateAssets="all" />
     <PackageReference Include="System.IO.Pipelines" IncludeAssets="compile;runtime;native" PrivateAssets="all" />
+    <PackageReference Include="YamlDotNet" IncludeAssets="compile;runtime;native" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>
