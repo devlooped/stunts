@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 
 namespace Stunts.CodeAnalysis;
 
 /// <summary>
-/// The members of a type that its stunt intercepts, for the checks of their signatures.
+/// The members of a type that its stunt intercepts, shared by the analyzers, the generator and
+/// <see cref="ProxyAssembly"/>.
 /// </summary>
 static class InterceptedMembers
 {
@@ -43,19 +46,8 @@ static class InterceptedMembers
             yield break;
         }
 
-        var overridden = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        for (var current = type; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-        {
-            foreach (var member in current.GetMembers())
-            {
-                if (Overridden(member) is ISymbol previous)
-                    overridden.Add(previous);
-                if (overridden.Contains(member))
-                    continue;
-                if (IsOverridable(member, assembly))
-                    yield return member;
-            }
-        }
+        foreach (var member in OfClass(type, assembly))
+            yield return member;
 
         if (constructors)
         {
@@ -81,6 +73,69 @@ static class InterceptedMembers
     }
 
     /// <summary>
+    /// The members of <see cref="Overridable"/> that a class or its base classes other than
+    /// <see cref="object"/> declare, from the class toward its furthest base.
+    /// </summary>
+    public static IEnumerable<ISymbol> OfClass(INamedTypeSymbol type, IAssemblySymbol? assembly, CancellationToken cancellationToken = default)
+        => Overridable(type, assembly, cancellationToken: cancellationToken)
+            .Where(member => member.ContainingType.SpecialType != SpecialType.System_Object)
+            .GroupBy(member => member.ContainingType, (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default)
+            .Reverse()
+            .SelectMany(members => members);
+
+    /// <summary>
+    /// The members a class derived from <paramref name="type"/> can override, from
+    /// <see cref="object"/> toward the type: those that no type in between overrides or hides.
+    /// </summary>
+    /// <param name="type">The base class of the proxy.</param>
+    /// <param name="assembly">The assembly that contains the proxy, or null for the one Castle DynamicProxy emits.</param>
+    /// <param name="derived">The class derived from the type, when it exists: the members it overrides or
+    /// hides are left out. Otherwise, those the compiler synthesizes in a derived record are.</param>
+    /// <param name="cancellationToken">Cancels the search.</param>
+    public static List<ISymbol> Overridable(INamedTypeSymbol? type, IAssemblySymbol? assembly, INamedTypeSymbol? derived = null, CancellationToken cancellationToken = default)
+    {
+        var bases = new List<INamedTypeSymbol>();
+        for (var current = type; current != null; current = current.BaseType)
+            bases.Add(current);
+
+        var ordered = new List<ISymbol>();
+        var active = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var byName = new Dictionary<string, List<ISymbol>>(StringComparer.Ordinal);
+        for (var i = bases.Count - 1; i >= 0; i--)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RemoveOverridden(active, byName, bases[i]);
+            RemoveHidden(active, byName, bases[i]);
+            foreach (var member in bases[i].GetMembers())
+            {
+                if (!IsOverridable(member, assembly) || !active.Add(member))
+                    continue;
+
+                ordered.Add(member);
+                if (!byName.TryGetValue(member.Name, out var list))
+                    byName[member.Name] = list = new List<ISymbol>(1);
+                list.Add(member);
+            }
+        }
+
+        if (derived != null)
+        {
+            RemoveOverridden(active, byName, derived);
+            RemoveHidden(active, byName, derived);
+        }
+
+        var synthesized = derived == null && type is { IsRecord: true };
+        var result = new List<ISymbol>(active.Count);
+        foreach (var member in ordered)
+        {
+            if (active.Contains(member) && (!synthesized || !IsRecordSynthesized(member, bases)))
+                result.Add(member);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Whether a type of the signature of the member (its return, property or event type, or
     /// one of its parameters) matches.
     /// </summary>
@@ -92,11 +147,22 @@ static class InterceptedMembers
         _ => false,
     };
 
-    static bool IsOverridable(ISymbol member, IAssemblySymbol assembly)
-        => IsCallable(member) &&
-           !member.IsSealed &&
-           (member.IsAbstract || member.IsVirtual || member.IsOverride) &&
-           Accessible(member, assembly);
+    internal static bool IsOverridable(ISymbol member, IAssemblySymbol? assembly) => member switch
+    {
+        IMethodSymbol method => method.MethodKind == MethodKind.Ordinary && method.CanBeReferencedByName && IsOverridableSlot(method, assembly),
+        // An override can declare only the accessor that the proxy cannot access.
+        IPropertySymbol property => IsVirtual(property) &&
+            (property.GetMethod is { } getter && Accessible(getter, assembly) ||
+             property.SetMethod is { } setter && Accessible(setter, assembly)),
+        IEventSymbol => IsOverridableSlot(member, assembly),
+        _ => false,
+    };
+
+    internal static bool IsOverridableSlot(ISymbol member, IAssemblySymbol? assembly)
+        => IsVirtual(member) && Accessible(member, assembly);
+
+    static bool IsVirtual(ISymbol member)
+        => !member.IsStatic && !member.IsSealed && (member.IsAbstract || member.IsVirtual || member.IsOverride);
 
     static bool IsInterfaceMember(ISymbol member)
         => IsCallable(member) && !IsExplicit(member);
@@ -120,8 +186,9 @@ static class InterceptedMembers
         _ => false,
     };
 
-    // A stunt derives from the declaring class, so friend access also permits private protected overrides.
-    internal static bool Accessible(ISymbol member, IAssemblySymbol assembly)
+    // A proxy derives from the declaring class, so friend access also permits private protected overrides.
+    // The assembly is null for the one Castle DynamicProxy emits, which has no symbol.
+    internal static bool Accessible(ISymbol member, IAssemblySymbol? assembly)
     {
         switch (member.DeclaredAccessibility)
         {
@@ -131,17 +198,109 @@ static class InterceptedMembers
                 return true;
             case Accessibility.Internal:
             case Accessibility.ProtectedAndInternal:
-                return member.ContainingAssembly.GivesAccessTo(assembly);
+                return assembly == null
+                    ? GivesAccessToDynamicProxy(member.ContainingAssembly)
+                    : member.ContainingAssembly.GivesAccessTo(assembly);
             default:
                 return false;
         }
     }
 
-    static ISymbol? Overridden(ISymbol member) => member switch
+    // Castle looks for its name too, whatever the public key.
+    static bool GivesAccessToDynamicProxy(IAssemblySymbol assembly)
+        => assembly.GetAttributes().Any(attribute =>
+            attribute.AttributeClass is { Name: "InternalsVisibleToAttribute" } type &&
+            type.ContainingNamespace.ToDisplayString() == "System.Runtime.CompilerServices" &&
+            attribute.ConstructorArguments.Length == 1 &&
+            attribute.ConstructorArguments[0].Value is string friend &&
+            AssemblyIdentity.TryParseDisplayName(friend, out var identity) &&
+            string.Equals(identity.Name, "DynamicProxyGenAssembly2", StringComparison.OrdinalIgnoreCase));
+
+    internal static ISymbol? Overridden(ISymbol member) => member switch
     {
         IMethodSymbol method => method.OverriddenMethod,
         IPropertySymbol property => property.OverriddenProperty,
         IEventSymbol symbol => symbol.OverriddenEvent,
         _ => null,
+    };
+
+    static void RemoveOverridden(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers())
+        {
+            if (Overridden(member) is ISymbol overridden && active.Remove(overridden) &&
+                byName.TryGetValue(overridden.Name, out var list))
+                list.Remove(overridden);
+        }
+    }
+
+    static void RemoveHidden(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
+    {
+        foreach (var member in type.GetMembers())
+        {
+            if (member.IsImplicitlyDeclared || !byName.TryGetValue(member.Name, out var candidates))
+                continue;
+
+            for (var i = candidates.Count - 1; i >= 0; i--)
+            {
+                if (Hides(member, candidates[i]) && active.Remove(candidates[i]))
+                    candidates.RemoveAt(i);
+            }
+        }
+    }
+
+    // Both members have the same name.
+    static bool Hides(ISymbol member, ISymbol inherited)
+    {
+        if (member.Kind != inherited.Kind)
+            return true;
+
+        if (member is IPropertySymbol property && inherited is IPropertySymbol inheritedProperty)
+        {
+            return property.IsIndexer == inheritedProperty.IsIndexer &&
+                SameParameters(property.Parameters, inheritedProperty.Parameters);
+        }
+
+        if (member is not IMethodSymbol method || inherited is not IMethodSymbol inheritedMethod)
+            return true;
+        if (method.Arity != inheritedMethod.Arity)
+            return false;
+
+        // Each generic method has its own type parameters, which are never equal.
+        if (method.Arity > 0)
+            inheritedMethod = inheritedMethod.Construct(method.TypeParameters.ToArray<ITypeSymbol>());
+
+        return SameParameters(method.Parameters, inheritedMethod.Parameters);
+    }
+
+    static bool SameParameters(ImmutableArray<IParameterSymbol> left, ImmutableArray<IParameterSymbol> right)
+    {
+        if (left.Length != right.Length)
+            return false;
+
+        for (var i = 0; i < left.Length; i++)
+        {
+            if ((left[i].RefKind == RefKind.None) != (right[i].RefKind == RefKind.None) ||
+                !SymbolEqualityComparer.Default.Equals(left[i].Type, right[i].Type))
+                return false;
+        }
+
+        return true;
+    }
+
+    // The compiler overrides these members in every derived record, where declaring them again is CS0111.
+    static bool IsRecordSynthesized(ISymbol member, List<INamedTypeSymbol> bases) => member switch
+    {
+        IPropertySymbol property => property.Name == "EqualityContract" && property.Parameters.Length == 0,
+        IMethodSymbol { Arity: 0, Parameters.Length: 0 } method => method.Name is nameof(GetHashCode) or nameof(ToString),
+        IMethodSymbol { Arity: 0, Parameters.Length: 1 } method => method.Name switch
+        {
+            "PrintMembers" => method.Parameters[0].Type is INamedTypeSymbol { Name: "StringBuilder", Arity: 0, ContainingType: null } builder &&
+                builder.ContainingNamespace.ToDisplayString() == "System.Text",
+            nameof(Equals) => method.Parameters[0].Type.SpecialType == SpecialType.System_Object ||
+                bases.Any(type => type.IsRecord && SymbolEqualityComparer.Default.Equals(type, method.Parameters[0].Type)),
+            _ => false,
+        },
+        _ => false,
     };
 }

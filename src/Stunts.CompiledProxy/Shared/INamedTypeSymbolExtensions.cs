@@ -21,39 +21,8 @@ public static class INamedTypeSymbolExtensions
         if (containingType.TypeKind != TypeKind.Class && containingType.TypeKind != TypeKind.Struct || containingType.IsStatic)
             return ImmutableArray<ISymbol>.Empty;
 
-        var ordered = new List<ISymbol>();
-        var active = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        var byName = new Dictionary<string, List<ISymbol>>(System.StringComparer.Ordinal);
-        var bases = BaseTypes(containingType);
-        for (var i = bases.Count - 1; i >= 0; i--)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var type = bases[i];
-            RemoveOverridden(active, byName, type);
-            RemoveCollisions(active, byName, type);
-            foreach (var member in type.GetMembers())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!IsOverridable(member, containingType) || !active.Add(member))
-                    continue;
-                ordered.Add(member);
-                if (!byName.TryGetValue(member.Name, out var list))
-                    byName[member.Name] = list = new List<ISymbol>();
-                list.Add(member);
-            }
-        }
-
-        RemoveOverridden(active, byName, containingType);
-        RemoveCollisions(active, byName, containingType);
-
-        var result = ImmutableArray.CreateBuilder<ISymbol>(active.Count);
-        foreach (var member in ordered)
-        {
-            if (active.Contains(member))
-                result.Add(member);
-        }
-
-        return result.MoveToImmutable();
+        return InterceptedMembers.Overridable(containingType.BaseType, containingType.ContainingAssembly, containingType, cancellationToken)
+            .ToImmutableArray();
     }
 
     /// <summary>
@@ -172,7 +141,7 @@ public static class INamedTypeSymbolExtensions
                 if (stunt.FindImplementationForInterfaceMember(member) is not ISymbol implementation ||
                     !MappedToBase(stunt, implementation))
                     continue;
-                if (IsOverridable(implementation, stunt) && AccessorsOverridden(stunt, member))
+                if (InterceptedMembers.IsOverridable(implementation, stunt.ContainingAssembly) && AccessorsOverridden(stunt, member))
                     continue;
                 if (seen.Add(member))
                     result.Add((member, DefaultProvider(member, added)));
@@ -248,102 +217,4 @@ public static class INamedTypeSymbolExtensions
         IEventSymbol ev => ev.ExplicitInterfaceImplementations.Length > 0,
         _ => false,
     };
-
-    static bool IsOverridable(ISymbol member, INamedTypeSymbol stunt)
-    {
-        if (member.IsStatic || member.IsSealed)
-            return false;
-        if (!member.IsAbstract && !member.IsVirtual && !member.IsOverride)
-            return false;
-        if (!InterceptedMembers.Accessible(member, stunt.ContainingAssembly))
-            return false;
-
-        if (member is IMethodSymbol method)
-            return method.MethodKind == MethodKind.Ordinary && method.CanBeReferencedByName;
-        return member is IPropertySymbol || member is IEventSymbol;
-    }
-
-    static void RemoveOverridden(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
-    {
-        foreach (var member in type.GetMembers())
-        {
-            var overridden = Overridden(member);
-            if (overridden != null && active.Remove(overridden) &&
-                byName.TryGetValue(overridden.Name, out var list))
-            {
-                list.Remove(overridden);
-            }
-        }
-    }
-
-    static void RemoveCollisions(HashSet<ISymbol> active, Dictionary<string, List<ISymbol>> byName, INamedTypeSymbol type)
-    {
-        foreach (var member in type.GetMembers())
-        {
-            if (member.IsImplicitlyDeclared || !byName.TryGetValue(member.Name, out var candidates))
-                continue;
-            for (var i = candidates.Count - 1; i >= 0; i--)
-            {
-                var candidate = candidates[i];
-                if (SameSignature(member, candidate) && active.Remove(candidate))
-                    candidates.RemoveAt(i);
-            }
-        }
-    }
-
-    static bool SameSignature(ISymbol left, ISymbol right)
-    {
-        if (left.Name != right.Name)
-            return false;
-        if (left.Kind != right.Kind)
-            return true;
-        if (left is IPropertySymbol leftProperty && right is IPropertySymbol rightProperty)
-        {
-            if (!leftProperty.IsIndexer && !rightProperty.IsIndexer)
-                return true;
-            if (leftProperty.IsIndexer != rightProperty.IsIndexer)
-                return false;
-            return SameParameters(leftProperty.Parameters, rightProperty.Parameters);
-        }
-        if (left is not IMethodSymbol leftMethod || right is not IMethodSymbol rightMethod)
-            return true;
-        if (leftMethod.TypeParameters.Length != rightMethod.TypeParameters.Length)
-            return false;
-
-        return SameParameters(leftMethod.Parameters, rightMethod.Parameters);
-    }
-
-    static bool SameParameters(ImmutableArray<IParameterSymbol> left, ImmutableArray<IParameterSymbol> right)
-    {
-        if (left.Length != right.Length)
-            return false;
-        for (var i = 0; i < left.Length; i++)
-        {
-            if ((left[i].RefKind == RefKind.None) != (right[i].RefKind == RefKind.None))
-                return false;
-            if (!SymbolEqualityComparer.Default.Equals(left[i].Type, right[i].Type))
-                return false;
-        }
-
-        return true;
-    }
-
-    internal static ISymbol? Overridden(ISymbol member)
-    {
-        if (member is IMethodSymbol method)
-            return method.OverriddenMethod;
-        if (member is IPropertySymbol property)
-            return property.OverriddenProperty;
-        if (member is IEventSymbol ev)
-            return ev.OverriddenEvent;
-        return null;
-    }
-
-    static List<INamedTypeSymbol> BaseTypes(INamedTypeSymbol type)
-    {
-        var chain = new List<INamedTypeSymbol>();
-        for (var current = type.BaseType; current != null; current = current.BaseType)
-            chain.Add(current);
-        return chain;
-    }
 }
