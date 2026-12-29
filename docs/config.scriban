@@ -62,6 +62,12 @@ with api.dotnet
         { name: "Stunts.DependencyInjection", path: "../src/Stunts.DependencyInjection/Stunts.DependencyInjection.csproj", properties: { TargetFramework: "net8.0" } },
         { name: "Stunts.Extensions", path: "../src/Stunts.Extensions/Stunts.Extensions.csproj", properties: { TargetFramework: "net10.0" } }
     ]
+    # Assembly name -> NuGet package ID for the Definition section (.lunet/layouts/_default.api-dotnet-member.sbn-md).
+    packages = {
+        "Stunts": "Stunts",
+        "Stunts.DependencyInjection": "Stunts.DependencyInjection",
+        "Stunts.Extensions": "Stunts.Extensions"
+    }
 end
 
 # -----------------------------------------------------------------------------
