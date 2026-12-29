@@ -237,22 +237,90 @@ namespace Stunts.UnitTests
             Assert.Contains(Marker, Stunt(compilation, "DefaultIGreeter"));
         }
 
-        [Fact]
-        public void ReplaysDiagnosticsOfCachedStunts()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ClosedGenericMethodsSurviveCacheHits(bool syntaxPipeline)
         {
             const string source = """
                 using Stunts;
-                public interface IGeneric { T Get<T>(); }
-                public static class Test { public static IGeneric Create() => Stunt.Of<IGeneric>(); }
+                public abstract class Catalog
+                {
+                    public T Read<T>(T value) where T : class => Convert<T>(value);
+                    protected abstract T Convert<T>(T value) where T : class;
+                    public virtual int Convert<T, U>(T value, U other) => 42;
+                }
+                public static class Test
+                {
+                    public static int Run()
+                    {
+                        Catalog catalog = Stunt.For<Catalog>().AddBehavior((call, next) =>
+                        {
+                            if (call.ContractType != typeof(Catalog) || call.MethodBase.DeclaringType != call.Target.GetType())
+                                throw new System.InvalidOperationException($"{call.MethodBase} declared by {call.MethodBase.DeclaringType} on {call.Target.GetType()} for {call.ContractType}");
+                            return call.MethodBase.GetGenericArguments().Length == 1
+                                ? call.CreateValueReturn(call.Arguments.Get<string>(0)) : next(call);
+                        }, AppliesTo.Methods).ToObject();
+                        return catalog.Read("a") == "a" ? catalog.Convert(1, "b") : 0;
+                    }
+                }
                 """;
 
-            Assert.Equal("ST015", Assert.Single(Generate(source, aot: true).Diagnostics).Id);
-            MarkEntries();
+            var generator = new StuntGenerator();
+            if (syntaxPipeline)
+                generator = generator.WithProcessor(new PrepareProcessor());
+            var (first, uncached) = Generate(source, aot: true, generator: generator);
+            Assert.Empty(first);
+            Assert.DoesNotContain("MakeGenericMethod", Stunt(uncached, "CatalogStunt"));
+            Assert.Equal(42, Invoke(uncached));
+            Assert.NotEqual(0, MarkEntries());
 
-            var (diagnostics, compilation) = Generate(source, aot: true);
+            var (diagnostics, compilation) = Generate(source, aot: true, generator: generator);
 
-            Assert.Equal("ST015", Assert.Single(diagnostics).Id);
+            Assert.Empty(diagnostics);
+            Assert.Contains(Marker, Stunt(compilation, "CatalogStunt"));
+            Assert.Equal(42, Invoke(compilation));
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void ReplaysGenericDispatchDiagnosticAfterFixups(bool syntaxPipeline, bool unresolved)
+        {
+            var source = $$"""
+                using Stunts;
+                public interface IGeneric
+                {
+                    T Read<T>(ref T value);
+                    {{(unresolved ? "void Update<T>(ref T value);" : "")}}
+                }
+                public static class Test { public static IGeneric Create() => Stunt.Of<IGeneric>(); }
+                """;
+            var generator = new StuntGenerator();
+            if (syntaxPipeline)
+                generator = generator.WithProcessor(new PrepareProcessor());
+            generator = generator.WithProcessor(new ReplaceReadProcessor());
+
+            var (first, uncached) = Generate(source, aot: true, cache: false, generator: generator);
+            Check(first, uncached);
+            Assert.Empty(Generate(source, generator: generator).Diagnostics);
+            Assert.NotEqual(0, MarkEntries());
+
+            var (diagnostics, compilation) = Generate(source, aot: true, generator: generator);
+            Check(diagnostics, compilation);
             Assert.Contains(Marker, Stunt(compilation, "IGenericStunt"));
+
+            void Check(ImmutableArray<Diagnostic> warnings, Compilation output)
+            {
+                if (unresolved)
+                    Assert.Equal("ST015", Assert.Single(warnings).Id);
+                else
+                    Assert.Empty(warnings);
+                Assert.Contains("return value;", Stunt(output, "IGenericStunt"));
+                output.Emit(false);
+            }
         }
 
         [Fact]
@@ -435,7 +503,7 @@ namespace Stunts.UnitTests
         [Fact]
         public void RejectsDamagedEntries()
         {
-            var entry = new StuntCacheEntry(StuntCacheFlags.GenericMethods, new[] { "global::IFoo" }, "class Foo { }");
+            var entry = new StuntCacheEntry(StuntCacheFlags.RuntimeGenericMethod, new[] { "global::IFoo" }, "class Foo { }");
             var text = entry.Write();
 
             var read = StuntCacheEntry.Read(text)!;
@@ -604,7 +672,7 @@ namespace Stunts.UnitTests
         [Fact]
         public void RejectsCorruptBinaryEntriesAndPacks()
         {
-            var small = new StuntCacheEntry(StuntCacheFlags.GenericMethods, new[] { "global::IFoo" }, "class Small { }");
+            var small = new StuntCacheEntry(StuntCacheFlags.RuntimeGenericMethod, new[] { "global::IFoo" }, "class Small { }");
             var large = new StuntCacheEntry(StuntCacheFlags.AotQueryable, new[] { "global::IBar", "global::IBaz" }, new string('a', 1024) + " class Large { }");
             var empty = new StuntCacheEntry(StuntCacheFlags.NoConstructor, Array.Empty<string>(), null);
 
@@ -894,6 +962,26 @@ namespace Stunts.UnitTests
         {
             public ProcessorPhase Phase => ProcessorPhase.Fixup;
             public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context) => syntax;
+        }
+
+        // Forces the syntax pipeline without disabling the cache.
+        [SyntaxOnlyProcessor]
+        sealed class PrepareProcessor : ISyntaxProcessor
+        {
+            public ProcessorPhase Phase => ProcessorPhase.Prepare;
+            public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context) => syntax;
+        }
+
+        [SyntaxOnlyProcessor]
+        sealed class ReplaceReadProcessor : ISyntaxProcessor
+        {
+            public ProcessorPhase Phase => ProcessorPhase.Fixup;
+            public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context)
+            {
+                var method = syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Read");
+                return syntax.ReplaceNode(method, method.WithBody((BlockSyntax)SyntaxFactory.ParseStatement(
+                    "{ /* No MakeGenericMethod() needed. */ return value; }")));
+            }
         }
 
         [SyntaxOnlyProcessor]

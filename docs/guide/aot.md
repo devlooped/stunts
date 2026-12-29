@@ -41,8 +41,14 @@ in ordinary builds, so you see them before publishing:
 | Warning | Limitation | Alternative |
 | --- | --- | --- |
 | `ST014` | Run-time proxies require dynamic code | Enable compile-time stunts |
-| `ST015` | Generic intercepted methods use run-time `MakeGenericMethod` | Use non-generic members with closed parameter and return types |
+| `ST015` | Generated dispatch still calls `MakeGenericMethod` | Use a by-value signature or a non-generic member |
 | `ST015` | `IQueryable` defaults require dynamic code | Register an AOT-compatible typed `DefaultValueProvider` factory, or avoid `DefaultValueBehavior` for that member |
+
+Ordinary generic calls such as `T Echo<T>(T value)` use compiler-provided method metadata.
+The pipeline sees the closed proxy method for each set of type arguments. The generator checks
+for `MakeGenericMethod` after custom processors run. The built-in fallback uses it for generic
+methods with by-reference, pointer or ref-struct signatures, type parameters that allow ref
+structs, and signatures that exceed the 16 inputs of a required `Action` or `Func` delegate.
 
 Ref-struct signatures need .NET 9 and C# 13 or later (`ST023`). Ref-struct and pointer signatures
 also need unsafe blocks, which the `Stunts` package enables: `ST009` reports them in a project that

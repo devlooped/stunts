@@ -963,11 +963,20 @@ namespace Stunts.Processors
                         Argument(create));
             }
 
-            // GetCurrentMethod returns the generic method definition inside a generic method,
-            // whose parameter types are the open type parameters.
-            // Register the contract on that definition before closing it for the call.
             ExpressionSyntax CurrentMethod(TypeParameterListSyntax? typeParameters)
             {
+                if (typeParameters?.GetAnnotations(Annotations.ClosedMethodKind).FirstOrDefault()?.Data is string closedMethod &&
+                    methodFields.Count > 0)
+                {
+                    var fields = methodFields.Peek();
+                    var cached = ClosedMethod.Cache(closedMethod, contractType, fields.Count,
+                        typeParameters.Parameters.Select(t => t.Identifier.Text), out var declaration, out _);
+                    fields.Add(ParseMemberDeclaration(declaration)!);
+                    return ParseExpression(cached);
+                }
+
+                // GetCurrentMethod returns the generic definition. Register its contract before
+                // closing it for signatures that cannot use a compiler-emitted token.
                 ExpressionSyntax current = InvocationExpression(
                     nameof(MethodBase),
                     nameof(MethodBase.GetCurrentMethod));

@@ -16,7 +16,7 @@
 | `ST012` | Error | For an inaccessible internal interface member, check `StuntsProjectInternals`, `StuntsAccessInternals` or `InternalsVisibleTo`. |
 | `ST013` | Error | Unsupported CLR signature (`TypedReference`, `ArgIterator`, `RuntimeArgumentHandle`, or `ref` return of ref struct/pointer). Return ref structs by value. |
 | `ST014` | Warning | Native AOT requires compile-time stunts (`EnableCompileTimeStunts=true`; remove `Stunts.DynamicProxy`). |
-| `ST015` | Warning | Member requires dynamic code in AOT: generic intercepted method (use closed non-generic members) or `IQueryable` default (register typed `DefaultValueProvider` factory). |
+| `ST015` | Warning | Generated dispatch still calls `MakeGenericMethod` (use by-value or non-generic members) or an `IQueryable` default requires dynamic code (register a typed `DefaultValueProvider` factory). |
 | `ST016` | Error | Generic stunt wrapper must be marked `[StuntGenerator]` (code fix available). |
 | `ST017` | Error | Generic stunt types cannot use type parameters of a containing type; hoist to method type parameters. |
 | `ST018` | Error | Generic stunt wrapper cannot be `virtual`, `abstract`, `override`, or an interface member. |
