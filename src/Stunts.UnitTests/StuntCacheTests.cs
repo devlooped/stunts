@@ -64,6 +64,33 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public void RegeneratesStuntsWhenInheritedAccessorsChange()
+        {
+            static string Source(string setter) => $$"""
+                using Stunts;
+
+                public class Parent { public virtual int Value { get; {{setter}}; } }
+                public class Child : Parent { public override int Value { get => 1; } }
+
+                public static class Test
+                {
+                    public static object Run() => Stunt.Of<Child>();
+                }
+                """;
+
+            Generate(Source("set"));
+            MarkEntries();
+
+            var (diagnostics, compilation) = Generate(Source("protected set"));
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            var stunt = Stunt(compilation, "ChildStunt");
+            Assert.DoesNotContain(Marker, stunt);
+            Assert.Contains("protected set", stunt);
+        }
+
+        [Fact]
         public void InvalidatesCacheWhenReturnedStructRequiredMembersOrConstructorsChange()
         {
             static string Source(string dtoDeclaration) => $$"""

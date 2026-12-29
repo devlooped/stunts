@@ -319,8 +319,8 @@ static class SetupMembers
         {
             if (member is IMethodSymbol method)
                 yield return method;
-            // public virtual int Count { internal get; set; }: the proxy may override the setter alone.
-            else if (member is IPropertySymbol { GetMethod: { } getter } && proxy.CanOverride(getter))
+            // public override int Count { set { } }: the proxy also overrides the getter it inherits.
+            else if (member is IPropertySymbol property && proxy.GetOverridableGetter(property) is { } getter)
                 yield return getter;
         }
     }
@@ -334,12 +334,17 @@ static class SetupMembers
 - `GetOverridableMembers` starts at the contract and goes toward its furthest base. It leaves out the
   members that a more derived class overrides, seals or hides, those of `object`, and those the
   compiler overrides in every record. It returns none for interfaces and sealed classes.
+- `GetOverridableGetter` and `GetOverridableSetter` return the accessors a proxy overrides with a
+  property or indexer, or null. An override can declare one accessor and inherit the other, so its own
+  `GetMethod` or `SetMethod` can be null when the proxy does override that accessor. An inherited
+  accessor has the `ContainingType`, the accessibility and the `IsAbstract` of its own declaration.
 - `CanOverride` checks the declaration of one member or accessor.
-- Neither tells whether *your* generated code can name the member or the types of its signature:
+- None of them tells whether *your* generated code can name the member or the types of its signature:
   a proxy overrides protected members that other code can't call. Check that with
   `Compilation.IsSymbolAccessibleWithin`.
-- An override that declares one accessor of a property has only that one. Run-time proxies also
-  intercept the accessor it inherits, and compile-time ones don't.
+- A property that hides another one (`new`) doesn't inherit its accessors, so an accessor that only the
+  hidden property has is not returned. Castle does intercept calls to it through the base class, and
+  compile-time proxies can't: C# has no way to override it.
 
 ## Creating the proxies at run time
 

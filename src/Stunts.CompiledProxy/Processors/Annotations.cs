@@ -7,6 +7,7 @@ namespace Stunts.Processors
     /// </summary>
     static class Annotations
     {
+        /// <summary>The type that declares a member or accessor, which its invocations report as their contract.</summary>
         public const string ContractKind = "Stunts.Contract";
         public const string ClosedMethodKind = "Stunts.ClosedMethod";
 

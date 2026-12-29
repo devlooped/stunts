@@ -730,13 +730,21 @@ and implements, see `src/Stunts.CompiledProxy/readme.md`:
   the namespace `Stunts.CodeAnalysis`, in the `Stunts.CompiledProxy` assembly. It starts from an
   existing derived type.
 - `ProxyAssembly` (`Stunts.CodeAnalysis`) starts from the contract, before a proxy exists:
-  `GetOverridableMembers(contract)` for the members of a class and `CanOverride(member)` for one member
-  or accessor. `Compiled(assembly)` and `DynamicProxy` decide the friend access to internals; the latter
+  `GetOverridableMembers(contract)` for the members of a class, `GetOverridableGetter(property)` and
+  `GetOverridableSetter(property)` for the accessors of a property, and `CanOverride(member)` for one
+  member or accessor. `Compiled(assembly)` and `DynamicProxy` decide the friend access to internals; the latter
   looks for the name `DynamicProxyGenAssembly2` in `InternalsVisibleTo`, as Castle does.
 - `InterceptedMembers.Overridable` is the only walk over the overridable members of a class: both
   emitters, `INamedTypeSymbolExtensions`, the analyzers and `ProxyAssembly` use it, so the query and the
   generated code cannot disagree. `ProxyAssemblyTests` compares the query with the overrides of both
   emitters and of a Castle proxy.
+- An override can declare one accessor and inherit the other, which leaves the `GetMethod` or `SetMethod`
+  of its symbol null, so nothing reads them to decide what a stunt overrides: `InterceptedMembers.Accessors`
+  resolves both through `OverriddenProperty`, for both emitters. The base call, `HasImplementation`, the
+  contract and the replicated attributes come from each accessor, not from the property
+  (`Annotations.ContractKind` is on the accessors too). `InterceptedMembers.AccessorAccessibility` gives
+  the modifier of an accessor, comparing what the override declares: `protected internal` becomes
+  `protected` without friend access. `Scenarios/PartialPropertyOverrides.cs` covers both backends.
 - `DependencyResolver` and `SyntaxProcessorDriver` are internal, as are `StuntClosure` and its result
   types, `NestedTypeStunt` and the `SymbolExtensions` members other than `CanBeIntercepted` (which
   Moq's generator calls) in `Stunts.CodeAnalysis`. `Stunts.CodeAnalysis` gives `InternalsVisibleTo`

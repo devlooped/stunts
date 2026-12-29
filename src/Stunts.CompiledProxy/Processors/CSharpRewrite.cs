@@ -93,11 +93,20 @@ namespace Stunts.Processors
 
             void BeginMember(MemberDeclarationSyntax member, IEnumerable<ParameterSyntax> parameters)
             {
-                contractType = member.GetAnnotations(Annotations.ContractKind).FirstOrDefault()?.Data;
+                contractType = Contract(member);
                 var prefix = LocalPrefix(parameters);
                 targetName = prefix + prefix + "target";
                 invocationName = prefix + prefix + "invocation";
             }
+
+            // A property override can inherit one of its accessors from the class that declares it.
+            void BeginAccessor(AccessorDeclarationSyntax? accessor)
+            {
+                if (accessor != null && Contract(accessor) is string contract)
+                    contractType = contract;
+            }
+
+            static string? Contract(SyntaxNode node) => node.GetAnnotations(Annotations.ContractKind).FirstOrDefault()?.Data;
 
             static string LocalPrefix(IEnumerable<ParameterSyntax> parameters)
             {
@@ -402,6 +411,7 @@ namespace Stunts.Processors
                     var accessors = new List<AccessorDeclarationSyntax>();
                     foreach (var accessor in node.AccessorList!.Accessors)
                     {
+                        BeginAccessor(accessor);
                         var isGet = accessor.IsKind(SyntaxKind.GetAccessorDeclaration);
                         var method = MethodDeclaration(isGet ? node.Type : PredefinedType(Token(SyntaxKind.VoidKeyword)), "accessor")
                             .WithParameterList(ParameterList(isGet ? default : SingletonSeparatedList(
@@ -438,6 +448,7 @@ namespace Stunts.Processors
                 }
 
                 var prop = node;
+                BeginAccessor(getter);
 
                 if (node.ExpressionBody != null)
                     node = node.RemoveNode(node.ExpressionBody, SyntaxRemoveOptions.KeepNoTrivia)!;
@@ -480,6 +491,7 @@ namespace Stunts.Processors
                                 prop, baseCall, ForwardingEmitter.EffectiveModifiers(prop.Modifiers, getter.Modifiers), targetName,
                                 type => ForwardingEmitter.SynthesizeProperty(prop, type, targetName, null)))));
                     }
+                    BeginAccessor(setter);
                     if (setter != null && setter.IsKind(SyntaxKind.InitAccessorDeclaration))
                     {
                         node = node.AddAccessorListAccessors(InitAccessor(prop, setter, default, node.Type,
@@ -520,6 +532,7 @@ namespace Stunts.Processors
                 var canRead = getter != null || node.ExpressionBody != null;
 
                 var prop = node;
+                BeginAccessor(getter);
 
                 if (node.ExpressionBody != null)
                     node = node.RemoveNode(node.ExpressionBody, SyntaxRemoveOptions.KeepNoTrivia)!;
@@ -567,6 +580,7 @@ namespace Stunts.Processors
                                 type => ForwardingEmitter.SynthesizeIndexer(prop, type, targetName, invocationName, null)))));
                     }
 
+                    BeginAccessor(setter);
                     if (setter != null && setter.IsKind(SyntaxKind.InitAccessorDeclaration))
                     {
                         node = node.AddAccessorListAccessors(InitAccessor(prop, setter, prop.ParameterList.Parameters, node.Type,

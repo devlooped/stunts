@@ -512,14 +512,15 @@ namespace Stunts
             }
             else if (member is IPropertySymbol property)
             {
-                EmitPropertyAttributes(sb, "        ", property, assembly);
+                var (getter, setter) = InterceptedMembers.Accessors(property, assembly);
+                EmitPropertyAttributes(sb, "        ", property, getter, assembly);
                 if (property.IsIndexer && property.MetadataName != "Item" && explicitInterface == null)
                     sb.Append("        [global::System.Runtime.CompilerServices.IndexerNameAttribute(")
                         .Append(SymbolDisplay.FormatLiteral(property.MetadataName, true)).Append(")]\n");
                 sb.Append("        [CompilerGenerated]\n        ");
                 var isUnsafe = UsesPointerType(property.Type) || property.Parameters.Any(p => UsesPointerType(p.Type));
                 EmitModifiers(sb, property, isOverride: false, explicitInterface != null, assembly, isUnsafe);
-                EmitReturnType(sb, property.Type, property.GetMethod);
+                EmitReturnType(sb, property.Type, getter);
                 sb.Append(' ');
                 if (explicitInterface != null)
                     sb.Append(explicitInterface.FmtType()).Append('.');
@@ -534,18 +535,18 @@ namespace Stunts
                     sb.Append(EscapeIdentifier(property.Name));
                 }
                 sb.Append(" { ");
-                if (property.GetMethod != null && ImplementableAccessor(property.GetMethod, assembly))
+                if (getter != null)
                 {
-                    EmitInlineAttributes(sb, property.GetMethod, AttributeTargets.Method, assembly, includeInherited: true);
+                    EmitInlineAttributes(sb, getter, AttributeTargets.Method, assembly, includeInherited: true);
                     sb.Append("get => ");
-                    if (property.GetMethod.ReturnsByRef || property.GetMethod.ReturnsByRefReadonly)
+                    if (getter.ReturnsByRef || getter.ReturnsByRefReadonly)
                         sb.Append("ref ");
                     sb.Append("throw new global::System.NotImplementedException(); ");
                 }
-                if (property.SetMethod != null && ImplementableAccessor(property.SetMethod, assembly))
+                if (setter != null)
                 {
-                    EmitInlineAttributes(sb, property.SetMethod, AttributeTargets.Method, assembly, includeInherited: true);
-                    sb.Append(property.SetMethod.IsInitOnly ? "init" : "set");
+                    EmitInlineAttributes(sb, setter, AttributeTargets.Method, assembly, includeInherited: true);
+                    sb.Append(setter.IsInitOnly ? "init" : "set");
                     sb.Append(" => throw new global::System.NotImplementedException(); ");
                 }
                 sb.Append("}\n");
@@ -883,9 +884,6 @@ namespace Stunts
             return result;
         }
 
-        static bool ImplementableAccessor(IMethodSymbol accessor, IAssemblySymbol assembly)
-            => accessor.ContainingType.TypeKind == TypeKind.Interface && accessor.IsAbstract || InterceptedMembers.Accessible(accessor, assembly);
-
         static bool IsPublicType(ITypeSymbol type) => type switch
         {
             IArrayTypeSymbol array => IsPublicType(array.ElementType),
@@ -992,26 +990,9 @@ namespace Stunts
         {
             if (!explicitInterface)
             {
-                switch (symbol.DeclaredAccessibility)
-                {
-                    case Accessibility.Protected:
-                        sb.Append("protected ");
-                        break;
-                    case Accessibility.Internal:
-                        sb.Append("internal ");
-                        break;
-                    case Accessibility.ProtectedOrInternal:
-                        sb.Append(!isOverride || symbol.ContainingAssembly.GivesAccessTo(assembly)
-                            ? "protected internal "
-                            : "protected ");
-                        break;
-                    case Accessibility.ProtectedAndInternal:
-                        sb.Append("private protected ");
-                        break;
-                    default:
-                        sb.Append("public ");
-                        break;
-                }
+                sb.Append(AccessibilityModifiers(isOverride
+                    ? InterceptedMembers.OverrideAccessibility(symbol, assembly)
+                    : symbol.DeclaredAccessibility));
 
                 if (isOverride)
                     sb.Append("override ");
@@ -1021,28 +1002,19 @@ namespace Stunts
                 sb.Append("unsafe ");
         }
 
-        static void EmitNarrowedModifiers(StringBuilder sb, ISymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
+        static string AccessibilityModifiers(Accessibility accessibility) => accessibility switch
         {
-            if (accessor.DeclaredAccessibility == property.DeclaredAccessibility)
-                return;
+            Accessibility.Protected => "protected ",
+            Accessibility.Internal => "internal ",
+            Accessibility.ProtectedOrInternal => "protected internal ",
+            Accessibility.ProtectedAndInternal => "private protected ",
+            _ => "public ",
+        };
 
-            switch (accessor.DeclaredAccessibility)
-            {
-                case Accessibility.Protected:
-                    sb.Append("protected ");
-                    break;
-                case Accessibility.Internal:
-                    sb.Append("internal ");
-                    break;
-                case Accessibility.ProtectedOrInternal:
-                    sb.Append(accessor.ContainingAssembly.GivesAccessTo(assembly)
-                        ? "protected internal "
-                        : "protected ");
-                    break;
-                case Accessibility.ProtectedAndInternal:
-                    sb.Append("private protected ");
-                    break;
-            }
+        static void EmitNarrowedModifiers(StringBuilder sb, IPropertySymbol property, IMethodSymbol accessor, IAssemblySymbol assembly)
+        {
+            if (InterceptedMembers.AccessorAccessibility(property, accessor, assembly) is Accessibility accessibility)
+                sb.Append(AccessibilityModifiers(accessibility));
         }
 
         static void EmitParameterList(StringBuilder sb, ImmutableArray<IParameterSymbol> parameters, IAssemblySymbol assembly, LanguageVersion languageVersion)
@@ -1160,11 +1132,11 @@ namespace Stunts
             }
         }
 
-        static void EmitPropertyAttributes(StringBuilder sb, string indent, IPropertySymbol property, IAssemblySymbol assembly)
+        static void EmitPropertyAttributes(StringBuilder sb, string indent, IPropertySymbol property, IMethodSymbol? getter, IAssemblySymbol assembly)
         {
             EmitMemberAttributes(sb, indent, property, AttributeTargets.Property, assembly, includeInherited: true);
-            if (property.GetMethod != null && InterceptedMembers.Accessible(property.GetMethod, assembly))
-                EmitReturnAttributes(sb, indent, property.GetMethod, assembly);
+            if (getter != null && InterceptedMembers.Accessible(getter, assembly))
+                EmitReturnAttributes(sb, indent, getter, assembly);
         }
 
         static void EmitInlineAttributes(StringBuilder sb, ISymbol symbol, AttributeTargets target, IAssemblySymbol assembly, bool includeInherited)
@@ -1649,10 +1621,11 @@ namespace Stunts
                         }
                         else if (member is IPropertySymbol p)
                         {
-                            if (p.GetMethod != null && ImplementableAccessor(p.GetMethod, assembly))
-                                CountName(p.GetMethod.Name);
-                            if (p.SetMethod != null && ImplementableAccessor(p.SetMethod, assembly))
-                                CountName(p.SetMethod.Name);
+                            var (getter, setter) = InterceptedMembers.Accessors(p, assembly);
+                            if (getter != null)
+                                CountName(getter.Name);
+                            if (setter != null)
+                                CountName(setter.Name);
                         }
                         else if (member is IEventSymbol e)
                         {
@@ -3495,8 +3468,7 @@ namespace Stunts
 
             void EmitPropertyOrIndexer(StringBuilder sb, string indent, IPropertySymbol property, bool isOverride, INamedTypeSymbol? explicitInterface, string? defaultInstance, string? forwardType)
             {
-                var getter = property.GetMethod != null && ImplementableAccessor(property.GetMethod, assembly) ? property.GetMethod : null;
-                var setter = property.SetMethod != null && ImplementableAccessor(property.SetMethod, assembly) ? property.SetMethod : null;
+                var (getter, setter) = InterceptedMembers.Accessors(property, assembly);
                 if (getter != null)
                 {
                     RegisterAot(property.Type);
@@ -3507,7 +3479,7 @@ namespace Stunts
                 var isHeldProp = !property.IsIndexer && holder != HolderKind.None;
                 var returnsByRef = getter != null && (getter.ReturnsByRef || getter.ReturnsByRefReadonly);
 
-                EmitPropertyAttributes(sb, indent, property, assembly);
+                EmitPropertyAttributes(sb, indent, property, getter, assembly);
                 if (property.IsIndexer && property.MetadataName != "Item" && explicitInterface == null)
                     sb.Append(indent).Append("[global::System.Runtime.CompilerServices.IndexerNameAttribute(")
                         .Append(SymbolDisplay.FormatLiteral(property.MetadataName, true)).Append(")]\n");
@@ -3530,7 +3502,8 @@ namespace Stunts
                     sb.Append(EscapeIdentifier(property.Name));
                 }
 
-                var receiver = defaultInstance ?? (isOverride && !property.IsAbstract ? "base" : null);
+                // An override can leave out an abstract accessor, or make only one abstract.
+                string? Receiver(IMethodSymbol accessor) => defaultInstance ?? (isOverride && !accessor.IsAbstract ? "base" : null);
                 var propName = EscapeIdentifier(property.Name);
 
                 if (isHeldProp)
@@ -3539,6 +3512,8 @@ namespace Stunts
                     var aIndent = indent + "    ";
                     if (getter != null)
                     {
+                        contractType = getter.ContainingType.FmtRuntime();
+                        var receiver = Receiver(getter);
                         var baseCall = receiver == null ? null : receiver + "." + propName;
                         var inaccessible = explicitInterface == null && IsProtectedOrPrivate(getter.DeclaredAccessibility);
                         var forwarded = forwardType == null ? null
@@ -3548,8 +3523,7 @@ namespace Stunts
                         if (canAnnotateAot)
                             sb.Append(aIndent).Append(SuppressTrimmingAttr).Append('\n');
                         sb.Append(aIndent);
-                        if (property.ContainingType.TypeKind != TypeKind.Interface)
-                            EmitNarrowedModifiers(sb, property, getter, assembly);
+                        EmitNarrowedModifiers(sb, property, getter, assembly);
                         sb.Append("get\n");
                         EmitHoldBody(sb, aIndent, ImmutableArray<IParameterSymbol>.Empty, property.Type, returnsByRef, default,
                             baseCall, forwarded, "_", "__target", "__invocation",
@@ -3557,6 +3531,8 @@ namespace Stunts
                     }
                     if (setter != null)
                     {
+                        contractType = setter.ContainingType.FmtRuntime();
+                        var receiver = Receiver(setter);
                         var hName = HolderLocalName("value", "_");
                         var rhs = holder == HolderKind.PointerRef
                             ? "(" + property.Type.FmtType() + ")" + hName + ".Value"
@@ -3566,8 +3542,7 @@ namespace Stunts
                         if (canAnnotateAot)
                             sb.Append(aIndent).Append(SuppressTrimmingAttr).Append('\n');
                         sb.Append(aIndent);
-                        if (property.ContainingType.TypeKind != TypeKind.Interface)
-                            EmitNarrowedModifiers(sb, property, setter, assembly);
+                        EmitNarrowedModifiers(sb, property, setter, assembly);
 
                         if (setter.IsInitOnly)
                         {
@@ -3655,7 +3630,7 @@ namespace Stunts
                 var canCompactPropBase = useCompactDispatch &&
                     !isOverride &&
                     explicitInterface == null &&
-                    receiver == null &&
+                    defaultInstance == null &&
                     AttributeReplication.ObsoleteAttribute(property) == null &&
                     !property.IsIndexer &&
                     !isHeldProp &&
@@ -3675,8 +3650,9 @@ namespace Stunts
                 // Get-only without AOT attribute & without getter attributes can be expression-bodied.
                 var getterHasAttrs = getter != null && HasReplicatedAttributes(getter, AttributeTargets.Method, assembly, !isOverride);
                 if (getter != null && !returnsByRef && setter == null && !getterHasAttrs && (!canAnnotateAot || canCompactGetter) &&
-                    (property.ContainingType.TypeKind == TypeKind.Interface || getter.DeclaredAccessibility == property.DeclaredAccessibility))
+                    InterceptedMembers.AccessorAccessibility(property, getter, assembly) == null)
                 {
+                    contractType = getter.ContainingType.FmtRuntime();
                     if (canCompactGetter)
                     {
                         var slotIndex = compactSlots.Count;
@@ -3699,6 +3675,7 @@ namespace Stunts
                         return;
                     }
 
+                    var receiver = Receiver(getter);
                     var baseCall = receiver == null ? null : (property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName);
                     var inaccessible = explicitInterface == null && IsProtectedOrPrivate(getter.DeclaredAccessibility);
                     var forwarded = forwardType == null ? null
@@ -3714,6 +3691,7 @@ namespace Stunts
                 var accIndent = indent + "    ";
                 if (getter != null)
                 {
+                    contractType = getter.ContainingType.FmtRuntime();
                     EmitMemberAttributes(sb, accIndent, getter, AttributeTargets.Method, assembly, includeInherited: !isOverride);
                     if (canCompactGetter)
                     {
@@ -3737,6 +3715,7 @@ namespace Stunts
                     }
                     else
                     {
+                        var receiver = Receiver(getter);
                         var baseCall = receiver == null ? null : (property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName);
                         var inaccessible = explicitInterface == null && IsProtectedOrPrivate(getter.DeclaredAccessibility);
                         var forwarded = forwardType == null ? null
@@ -3746,8 +3725,7 @@ namespace Stunts
                         if (canAnnotateAot)
                             sb.Append(accIndent).Append(SuppressTrimmingAttr).Append('\n');
                         sb.Append(accIndent);
-                        if (property.ContainingType.TypeKind != TypeKind.Interface)
-                            EmitNarrowedModifiers(sb, property, getter, assembly);
+                        EmitNarrowedModifiers(sb, property, getter, assembly);
                         if (returnsByRef)
                         {
                             var directForward = forwardType == null ? null : inaccessible ? UnsupportedForwardSentinel : forwardType;
@@ -3766,6 +3744,7 @@ namespace Stunts
                 }
                 if (setter != null)
                 {
+                    contractType = setter.ContainingType.FmtRuntime();
                     EmitMemberAttributes(sb, accIndent, setter, AttributeTargets.Method, assembly, includeInherited: !isOverride);
                     if (canCompactSetter)
                     {
@@ -3795,8 +3774,7 @@ namespace Stunts
                         if (canAnnotateAot)
                             sb.Append(accIndent).Append(SuppressTrimmingAttr).Append('\n');
                         sb.Append(accIndent);
-                        if (property.ContainingType.TypeKind != TypeKind.Interface)
-                            EmitNarrowedModifiers(sb, property, setter, assembly);
+                        EmitNarrowedModifiers(sb, property, setter, assembly);
 
                         if (setter.IsInitOnly)
                         {
@@ -3878,6 +3856,7 @@ namespace Stunts
                         }
                         else
                         {
+                            var receiver = Receiver(setter);
                             var baseCall = receiver == null ? null : ((property.IsIndexer ? FormatIndexerAccess(receiver) : receiver + "." + propName) + " = " + valueExpr);
                             var forwarded = forwardType == null ? null
                                 : inaccessible ? UnsupportedForwardSentinel
