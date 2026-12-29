@@ -3539,6 +3539,10 @@ namespace Stunts
                 string? accessorParamName,
                 ITypeSymbol? accessorParamType)
             {
+                // Both branches throw, so there are no arguments to read or outputs to copy back.
+                if (baseCall == null && forwarded is UnsupportedForwardSentinel or UnsupportedInitForwardSentinel)
+                    return FormatBranchLambda(returnType, baseCall, forwarded, targetName, invocationName);
+
                 var lsb = new StringBuilder();
                 lsb.Append('(').Append(targetName).Append(", ").Append(invocationName).Append(") => { ");
 
@@ -3589,8 +3593,6 @@ namespace Stunts
                             return "throw new global::System.NotImplementedException();";
                         if (call == UnsupportedForwardSentinel)
                             return "throw new global::System.NotSupportedException(\"Cannot forward a protected member.\");";
-                        if (call == UnsupportedInitForwardSentinel)
-                            return "throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\");";
                         if (returnIsStruct)
                             return returnedRef + ".Value = " + call + ";";
                         if (returnType == null)

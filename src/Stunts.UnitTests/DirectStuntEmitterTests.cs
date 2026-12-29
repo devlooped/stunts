@@ -458,8 +458,7 @@ namespace Stunts.UnitTests
                 driver = driver.RunGeneratorsAndUpdateCompilation(comp, out var updated, out var diagnostics);
 
                 Assert.Empty(diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
-                var errors = updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-                Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())));
+                Assert.Empty(updated.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
 
                 var asm = updated.Emit(false);
                 return asm.GetType("Runner")!.GetMethod("Run")!.Invoke(null, null)!;
