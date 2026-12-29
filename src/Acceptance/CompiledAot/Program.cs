@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,6 +106,33 @@ IDictionary<string, int> dictionary = builder.Build<IDictionary<string, int>>();
 Check(dictionary.Count == 0, "Closed generic stunt");
 Check(CreateDictionary<long, string>().Count == 0, "Generic wrapper closed at its call site");
 Check(new CompiledStuntFactory().CreateStunt(typeof(ISample).Assembly, typeof(ISet<Guid>), Type.EmptyTypes, Array.Empty<object>()) is IStunt, "Assembly-registered stunt");
+
+MethodInfo? captured = null;
+Catalog CreateCatalog() => Stunt.For<Catalog>().AddBehavior((call, next) =>
+{
+    var method = (MethodInfo)call.MethodBase;
+    Check(call.ContractType == typeof(Catalog) && method.DeclaringType == call.Target.GetType(), "Generic override identity");
+    Check(method.GetGenericArguments().Single() == typeof(string) &&
+        method.GetParameters().Single().ParameterType == typeof(string), "Closed generic override");
+    if (method.Name == nameof(Catalog.Count))
+        return next(call);
+
+    Check(method.ReturnType == typeof(string), "Closed generic return type");
+    captured ??= method;
+    Check(ReferenceEquals(captured, method), "Same closed method across stunts");
+    return call.CreateValueReturn(call.Arguments.Get<string>("value").ToUpperInvariant());
+}, AppliesTo.Methods).ToObject();
+Check(CreateCatalog().Read("one") == "ONE" && CreateCatalog().Read("two") == "TWO", "Protected generic dispatch");
+Check(CreateCatalog().Count("one") == 1, "Virtual generic base call");
+
+IGeneric generic = Stunt.For<IGeneric>().AddBehavior((call, next) =>
+{
+    var value = call.Arguments.Get<object>(0);
+    Check(call.ContractType == typeof(IGeneric) && call.MethodBase.GetGenericArguments().Single() == value.GetType(),
+        "Generic interface method metadata");
+    return call.CreateValueReturn(value);
+}, AppliesTo.Methods).ToObject();
+Check(generic.Echo(42) == 42 && generic.Echo("aot") == "aot", "Distinct generic instantiations");
 
 var defaults = new DefaultValueProvider();
 defaults.Register<int>(() => 3);
@@ -445,6 +473,18 @@ static unsafe void CheckPointer(Buffer buffer)
 [StuntGenerator]
 static IDictionary<TKey, TValue> CreateDictionary<TKey, TValue>() where TKey : notnull
     => Stunt.Builder().AddBehavior(new DefaultValueBehavior()).Build<IDictionary<TKey, TValue>>();
+
+public abstract class Catalog
+{
+    public T Read<T>(T value) where T : class => Convert(value);
+    protected abstract T Convert<T>(T value) where T : class;
+    public virtual int Count<T>(T value) => 1;
+}
+
+public interface IGeneric
+{
+    T Echo<T>(T value);
+}
 
 public interface ISample
 {

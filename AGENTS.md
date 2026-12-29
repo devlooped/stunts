@@ -834,8 +834,18 @@ and virtual provider fallbacks. Static constructors do not count as available in
 during generation.
 
 `PublishAot`, `IsAotCompatible`, and `EnableAotAnalyzer` are compiler-visible properties.
-`ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts; `ST015`
-warns about generic intercepted methods and queryable defaults.
+`ST014` (from `Stunts.targets`) warns when those are set without compile-time stunts. `ST015`
+warns about queryable defaults and dispatch that calls `MakeGenericMethod` after fixups.
+`StuntCacheFlags.RuntimeGenericMethod` records this even in non-AOT builds for later cache hits.
+
+Both emitters use `ClosedMethod` to cache the closed proxy method and its contract per generic
+instantiation. For overrides whose return type uses a method type parameter, a delegate can fail
+Native AOT compilation. An uncompiled expression tree supplies the closed method token instead.
+For fixed return types the expression tree can name the base declaration, so those overrides use
+`Delegate.Method`. Interface methods use a delegate too, or an expression tree for implicit
+implementations with more than 16 inputs. Neither path keeps the receiver. Signatures that cannot
+use either path keep `GetCurrentMethod` and `MakeGenericMethod`. `StuntCacheTests` covers both
+emitters and fixups. `CompiledAot` checks protected overrides and generic interface calls.
 
 The ref-struct holders `StructRef<T>`, `SpanRef<T>` and `ReadOnlySpanRef<T>` need `allows ref struct`,
 which does not compile for `netstandard2.0` or `net8.0` (`CS9240`), so `Stunts.csproj` targets

@@ -469,14 +469,15 @@ namespace Stunts
                             if (direct is DirectEmitResult result)
                             {
                                 var code = result.Code;
+                                var flags = result.Flags;
                                 if (code != null && !postFixups.IsEmpty)
-                                    code = ApplyPostFixups(code, postFixups, context, profile);
+                                    code = ApplyPostFixups(code, postFixups, context, profile, ref flags);
 
                                 item.DirectCode = code;
-                                item.Flags = result.Flags;
+                                item.Flags = flags;
                                 item.Defaults = result.Defaults;
                                 if (cache != null && item.Key != null)
-                                    cache.Remember(item.Key, new StuntCacheEntry(result.Flags, DefaultNames(result.Defaults), code));
+                                    cache.Remember(item.Key, new StuntCacheEntry(flags, DefaultNames(result.Defaults), code));
                                 return;
                             }
                         }
@@ -531,8 +532,8 @@ namespace Stunts
 
                 if (nativeAot)
                 {
-                    if ((flags & StuntCacheFlags.GenericMethods) != 0)
-                        context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "generic intercepted methods require runtime MakeGenericMethod"));
+                    if ((flags & StuntCacheFlags.RuntimeGenericMethod) != 0)
+                        context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "generated dispatch calls MakeGenericMethod at run time"));
                     if ((flags & StuntCacheFlags.AotQueryable) != 0)
                         context.ReportDiagnostic(Diagnostic.Create(StuntDiagnostics.AotUnsupportedMember, source.GetLocation(), "IQueryable default values require dynamic code; register a typed DefaultValueProvider factory"));
                 }
@@ -710,7 +711,7 @@ namespace Stunts
             profile.Write(generated.Count);
         }
 
-        static string ApplyPostFixups(string code, ImmutableArray<ISyntaxProcessor> postFixups, ProcessorContext context, GenProfile profile)
+        static string ApplyPostFixups(string code, ImmutableArray<ISyntaxProcessor> postFixups, ProcessorContext context, GenProfile profile, ref StuntCacheFlags flags)
         {
             var parseStarted = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
             var root = CSharpSyntaxTree.ParseText(code, (CSharpParseOptions)context.ParseOptions, cancellationToken: context.CancellationToken)
@@ -733,6 +734,11 @@ namespace Stunts
 
             var emitStarted = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
             var emitted = SyntaxText.EmitPreservingTrivia(current, code.Length + 256);
+            // Avoid walking every method body in the common case of a syntax-only fixup
+            // that adds members to a proxy without any reflection calls.
+            flags &= ~StuntCacheFlags.RuntimeGenericMethod;
+            if (emitted.IndexOf("MakeGenericMethod", StringComparison.Ordinal) >= 0)
+                flags |= GenericDispatchFlag(current);
             if (profile.IsEnabled)
                 profile.Step("PostFixupEmit", Stopwatch.GetTimestamp() - emitStarted);
 
@@ -880,13 +886,29 @@ namespace Stunts
             if (TopMemberCount(syntax) == TopMemberCount(updated) && syntax.IsEquivalentTo(updated))
                 return StuntCacheFlags.Unchanged;
 
-            var flags = StuntCacheFlags.NoConstructor;
+            var flags = StuntCacheFlags.NoConstructor | GenericDispatchFlag(updated);
             ScanMemberFlags(updated, ref flags);
 
             if (updated.ContainsAnnotations && updated.GetAnnotatedNodes("Stunts.AotQueryable").Any())
                 flags |= StuntCacheFlags.AotQueryable;
 
             return flags;
+        }
+
+        // A fixup may replace the reflection call or introduce one in a helper. Check the
+        // final invocations even when AOT diagnostics are disabled: the cache is shared.
+        static StuntCacheFlags GenericDispatchFlag(SyntaxNode syntax)
+        {
+            foreach (var node in syntax.DescendantNodes())
+            {
+                if (node is InvocationExpressionSyntax
+                    {
+                        Expression: MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "MakeGenericMethod" } }
+                            or MemberBindingExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "MakeGenericMethod" } }
+                    })
+                    return StuntCacheFlags.RuntimeGenericMethod;
+            }
+            return StuntCacheFlags.None;
         }
 
         static int TopMemberCount(SyntaxNode node)
@@ -930,9 +952,6 @@ namespace Stunts
                             break;
                         case TypeDeclarationSyntax type:
                             ScanMembers(type.Members, ref flags);
-                            break;
-                        case MethodDeclarationSyntax { TypeParameterList: not null }:
-                            flags |= StuntCacheFlags.GenericMethods;
                             break;
                         case ConstructorDeclarationSyntax ctor when !ctor.Modifiers.Any(SyntaxKind.StaticKeyword):
                             flags &= ~StuntCacheFlags.NoConstructor;

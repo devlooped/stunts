@@ -108,10 +108,26 @@ jobs:
         with:
           name: bin-ubuntu-latest
           path: bin
+      # .NET 8 publishes from a cold cache. For .NET 10 force another compilation of
+      # the same inputs, then verify the native publish reused the generated stunts.
+      - name: populate the generation cache
+        if: matrix.framework == 'net10.0'
+        run: |
+          dotnet build src/Acceptance/CompiledAot/CompiledAot.csproj -c Release -f ${{ matrix.framework }} -r ${{ matrix.rid }} -p:UseSharedCompilation=false -warnaserror -p:VersionLabel="$GITHUB_REF.$GITHUB_RUN_NUMBER"
+          dotnet clean src/Acceptance/CompiledAot/CompiledAot.csproj -c Release -f ${{ matrix.framework }} -r ${{ matrix.rid }}
       - name: publish and execute
+        env:
+          STUNTS_PROFILE: ${{ runner.temp }}/stunts-profile.txt
         run: |
           dotnet publish src/Acceptance/CompiledAot/CompiledAot.csproj -c Release -f ${{ matrix.framework }} -r ${{ matrix.rid }} -p:UseSharedCompilation=false -warnaserror -p:VersionLabel="$GITHUB_REF.$GITHUB_RUN_NUMBER"
           src/Acceptance/CompiledAot/bin/Release/${{ matrix.framework }}/${{ matrix.rid }}/publish/${{ matrix.exe }}
+          if [[ "${{ matrix.framework }}" == "net10.0" ]]; then
+            grep '^hits=[1-9]' "$STUNTS_PROFILE"
+            grep '^misses=0' "$STUNTS_PROFILE"
+          else
+            grep '^hits=0' "$STUNTS_PROFILE"
+            grep '^misses=[1-9]' "$STUNTS_PROFILE"
+          fi
 
   acceptance:
     name: acceptance

@@ -22,7 +22,7 @@ namespace Stunts.Processors
     /// </remarks>
     public class MemberScaffold : ISyntaxProcessor
     {
-        static readonly SymbolDisplayFormat TypeFormat = new SymbolDisplayFormat(
+        internal static readonly SymbolDisplayFormat TypeFormat = new SymbolDisplayFormat(
             globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Included,
             typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
             genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
@@ -310,9 +310,12 @@ namespace Stunts.Processors
 
             if (method.TypeParameters.Length > 0)
             {
+                var parameters = TypeParameterList(SeparatedList(
+                    method.TypeParameters.Select(parameter => TypeParameter(IdentifierToken(parameter.Name)))));
+                if (ClosedMethod.Expression(method, explicitInterface) is string expression)
+                    parameters = parameters.WithAdditionalAnnotations(new SyntaxAnnotation(Annotations.ClosedMethodKind, expression));
                 declaration = declaration
-                    .WithTypeParameterList(TypeParameterList(SeparatedList(
-                        method.TypeParameters.Select(parameter => TypeParameter(IdentifierToken(parameter.Name))))))
+                    .WithTypeParameterList(parameters)
                     .WithConstraintClauses(Constraints(method, isOverride || explicitInterface != null, languageVersion));
             }
 

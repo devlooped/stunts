@@ -506,11 +506,24 @@ public partial class Derived : Outer<int>
         }
 
         [Fact]
-        public void WarnsAboutGenericInterceptedMethodsForAot()
+        public void GenericInterceptedMethodsUseClosedMetadataForAot()
         {
             var (diagnostics, compilation) = GetGeneratedOutput(@"
 using Stunts;
 public interface IGeneric { T Echo<T>(T value); }
+public static class Test { public static IGeneric Create() => Stunt.Of<IGeneric>(); }", aotProperty: "PublishAot");
+
+            Assert.Empty(diagnostics);
+            Assert.DoesNotContain(compilation.SyntaxTrees, tree => tree.ToString().Contains("MakeGenericMethod"));
+            compilation.Emit(false);
+        }
+
+        [Fact]
+        public void WarnsWhenGenericDispatchStillRequiresRuntimeConstruction()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput(@"
+using Stunts;
+public interface IGeneric { T Echo<T>(T value); void Update<T>(ref T value); }
 public static class Test { public static IGeneric Create() => Stunt.Of<IGeneric>(); }", aotProperty: "PublishAot");
 
             var diagnostic = Assert.Single(diagnostics);

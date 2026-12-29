@@ -358,7 +358,8 @@ Compile-time stunts support Native AOT on .NET 8 and later. Generated registrati
 preserve constructors and invocation metadata, and generated typed factories
 provide `DefaultValueBehavior` defaults without runtime generic instantiation. Interfaces,
 classes, delegates, additional interfaces, constructor interception, default interface members,
-and closed generic targets are supported.
+and closed generic targets are supported. For ordinary by-value generic methods, including
+protected overrides, the compiler supplies the closed method metadata for each call.
 Ref-struct signatures additionally require .NET 9 and C# 13 or later: the holders that carry ref
 structs through the pipeline are in the .NET 9 build of `Stunts.dll`.
 Ref-struct and pointer signatures require unsafe blocks, which the `Stunts` package enables
@@ -370,7 +371,7 @@ Set `<PublishAot>true</PublishAot>` to publish a native executable. `IsAotCompat
 | Warning | Limitation | Alternative |
 | --- | --- | --- |
 | `ST014` | Runtime proxies require dynamic code | Enable compile-time stunts |
-| `ST015` | Generic intercepted methods use runtime `MakeGenericMethod` | Use non-generic members with closed parameter and return types |
+| `ST015` | Generated dispatch still calls `MakeGenericMethod` | Use a [supported by-value signature](docs/guide/aot.md#warnings) or a non-generic member |
 | `ST015` | `IQueryable` defaults require dynamic code | Register an AOT-compatible typed `DefaultValueProvider` factory, or avoid `DefaultValueBehavior` for that member |
 
 Generated stunts register typed constructors from a module initializer, so they are created

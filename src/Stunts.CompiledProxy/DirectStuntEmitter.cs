@@ -1715,6 +1715,8 @@ namespace Stunts
             readonly List<CompactSlot> compactSlots = new();
 
             int methodFieldCount;
+            List<string>? closedMethodCaches;
+            string? closedMethod;
             // Constructors are emitted before the first member and have no declaring contract.
             string? contractType;
             StuntCacheFlags flags;
@@ -1945,6 +1947,9 @@ namespace Stunts
 
                 for (var i = 0; i < methodFieldCount; i++)
                     sb.Append(mIndent).Append("private static MethodBase __stunt_m").Append(i).Append(";\n");
+                if (closedMethodCaches != null)
+                    foreach (var declaration in closedMethodCaches)
+                        sb.Append(mIndent).Append(declaration).Append('\n');
 
                 if (aotRegistrations.Count > 0)
                 {
@@ -2353,12 +2358,22 @@ namespace Stunts
 
             string CurrentMethodExpr(ImmutableArray<ITypeParameterSymbol> typeParameters, out string? cachedFieldName)
             {
+                if (!typeParameters.IsDefaultOrEmpty && closedMethod != null)
+                {
+                    closedMethodCaches ??= new List<string>();
+                    var cached = ClosedMethod.Cache(closedMethod, contractType, closedMethodCaches.Count,
+                        typeParameters.Select(t => EscapeIdentifier(t.Name)), out var declaration, out cachedFieldName);
+                    closedMethodCaches.Add(declaration);
+                    return cached;
+                }
+
                 var field = NextMethodField();
                 cachedFieldName = field;
                 var expr = "(" + field + " ??= " + CurrentMethodInitializer(contractType) + ")";
                 if (typeParameters.IsDefaultOrEmpty)
                     return expr;
 
+                flags |= StuntCacheFlags.RuntimeGenericMethod;
                 var sb = new StringBuilder();
                 sb.Append("((MethodInfo)").Append(expr).Append(").MakeGenericMethod(");
                 for (var i = 0; i < typeParameters.Length; i++)
@@ -2567,7 +2582,7 @@ namespace Stunts
             {
                 if (method.TypeParameters.Length > 0)
                 {
-                    flags |= StuntCacheFlags.GenericMethods;
+                    closedMethod = ClosedMethod.Expression(method, explicitInterface);
                     if (StreamRegistration.GetElement(streamDefinition, method.ReturnType) != null)
                         RegisterAot(method.ReturnType);
                 }

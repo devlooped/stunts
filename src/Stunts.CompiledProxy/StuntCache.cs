@@ -20,7 +20,8 @@ namespace Stunts
         Unchanged = 1,
         /// <summary>The stunt has no instance constructor (ST006).</summary>
         NoConstructor = 2,
-        GenericMethods = 4,
+        /// <summary>Generated dispatch still calls MakeGenericMethod after fixups (ST015).</summary>
+        RuntimeGenericMethod = 4,
         AotQueryable = 8,
     }
 
