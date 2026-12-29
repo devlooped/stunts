@@ -1178,10 +1178,13 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
   `src/Stunts.DependencyInjection` and `src/Stunts.Extensions`. `Stunt`, `StuntReference<T>` and `StuntBuilder` are content files compiled
   into consumers, so only the guide documents them.
   For site builds, `src/Directory.targets` runs `docs/filter-api.ps1` on the extracted metadata
-  to exclude types and members marked `[EditorBrowsable(EditorBrowsableState.Never)]` (and static
-  classes whose members are all excluded). `docs/.lunet/layouts/_default.api-dotnet-member.sbn-md`
-  adds a `Package` line (mapped from `api.dotnet.packages` in `docs/config.scriban`, linking to
-  NuGet) to the Definition section of every API type and member page.
+  to exclude types and members marked `[EditorBrowsable(EditorBrowsableState.Never)]` (keeping
+  hidden types that contain at least one non-hidden public extension method, with only those
+  extension methods visible so they attach to the extended types, and excluding static classes
+  whose members are all excluded).
+  `docs/.lunet/layouts/_default.api-dotnet-member.sbn-md` adds a `Package` line (mapped from
+  `api.dotnet.packages` in `docs/config.scriban`, linking to NuGet) to the Definition section of
+  every API type and member page.
 - `docs/css/stunts.scss` holds the palette, taken from the logo: .NET purple and the violet-to-teal
   gradient of `docs/images/hero.jpg`. It overrides the theme's `--lunet-*` variables for both modes,
   and repaints the Bootstrap colors the theme compiles in (buttons, focus rings, pills).

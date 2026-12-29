@@ -16,13 +16,35 @@ function Test-Hidden($item) {
 }
 
 # Lunet groups a type and its members on one metadata page. Exclude types marked
-# EditorBrowsable(Never) with all their members, individual members marked the same,
-# and static classes whose members are all excluded.
+# EditorBrowsable(Never) with all their members unless the type has at least one
+# non-hidden public extension method (in which case keep the type and only its
+# non-hidden extension methods so they attach to the extended types), exclude
+# individually marked members, and exclude static classes whose members are all
+# excluded.
 foreach ($page in $api.items) {
     $type = $page.items[0]
     if (Test-Hidden $type) {
-        foreach ($item in $page.items) {
-            $hidden[$item.uid] = $item.name
+        $hasVisibleExtension = $false
+        for ($i = 1; $i -lt $page.items.Count; $i++) {
+            $member = $page.items[$i]
+            if ($member.isExtensionMethod -and -not (Test-Hidden $member)) {
+                $hasVisibleExtension = $true
+                break
+            }
+        }
+
+        if (-not $hasVisibleExtension) {
+            foreach ($item in $page.items) {
+                $hidden[$item.uid] = $item.name
+            }
+            continue
+        }
+
+        for ($i = 1; $i -lt $page.items.Count; $i++) {
+            $member = $page.items[$i]
+            if (-not $member.isExtensionMethod -or (Test-Hidden $member)) {
+                $hidden[$member.uid] = $member.name
+            }
         }
         continue
     }
