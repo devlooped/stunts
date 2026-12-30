@@ -111,7 +111,7 @@ namespace Stunts.UnitTests
                 var dynamicDir = Path.Combine(tempDir, "stunts.dynamicproxy", "1.2.3-beta", "buildTransitive", "netstandard2.0");
                 Directory.CreateDirectory(stuntsDir);
                 Directory.CreateDirectory(dynamicDir);
-                foreach (var file in new[] { "Stunts.props", "Stunts.Version.props", "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.StaticFactory.cs", "Stunt.Embedded.cs" })
+                foreach (var file in new[] { "Stunts.props", "Stunts.Version.props", "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.CompiledFactory.cs", "Stunt.Embedded.cs" })
                     File.Copy(Path.Combine(packageDir, file), Path.Combine(stuntsDir, file));
                 foreach (var file in new[] { "Stunts.DynamicProxy.targets", "Stunt.DynamicFactory.cs", "Stunt.DynamicFactory.vb" })
                     File.Copy(Path.Combine(dynamicProxyDir, file), Path.Combine(dynamicDir, file));
@@ -184,8 +184,8 @@ namespace Stunts.UnitTests
                 // SkipCompilerExecution skips ResolveCompileTimeStunts, which reports ST024 in this layout.
                 foreach (var references in new[] { "Stunts", "Moq" })
                 {
-                    Assert.Contains("Compiled: Stunt.cs,Stunt.StaticFactory.cs,Stunt.Embedded.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
-                    Assert.Contains("Compiled: Stunt.cs,Stunt.StaticFactory.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("EmbedStunts", "false")).Output);
+                    Assert.Contains("Compiled: Stunt.cs,Stunt.CompiledFactory.cs,Stunt.Embedded.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
+                    Assert.Contains("Compiled: Stunt.cs,Stunt.CompiledFactory.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("EmbedStunts", "false")).Output);
                     Assert.Contains("Compiled: .", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("IncludeStuntApi", "false")).Output);
                 }
 
@@ -199,7 +199,7 @@ namespace Stunts.UnitTests
                 static string Package(string file, string id, string version) => $"{file}|{id}|{version}|Compile|false|False|false";
                 var stuntFile = Package("Stunt.cs", "Stunts", "42.42.42");
                 var embeddedFile = Package("Stunt.Embedded.cs", "Stunts", "42.42.42");
-                Assert.Contains($"Package: {stuntFile},{Package("Stunt.StaticFactory.cs", "Stunts", "42.42.42")},{embeddedFile}.",
+                Assert.Contains($"Package: {stuntFile},{Package("Stunt.CompiledFactory.cs", "Stunts", "42.42.42")},{embeddedFile}.",
                     Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
                 Assert.Contains($"Package: {stuntFile},{embeddedFile},{Package("Stunt.DynamicFactory.cs", "Stunts.DynamicProxy", "1.2.3-beta")}.",
                     Build("CoreCompile", "Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false"), ("StuntsDynamicProxy", "true")).Output);
@@ -442,7 +442,7 @@ namespace Stunts.UnitTests
             if (includeStuntsSources)
             {
                 sources.Add(CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.cs"), parseOptions, path: "Stunt.cs", encoding: Encoding.UTF8));
-                sources.Add(CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.StaticFactory.cs"), parseOptions, path: "Stunt.StaticFactory.cs", encoding: Encoding.UTF8));
+                sources.Add(CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.CompiledFactory.cs"), parseOptions, path: "Stunt.CompiledFactory.cs", encoding: Encoding.UTF8));
             }
             sources.AddRange(extraTrees);
 

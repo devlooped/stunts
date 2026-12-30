@@ -1,6 +1,6 @@
 <Project>
 
-  <!-- Like Stunt.StaticFactory, for the projects that use the Stunt API (see Stunts.targets of the
+  <!-- Like Stunt.CompiledFactory, for the projects that use the Stunt API (see Stunts.targets of the
        Stunts package, which this package depends on). -->
   <Target Name="_StuntsCompileDynamicFactory" BeforeTargets="CoreCompile" DependsOnTargets="_StuntsCompileStuntApi"
           Condition="'$(EnableCompileTimeStunts)' != 'true'">

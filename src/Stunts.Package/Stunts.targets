@@ -149,8 +149,8 @@
     <ItemGroup Condition="'$(_StuntsUsesStuntApi)' == 'true'">
       <_StuntsCompile Include="$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)"
                       Condition="Exists('$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)')" />
-      <_StuntsCompile Include="$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)"
-                      Condition="'$(EnableCompileTimeStunts)' == 'true' AND Exists('$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)')" />
+      <_StuntsCompile Include="$(MSBuildThisFileDirectory)Stunt.CompiledFactory$(DefaultLanguageSourceExtension)"
+                      Condition="'$(EnableCompileTimeStunts)' == 'true' AND Exists('$(MSBuildThisFileDirectory)Stunt.CompiledFactory$(DefaultLanguageSourceExtension)')" />
       <!-- The C# compiler lets a project declare EmbeddedAttribute since 4.13, the one of MSBuild 17.13 (CS8336 before). -->
       <_StuntsCompile Include="$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)"
                       Condition="'$(EmbedStunts)' != 'false' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.13')) AND Exists('$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)')" />

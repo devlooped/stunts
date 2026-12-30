@@ -233,7 +233,7 @@ namespace Stunts.UnitTests
                 new[]
                 {
                     CSharpSyntaxTree.ParseText(File.ReadAllText(@"Stunt/Stunt.cs"), parseOptions, path: "Stunt.cs"),
-                    CSharpSyntaxTree.ParseText(File.ReadAllText(@"Stunt/Stunt.StaticFactory.cs"), parseOptions, path: "Stunt.StaticFactory.cs"),
+                    CSharpSyntaxTree.ParseText(File.ReadAllText(@"Stunt/Stunt.CompiledFactory.cs"), parseOptions, path: "Stunt.CompiledFactory.cs"),
                     CSharpSyntaxTree.ParseText(source, parseOptions, path: "Runner.cs"),
                 },
                 references,

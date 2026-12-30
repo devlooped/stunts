@@ -24,7 +24,7 @@ namespace Stunts.UnitTests
         {
             "IRunnable.cs",
             "Stunt.cs",
-            "Stunt.StaticFactory.cs"
+            "Stunt.CompiledFactory.cs"
         };
 
         // Run particular scenarios using the TD.NET ad-hoc runner.

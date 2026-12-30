@@ -632,7 +632,7 @@ namespace Stunts.UnitTests
             {
                 CSharpSyntaxTree.ParseText(source, parseOptions, "Test.cs", Encoding.UTF8),
                 CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.cs"), parseOptions, "Stunt.cs", Encoding.UTF8),
-                CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.StaticFactory.cs"), parseOptions, "Stunt.StaticFactory.cs", Encoding.UTF8),
+                CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.CompiledFactory.cs"), parseOptions, "Stunt.CompiledFactory.cs", Encoding.UTF8),
             };
 
             return CSharpCompilation.Create(
