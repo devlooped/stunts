@@ -655,6 +655,10 @@ which is imported after the package targets. MSBuild compares the ids case-insen
 DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi`.
 
 - `Stunt.StaticFactory` compiles with compile-time stunts, `Stunt.DynamicFactory` without.
+- The `Compile` items carry the metadata NuGet gives to `contentFiles` (`NuGetPackageId`,
+  `NuGetPackageVersion`, `NuGetItemType`, `Pack`, `Private` and `Link`), so tools can tell them from the
+  files of the project. `Stunts.DynamicProxy.targets` takes its version from its package folder, since
+  `StuntsVersion` is the one of `Stunts`, which a project can reference at a later version.
 - The `using Stunts` that `Build` needs, an extension method, is implicit for the projects that reference
   either package themselves: `Stunts.props` adds a `Using` item with `ImplicitUsings` (an `Import` item in
   Visual Basic), so a project can remove it as it does the ones of the SDK, and `_StuntsImplicitUsing`

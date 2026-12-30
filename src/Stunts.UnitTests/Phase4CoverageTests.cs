@@ -106,9 +106,9 @@ namespace Stunts.UnitTests
             var tempDir = Path.Combine(Path.GetTempPath(), "stunts-msbuild-tests", Guid.NewGuid().ToString("N"));
             try
             {
-                // The layout of buildTransitive in the two packages.
-                var stuntsDir = Path.Combine(tempDir, "stunts", "buildTransitive", "netstandard2.0");
-                var dynamicDir = Path.Combine(tempDir, "dynamic", "buildTransitive", "netstandard2.0");
+                // The layout of buildTransitive in the two packages, under their version folder.
+                var stuntsDir = Path.Combine(tempDir, "stunts", "42.42.42", "buildTransitive", "netstandard2.0");
+                var dynamicDir = Path.Combine(tempDir, "stunts.dynamicproxy", "1.2.3-beta", "buildTransitive", "netstandard2.0");
                 Directory.CreateDirectory(stuntsDir);
                 Directory.CreateDirectory(dynamicDir);
                 foreach (var file in new[] { "Stunts.props", "Stunts.Version.props", "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.StaticFactory.cs", "Stunt.Embedded.cs" })
@@ -135,6 +135,7 @@ namespace Stunts.UnitTests
                       <Import Project="{Path.Combine(dynamicDir, "Stunts.DynamicProxy.targets")}" />
                       <Target Name="CoreCompile">
                         <Message Importance="high" Text="Compiled: @(Compile->'%(Filename)%(Extension)', ',')." />
+                        <Message Importance="high" Text="Package: @(Compile->'%(Link)|%(NuGetPackageId)|%(NuGetPackageVersion)|%(NuGetItemType)|%(Pack)|%(Private)|%(Visible)', ',')." />
                         <Message Importance="high" Text="Usings: @(Using, ',')." />
                         <Message Importance="high" Text="Imports: @(Import, ',')." />
                         <Message Importance="high" Text="Visible: @(CompilerVisibleProperty, ',')." />
@@ -193,6 +194,17 @@ namespace Stunts.UnitTests
                     Assert.Contains("Compiled: Stunt.cs,Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "false"), ("StuntsDynamicProxy", "true")).Output);
                     Assert.Contains("Compiled: Stunt.vb,Stunt.DynamicFactory.vb.", Build("CoreCompile", references, ("Language", "VB"), ("StuntsDynamicProxy", "true")).Output);
                 }
+
+                // The files have the metadata NuGet gives to the contentFiles of a package.
+                static string Package(string file, string id, string version) => $"{file}|{id}|{version}|Compile|false|False|false";
+                var stuntFile = Package("Stunt.cs", "Stunts", "42.42.42");
+                var embeddedFile = Package("Stunt.Embedded.cs", "Stunts", "42.42.42");
+                Assert.Contains($"Package: {stuntFile},{Package("Stunt.StaticFactory.cs", "Stunts", "42.42.42")},{embeddedFile}.",
+                    Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
+                Assert.Contains($"Package: {stuntFile},{embeddedFile},{Package("Stunt.DynamicFactory.cs", "Stunts.DynamicProxy", "1.2.3-beta")}.",
+                    Build("CoreCompile", "Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false"), ("StuntsDynamicProxy", "true")).Output);
+                Assert.Contains($"Package: {Package("Stunt.vb", "Stunts", "42.42.42")},{Package("Stunt.DynamicFactory.vb", "Stunts.DynamicProxy", "1.2.3-beta")}.",
+                    Build("CoreCompile", "Stunts.DynamicProxy", ("Language", "VB"), ("StuntsDynamicProxy", "true")).Output);
 
                 // Through another package, only a project that can use the class gets it.
                 Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "false")).Output);

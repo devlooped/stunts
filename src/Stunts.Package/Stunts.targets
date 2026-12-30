@@ -147,16 +147,17 @@
       <_StuntsUsesStuntApi Condition="'$(IncludeStuntApi)' == 'false'">false</_StuntsUsesStuntApi>
     </PropertyGroup>
     <ItemGroup Condition="'$(_StuntsUsesStuntApi)' == 'true'">
-      <Compile Include="$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)"
-               Condition="Exists('$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)')"
-               Visible="false" />
-      <Compile Include="$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)"
-               Condition="'$(EnableCompileTimeStunts)' == 'true' AND Exists('$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)')"
-               Visible="false" />
+      <_StuntsCompile Include="$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)"
+                      Condition="Exists('$(MSBuildThisFileDirectory)Stunt$(DefaultLanguageSourceExtension)')" />
+      <_StuntsCompile Include="$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)"
+                      Condition="'$(EnableCompileTimeStunts)' == 'true' AND Exists('$(MSBuildThisFileDirectory)Stunt.StaticFactory$(DefaultLanguageSourceExtension)')" />
       <!-- The C# compiler lets a project declare EmbeddedAttribute since 4.13, the one of MSBuild 17.13 (CS8336 before). -->
-      <Compile Include="$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)"
-               Condition="'$(EmbedStunts)' != 'false' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.13')) AND Exists('$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)')"
-               Visible="false" />
+      <_StuntsCompile Include="$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)"
+                      Condition="'$(EmbedStunts)' != 'false' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.13')) AND Exists('$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)')" />
+      <!-- The metadata NuGet gives to contentFiles, so tools can tell the files of a package from those of the project. -->
+      <Compile Include="@(_StuntsCompile)" Visible="false"
+               NuGetPackageId="Stunts" NuGetPackageVersion="$(StuntsVersion)" NuGetItemType="Compile"
+               Pack="false" Private="False" Link="%(_StuntsCompile.Filename)%(_StuntsCompile.Extension)" />
     </ItemGroup>
   </Target>
 
