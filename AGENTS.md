@@ -1105,9 +1105,11 @@ them; every read is `GetNullable<T>` (a nullable value type as declared, `GetNul
 since `Get<T>` rejects null. So do the implementation lambdas of
 `CSharpRewrite`: `ForwardingEmitter.ReadArguments` rewrites the by-value arguments of the base,
 default-implementation and forwarded calls to `PipelineValue` (a `dynamic` one as `object`, which
-`CS1971` would reject in a base call), `HolderEmitter.RewriteCall` reads by-value holders, by-ref
-arguments come from the locals the lambda reads, and an event accessor passes the handler the
-invocation carries. Only a constructor cannot: its base initializer has already run. A `dynamic`
+`CS1971` would reject in a base call), `HolderEmitter.RewriteCall` and the property setters read
+by-value holders, by-ref arguments come from the locals the lambda reads, and an event accessor
+passes the handler the invocation carries. An `init` accessor assigns `base` after the pipeline, when
+a slot of the behavior is gone, so its lambda copies a ref struct out of a replaced holder into the
+parameter, through the holder bound to it. Only a constructor cannot: its base initializer has already run. A `dynamic`
 parameter is also passed to `MethodInvocation` as `object`, or the pipeline call itself would be
 dynamically dispatched (`CS1973`).
 

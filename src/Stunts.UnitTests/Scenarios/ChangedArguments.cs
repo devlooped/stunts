@@ -24,6 +24,10 @@ namespace Stunts.Scenarios.ChangedArguments
             return total;
         }
 
+        string text = "";
+
+        public virtual ReadOnlySpan<char> Text { get => text; set => text = value.ToString(); }
+
         public virtual event EventHandler? Changed;
 
         public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
@@ -32,6 +36,8 @@ namespace Stunts.Scenarios.ChangedArguments
     public unsafe class Reader
     {
         public virtual int Read(int* value) => *value;
+
+        public virtual int* Current { get; set; }
     }
 
     public interface IGreeter
@@ -65,6 +71,8 @@ namespace Stunts.Scenarios.ChangedArguments
             ArgumentNextToARefStruct();
             ReplacedRefStructHolder();
             ReplacedPointerHolder();
+            ReplacedRefStructHolderInSetter();
+            ReplacedPointerHolderInSetter();
             EventHandlerArgument();
             DefaultInterfaceImplementation();
             ForwardedToTarget();
@@ -127,6 +135,37 @@ namespace Stunts.Scenarios.ChangedArguments
 
             var value = 4;
             Assert.Equal(9, reader.Read(&value));
+        }
+
+        static void ReplacedRefStructHolderInSetter()
+        {
+            Greeter greeter = Stunt.For<Greeter>()
+                .AddBehavior((call, next) =>
+                {
+                    var other = "other".AsSpan();
+                    call.Arguments.SetValue("value", new ReadOnlySpanRef<char>(ref other));
+                    return next(call);
+                }, appliesTo: call => call.MethodBase.Name == "set_" + nameof(Greeter.Text))
+                .ToObject();
+
+            greeter.Text = "original";
+            Assert.Equal("other", greeter.Text.ToString());
+        }
+
+        static void ReplacedPointerHolderInSetter()
+        {
+            int* values = stackalloc int[] { 4, 9 };
+            var other = (nint)(values + 1);
+            Reader reader = Stunt.For<Reader>()
+                .AddBehavior((call, next) =>
+                {
+                    call.Arguments.SetValue("value", new PointerRef((void*)other));
+                    return next(call);
+                }, appliesTo: call => call.MethodBase.Name == "set_" + nameof(Reader.Current))
+                .ToObject();
+
+            reader.Current = values;
+            Assert.Equal(9, *reader.Current);
         }
 
         static void EventHandlerArgument()
