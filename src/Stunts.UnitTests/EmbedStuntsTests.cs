@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Stunts.UnitTests
 {
-    public class EmbeddedStuntsTests
+    public class EmbedStuntsTests
     {
         const string AttributeName = "Microsoft.CodeAnalysis.EmbeddedAttribute";
 
@@ -285,7 +285,7 @@ namespace Stunts.UnitTests
 
             var properties = new Dictionary<string, string>();
             if (!embedded)
-                properties[BuildProperties.Name.EmbeddedStunts] = "false";
+                properties[BuildProperties.Name.EmbedStunts] = "false";
 
             CSharpGeneratorDriver.Create(
                     new ISourceGenerator[] { generator.AsSourceGenerator() },

@@ -68,7 +68,7 @@ name includes a stable hash of the assembly name.
 
 The generated stunts and the `Stunt`, `StuntReference<T>` and `StuntBuilder` classes are marked
 `[Microsoft.CodeAnalysis.Embedded]`, so C# code in another project cannot name them, not even with
-access to internals. Set [`EmbeddedStunts`](generation.md#the-generation-cache) to `false` in the
+access to internals. Set [`EmbedStunts`](generation.md#the-generation-cache) to `false` in the
 project that generates them to use them from another one, such as a stunt you made public with
 `public partial class ICalculatorStunt { }`. `StuntDefinitions` is not marked, since other projects read it.
 
@@ -127,7 +127,7 @@ ignores the [embedded types](#generated-names) of another assembly.
   the class of the library.
 - `Stunts` and `Stunts.DynamicProxy` declare `Microsoft.CodeAnalysis.EmbeddedAttribute` in the projects
   that reference them. If yours has a declaration already, make it `partial` (`CS0260`).
-- `CS0436` still appears if the library sets `EmbeddedStunts` to `false`, or if it is built with a compiler
+- `CS0436` still appears if the library sets `EmbedStunts` to `false`, or if it is built with a compiler
   that doesn't let a project declare the attribute, before .NET SDK 9.0.200 or Visual Studio 17.13. The
   compiler then uses the types of the test project, and the warning can be silenced.
 
@@ -258,7 +258,7 @@ are hidden from the editor and outside the source promise: see
 
 The generated stunts and the `Stunt` classes are [embedded](#generated-names). C# code that uses the
 ones of a referenced project no longer compiles: reference Stunts in the project that uses them, or
-set `EmbeddedStunts` to `false` in the project that has them.
+set `EmbedStunts` to `false` in the project that has them.
 
 ### Observability captures arguments on request
 

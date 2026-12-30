@@ -37,8 +37,8 @@ namespace Stunts
             /// <summary><c>StuntsCacheDir</c>.</summary>
             public const string StuntsCacheDir = "build_property.StuntsCacheDir";
 
-            /// <summary><c>EmbeddedStunts</c>.</summary>
-            public const string EmbeddedStunts = "build_property.EmbeddedStunts";
+            /// <summary><c>EmbedStunts</c>.</summary>
+            public const string EmbedStunts = "build_property.EmbedStunts";
 
             /// <summary><c>Debug</c> plus the generator name, such as <c>DebugStuntGenerator</c>.</summary>
             public static string Debug(string generator) => "build_property.Debug" + generator;
@@ -58,9 +58,9 @@ namespace Stunts
         public static bool CompileTimeStuntsDisabled(AnalyzerConfigOptions options)
             => IsFalse(options, Name.EnableCompileTimeStunts);
 
-        /// <summary>Generated stunts are private to their assembly, unless <c>EmbeddedStunts</c> is false.</summary>
-        public static bool EmbeddedStunts(AnalyzerConfigOptions options)
-            => !IsFalse(options, Name.EmbeddedStunts);
+        /// <summary>Generated stunts are private to their assembly, unless <c>EmbedStunts</c> is false.</summary>
+        public static bool EmbedStunts(AnalyzerConfigOptions options)
+            => !IsFalse(options, Name.EmbedStunts);
 
         /// <summary>Directory that contains analyzer dependencies.</summary>
         public static string? StuntsAnalyzerDir(AnalyzerConfigOptions options)

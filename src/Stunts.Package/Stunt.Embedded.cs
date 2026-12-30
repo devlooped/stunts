@@ -6,7 +6,7 @@
 // </auto-generated>
 
 // The compiler ignores an embedded type of another assembly, so a library and its tests
-// can both have the Stunt API. Set the EmbeddedStunts property to false to leave this out.
+// can both have the Stunt API. Set the EmbedStunts property to false to leave this out.
 
 namespace Microsoft.CodeAnalysis
 {

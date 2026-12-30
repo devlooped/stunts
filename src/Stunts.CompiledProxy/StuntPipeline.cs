@@ -138,7 +138,7 @@ namespace Stunts
 
             var options = context.AnalyzerConfigOptions.GlobalOptions;
             var pretty = BuildProperties.EmitCompilerGeneratedFiles(options);
-            context = context with { EmbedStunts = BuildProperties.EmbeddedStunts(options) };
+            context = context with { EmbedStunts = BuildProperties.EmbedStunts(options) };
             var canDirectEmit = DirectStuntEmitter.CanEmit(processors, out var defaultImports, out var postFixups);
             var cache = StuntFingerprint.Cacheable(processors) ? StuntCache.Create(options, StuntFingerprint.Version(generator, processors)) : null;
             // DirectStuntEmitter always emits cleanly indented code regardless of EmitCompilerGeneratedFiles,

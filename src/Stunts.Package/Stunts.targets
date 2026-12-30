@@ -41,7 +41,7 @@
     <CompilerVisibleProperty Include="SkipCompilerExecution" />
     <CompilerVisibleProperty Include="StuntsAnalyzerDir" />
     <CompilerVisibleProperty Include="StuntsCacheDir" />
-    <CompilerVisibleProperty Include="EmbeddedStunts" />
+    <CompilerVisibleProperty Include="EmbedStunts" />
   </ItemGroup>
 
   <!-- The analyzers read these on every project (ST009, ST015, ST016), compile-time stunts or not. -->
@@ -141,7 +141,7 @@
                Visible="false" />
       <!-- The C# compiler lets a project declare EmbeddedAttribute since 4.13, the one of MSBuild 17.13 (CS8336 before). -->
       <Compile Include="$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)"
-               Condition="'$(EmbeddedStunts)' != 'false' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.13')) AND Exists('$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)')"
+               Condition="'$(EmbedStunts)' != 'false' AND $([MSBuild]::VersionGreaterThanOrEquals('$(MSBuildVersion)', '17.13')) AND Exists('$(MSBuildThisFileDirectory)Stunt.Embedded$(DefaultLanguageSourceExtension)')"
                Visible="false" />
     </ItemGroup>
   </Target>

@@ -643,7 +643,7 @@ DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi
   not flow. With `Stunts.DynamicProxy` alone, `Stunts.targets` compiles the copy next to it in
   `buildTransitive`, so the one-package install works.
 - `Stunt.Embedded.cs` marks the three partial classes `[Embedded]` and declares the attribute, unless
-  `EmbeddedStunts` is `false` or MSBuild is older than 17.13, whose compiler rejects the declaration
+  `EmbedStunts` is `false` or MSBuild is older than 17.13, whose compiler rejects the declaration
   (`CS8336`). It is a file of its own so `Stunt.cs` also compiles where the attribute cannot.
 - `ST028`: the content files need C# 8. The C# targets of the SDK set `LangVersion` from the target
   framework when the project does not (7.3 for .NET Framework and `netstandard2.0`) and pass it to
@@ -665,14 +665,14 @@ stunts and the `Stunt` classes, or without it for the public `DefaultIFoo` helpe
 ignores the types of another assembly marked `[Microsoft.CodeAnalysis.Embedded]`, so the package marks
 its classes (`Stunt.Embedded.cs`) and both emitters mark what they generate at the top level: stunts and
 `DefaultIFoo`. Stunts nested in a type of the project are not marked, nor `StuntDefinitions`, which
-other assemblies read. `EmbeddedStunts=false` turns all of it off, in every `StuntGenerator`, for
+other assemblies read. `EmbedStunts=false` turns all of it off, in every `StuntGenerator`, for
 projects that use the generated stunts of another one. `ProcessorContext.EmbedStunts` carries it, and
 the generation cache key includes it.
 
 `EmbeddedAttribute.Declare` (`src/Stunts.CompiledProxy`) adds the attribute only when the compilation has
 none, for projects without the `Stunt` API. Generators cannot see each other's output, so every
 declaration is partial and has no attributes: Moq's has the `AttributeUsage`, and a second one is `CS0579`.
-`EmbeddedStuntsTests` covers it, and `Transitive` and `DependencyInjection` from the packages.
+`EmbedStuntsTests` covers it, and `Transitive` and `DependencyInjection` from the packages.
 
 ### Project internals
 
@@ -1032,7 +1032,7 @@ for 30 days, temporary files older than 1 day, other versions' folders not writt
 compaction when more than 64 `.spack` files accumulate in a version directory.
 
 `StuntFingerprint` keys hash the compilation-wide inputs processors read (generator
-configuration, `EmbeddedStunts`, each processor's `IConfiguredSyntaxProcessor.Configuration` (such as the
+configuration, `EmbedStunts`, each processor's `IConfiguredSyntaxProcessor.Configuration` (such as the
 `DefaultImports` namespaces), language version, nullable,
 unsafe and metadata import options, pretty-printing, the corlib
 identity, and the accessibility of the optional attributes the generated code uses, looked up
