@@ -387,6 +387,7 @@ public class ProxyAssemblyTests
             public virtual int Read(byte[] buffer) => 0;
             public virtual System.ReadOnlySpan<char> Text => default;
             public virtual System.Span<byte> Buffer { get => default; set { } }
+            public virtual int this[System.ReadOnlySpan<char> key] { get => 0; set { } }
             public virtual event System.Action Changed;
         }
         """;
@@ -400,7 +401,7 @@ public class ProxyAssemblyTests
         var consumer = Consumer(RefStructs, "[assembly: Stunts.Stunt<Contract>]", version);
         var expected = new[] { "Read(Byte[])", "add_Changed(Action)", "remove_Changed(Action)" }
             .Concat(holders
-                ? new[] { "Read(Span`1)", "get_Text()", "get_Buffer()", "set_Buffer(Span`1)" }
+                ? new[] { "Read(Span`1)", "get_Text()", "get_Buffer()", "set_Buffer(Span`1)", "get_Item(ReadOnlySpan`1)", "set_Item(ReadOnlySpan`1,Int32)" }
                 : Array.Empty<string>())
             .OrderBy(x => x, StringComparer.Ordinal);
         var contract = Type(consumer, "Contract");
@@ -417,7 +418,7 @@ public class ProxyAssemblyTests
         {
             Assert.Equal(holders, proxy.CanOverride(property));
             Assert.Equal(holders, proxy.GetOverridableGetter(property) != null);
-            Assert.Equal(holders && property.Name == "Buffer", proxy.GetOverridableSetter(property) != null);
+            Assert.Equal(holders && property.Name != "Text", proxy.GetOverridableSetter(property) != null);
         }
 
         // An array symbol has no metadata name.

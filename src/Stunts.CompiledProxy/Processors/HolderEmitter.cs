@@ -372,21 +372,15 @@ namespace Stunts.Processors
                 }
 
                 var parameter = parameters[i];
+                var held = MemberAccessExpression(IdentifierName(HolderName(parameter.Identifier.ValueText, prefix)), "Value");
                 // A by-value holder is read from the invocation, where a behavior may have replaced it.
                 // A by-ref one stays the local the caller's slot is bound to.
-                ExpressionSyntax Held() => CapturedByRef(parameter) || arg.IsRefOut()
-                    ? IdentifierName(HolderName(parameter.Identifier.ValueText, prefix))
-                    : InvocationExpression(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                        GenericName(nameof(ArgumentCollectionExtensions.Get), HolderType(parameter.Type!)),
-                        Argument(LiteralExpression(parameter.Identifier.ValueText)));
-                if (parameter.HasAnnotation(Annotations.PointerRef) && !arg.IsRefOut())
-                {
-                    rewritten.Add(arg.WithExpression(CastExpression(
-                        parameter.Type!,
-                        MemberAccessExpression(Held(), "Value"))));
-                }
+                if (ForwardingEmitter.IsHeld(parameter) && !CapturedByRef(parameter) && !arg.IsRefOut())
+                    rewritten.Add(arg.WithExpression(ForwardingEmitter.PipelineValue(parameter, invocationName)));
+                else if (parameter.HasAnnotation(Annotations.PointerRef) && !arg.IsRefOut())
+                    rewritten.Add(arg.WithExpression(CastExpression(parameter.Type!, held)));
                 else if (parameter.HasAnnotation(Annotations.StructRef))
-                    rewritten.Add(arg.WithExpression(MemberAccessExpression(Held(), "Value")));
+                    rewritten.Add(arg.WithExpression(held));
                 else if (CapturedByRef(parameter))
                     rewritten.Add(arg.WithExpression(IdentifierName(prefix + parameter.Identifier.ValueText)));
                 else

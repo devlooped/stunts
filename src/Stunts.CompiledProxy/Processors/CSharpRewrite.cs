@@ -378,14 +378,8 @@ namespace Stunts.Processors
             static AccessorListSyntax RefGetter(BasePropertyDeclarationSyntax member, AccessorDeclarationSyntax? getter, ExpressionSyntax executed,
                 ExpressionSyntax? self, Func<ExpressionSyntax, ExpressionSyntax> access, string direct)
             {
-                var forwardType = ForwardingEmitter.ForwardType(member);
-                var forwarded = forwardType == null ? null : self != null
-                    ? ForwardingEmitter.Retarget(self, ForwardingEmitter.CastTarget(forwardType, direct))
-                    : access(ForwardingEmitter.CastTarget(forwardType, direct));
-                var modifiers = ForwardingEmitter.EffectiveModifiers(member.Modifiers, getter?.Modifiers ?? default);
-                var dispatch = ForwardingEmitter.DirectDispatch(member.Type, direct, self, forwarded, ForwardingEmitter.Inaccessible(modifiers));
                 var statements = new List<StatementSyntax>();
-                if (dispatch != null)
+                if (RefDispatch(member, getter, self, access, direct) is StatementSyntax dispatch)
                     statements.Add(dispatch);
                 statements.Add(ReturnStatement(executed));
 
@@ -394,6 +388,18 @@ namespace Stunts.Processors
                     accessor = accessor.WithAttributeLists(getter.AttributeLists).WithModifiers(getter.Modifiers);
 
                 return AccessorList(SingletonList(accessor.WithBody(Block(statements))));
+            }
+
+            // The native dispatch of a ref getter, or null when there is nothing to run natively.
+            static StatementSyntax? RefDispatch(BasePropertyDeclarationSyntax member, AccessorDeclarationSyntax? getter,
+                ExpressionSyntax? self, Func<ExpressionSyntax, ExpressionSyntax> access, string direct)
+            {
+                var forwardType = ForwardingEmitter.ForwardType(member);
+                var forwarded = forwardType == null ? null : self != null
+                    ? ForwardingEmitter.Retarget(self, ForwardingEmitter.CastTarget(forwardType, direct))
+                    : access(ForwardingEmitter.CastTarget(forwardType, direct));
+                var modifiers = ForwardingEmitter.EffectiveModifiers(member.Modifiers, getter?.Modifiers ?? default);
+                return ForwardingEmitter.DirectDispatch(member.Type, direct, self, forwarded, ForwardingEmitter.Inaccessible(modifiers));
             }
 
             public override SyntaxNode? VisitPropertyDeclaration(PropertyDeclarationSyntax node)
@@ -406,45 +412,11 @@ namespace Stunts.Processors
                 var setter = Accessor(node, SyntaxKind.SetAccessorDeclaration, SyntaxKind.InitAccessorDeclaration);
                 var canRead = getter != null || node.ExpressionBody != null;
 
-                if (node.HasAnnotation(Annotations.PointerRef) || node.HasAnnotation(Annotations.StructRef))
+                if (ForwardingEmitter.IsHeld(node))
                 {
-                    var accessors = new List<AccessorDeclarationSyntax>();
-                    foreach (var accessor in node.AccessorList!.Accessors)
-                    {
-                        BeginAccessor(accessor);
-                        var isGet = accessor.IsKind(SyntaxKind.GetAccessorDeclaration);
-                        var method = MethodDeclaration(isGet ? node.Type : PredefinedType(Token(SyntaxKind.VoidKeyword)), "accessor")
-                            .WithParameterList(ParameterList(isGet ? default : SingletonSeparatedList(
-                                Parameter("value", node.Type).WithAdditionalAnnotations(
-                                    node.HasAnnotation(Annotations.PointerRef) ? Annotations.PointerRef : Annotations.StructRef))));
-                        if (isGet)
-                            method = method.WithAdditionalAnnotations(node.HasAnnotation(Annotations.PointerRef) ? Annotations.PointerRef : Annotations.StructRef);
-                        var baseCall = GetBaseCall(node, accessor.Kind());
-                        var isInit = accessor.IsKind(SyntaxKind.InitAccessorDeclaration);
-                        if (isInit && baseCall is AssignmentExpressionSyntax initCall)
-                        {
-                            accessors.Add(HeldInitAccessor(node, accessor, initCall, method.ParameterList.Parameters[0]));
-                            continue;
-                        }
-
-                        var rhs = node.HasAnnotation(Annotations.PointerRef)
-                            ? CastExpression(node.Type, MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value"))
-                            : (ExpressionSyntax)MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value");
-                        if (!isGet && baseCall is AssignmentExpressionSyntax assignment)
-                            baseCall = assignment.WithRight(rhs);
-                        Func<TypeSyntax, ExpressionSyntax> synthesize = type => ForwardingEmitter.SynthesizeProperty(node, type, targetName, isGet ? null : rhs);
-                        // Without a body, an init accessor has nothing to run, on this instance or another.
-                        if (isInit)
-                            synthesize = _ => ForwardingEmitter.UnsupportedForward(ForwardingEmitter.InitOnlyAccessor);
-                        var rewritten = Hold(method, baseCall, "_",
-                            forwardType: ForwardingEmitter.ForwardType(node),
-                            inaccessible: !isInit && ForwardingEmitter.Inaccessible(ForwardingEmitter.EffectiveModifiers(node.Modifiers, accessor.Modifiers)),
-                            synthesize: synthesize);
-                        accessors.Add(accessor.WithExpressionBody(null).WithSemicolonToken(default).WithBody(rewritten.Body));
-                    }
                     if (!node.Modifiers.Any(SyntaxKind.UnsafeKeyword))
                         node = node.AddModifiers(Token(SyntaxKind.UnsafeKeyword));
-                    return node.WithAccessorList(AccessorList(List(accessors)));
+                    return node.WithAccessorList(AccessorList(List(node.AccessorList!.Accessors.Select(accessor => HeldAccessor(node, accessor)))));
                 }
 
                 var prop = node;
@@ -494,7 +466,7 @@ namespace Stunts.Processors
                     BeginAccessor(setter);
                     if (setter != null && setter.IsKind(SyntaxKind.InitAccessorDeclaration))
                     {
-                        node = node.AddAccessorListAccessors(InitAccessor(prop, setter, default, node.Type,
+                        node = node.AddAccessorListAccessors(InitAccessor(prop, setter, default,
                             (AssignmentExpressionSyntax?)GetBaseCall(prop, setter.Kind()), "_"));
                     }
                     else if (setter != null)
@@ -530,6 +502,9 @@ namespace Stunts.Processors
                 var getter = Accessor(node, SyntaxKind.GetAccessorDeclaration);
                 var setter = Accessor(node, SyntaxKind.SetAccessorDeclaration, SyntaxKind.InitAccessorDeclaration);
                 var canRead = getter != null || node.ExpressionBody != null;
+
+                if (ForwardingEmitter.IsHeld(node) || node.ParameterList.Parameters.Any(ForwardingEmitter.IsHeld))
+                    return node.WithAccessorList(AccessorList(List(node.AccessorList!.Accessors.Select(accessor => HeldAccessor(node, accessor)))));
 
                 var prop = node;
                 BeginAccessor(getter);
@@ -583,7 +558,7 @@ namespace Stunts.Processors
                     BeginAccessor(setter);
                     if (setter != null && setter.IsKind(SyntaxKind.InitAccessorDeclaration))
                     {
-                        node = node.AddAccessorListAccessors(InitAccessor(prop, setter, prop.ParameterList.Parameters, node.Type,
+                        node = node.AddAccessorListAccessors(InitAccessor(prop, setter, prop.ParameterList.Parameters,
                             (AssignmentExpressionSyntax?)GetBaseCall(prop, setter.Kind()), LocalPrefix(prop.ParameterList.Parameters)));
                     }
                     else if (setter != null)
@@ -697,6 +672,84 @@ namespace Stunts.Processors
                     inaccessible,
                     synthesize);
 
+            // The implicit value parameter of a setter, in the holder of the member's type.
+            static ParameterSyntax ValueParameter(BasePropertyDeclarationSyntax member)
+                => AnnotateHeld(Parameter("value", member.Type), member);
+
+            static TNode AnnotateHeld<TNode>(TNode node, BasePropertyDeclarationSyntax member) where TNode : SyntaxNode
+                => !ForwardingEmitter.IsHeld(member) ? node : node.WithAdditionalAnnotations(
+                    member.HasAnnotation(Annotations.PointerRef) ? Annotations.PointerRef : Annotations.StructRef);
+
+            AccessorDeclarationSyntax HeldAccessor(PropertyDeclarationSyntax property, AccessorDeclarationSyntax accessor)
+            {
+                BeginAccessor(accessor);
+                var baseCall = GetBaseCall(property, accessor.Kind());
+                if (accessor.IsKind(SyntaxKind.InitAccessorDeclaration) && baseCall is AssignmentExpressionSyntax initCall)
+                    return InitAccessor(property, accessor, default, initCall, "_");
+
+                ExpressionSyntax? value = null;
+                if (!accessor.IsKind(SyntaxKind.GetAccessorDeclaration))
+                {
+                    value = MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value");
+                    if (property.HasAnnotation(Annotations.PointerRef))
+                        value = CastExpression(property.Type, value);
+                }
+                if (baseCall is AssignmentExpressionSyntax assignment)
+                    baseCall = assignment.WithRight(value!);
+
+                return HoldAccessor(property, accessor, default, "_", baseCall,
+                    type => ForwardingEmitter.SynthesizeProperty(property, type, targetName, value));
+            }
+
+            // An indexer whose index or value goes through a holder.
+            AccessorDeclarationSyntax HeldAccessor(IndexerDeclarationSyntax indexer, AccessorDeclarationSyntax accessor)
+            {
+                BeginAccessor(accessor);
+                var index = indexer.ParameterList.Parameters;
+                var prefix = LocalPrefix(index);
+                var rawCall = GetBaseCall(indexer, accessor.Kind());
+                if (accessor.IsKind(SyntaxKind.InitAccessorDeclaration) && rawCall is AssignmentExpressionSyntax initCall)
+                    return InitAccessor(indexer, accessor, index, initCall, prefix);
+
+                var value = accessor.IsKind(SyntaxKind.GetAccessorDeclaration)
+                    ? null : ForwardingEmitter.PipelineValue(ValueParameter(indexer), invocationName);
+                ExpressionSyntax? baseCall = rawCall is AssignmentExpressionSyntax assignment
+                    ? assignment.WithLeft(FixBaseCall(indexer, (ElementAccessExpressionSyntax)assignment.Left)!).WithRight(value!)
+                    : FixBaseCall(indexer, (ElementAccessExpressionSyntax?)rawCall);
+                var held = HoldAccessor(indexer, accessor, index, prefix, baseCall,
+                    type => ForwardingEmitter.SynthesizeIndexer(indexer, type, targetName, invocationName, value));
+
+                // A ref indexer has only a getter, which may run natively.
+                if (indexer.Type is not RefTypeSyntax)
+                    return held;
+
+                var self = rawCall == null ? null : ForwardingEmitter.NativeElement((ElementAccessExpressionSyntax)rawCall, index);
+                return RefDispatch(indexer, accessor, self, receiver => ForwardingEmitter.NativeElement(receiver, index), prefix + prefix + "direct")
+                    is StatementSyntax dispatch
+                        ? held.WithBody(held.Body!.WithStatements(held.Body.Statements.Insert(0, dispatch)))
+                        : held;
+            }
+
+            // Holds an accessor as the method it is: the index, then the value of a setter.
+            AccessorDeclarationSyntax HoldAccessor(BasePropertyDeclarationSyntax member, AccessorDeclarationSyntax accessor,
+                SeparatedSyntaxList<ParameterSyntax> index, string prefix, ExpressionSyntax? baseCall, Func<TypeSyntax, ExpressionSyntax> synthesize)
+            {
+                var method = accessor.IsKind(SyntaxKind.GetAccessorDeclaration)
+                    ? AnnotateHeld(MethodDeclaration(member.Type, "accessor").WithParameterList(ParameterList(index)), member)
+                    : MethodDeclaration(PredefinedType(Token(SyntaxKind.VoidKeyword)), "accessor")
+                        .WithParameterList(ParameterList(index.Add(ValueParameter(member))));
+                // Without a body, an init accessor has nothing to run, on this instance or another.
+                var isInit = accessor.IsKind(SyntaxKind.InitAccessorDeclaration);
+                if (isInit)
+                    synthesize = _ => ForwardingEmitter.UnsupportedForward(ForwardingEmitter.InitOnlyAccessor);
+
+                var held = Hold(method, baseCall, prefix,
+                    forwardType: ForwardingEmitter.ForwardType(member),
+                    inaccessible: !isInit && ForwardingEmitter.Inaccessible(ForwardingEmitter.EffectiveModifiers(member.Modifiers, accessor.Modifiers)),
+                    synthesize: synthesize);
+                return accessor.WithExpressionBody(null).WithSemicolonToken(default).WithBody(held.Body);
+            }
+
             static AccessorDeclarationSyntax? Accessor(BasePropertyDeclarationSyntax node, params SyntaxKind[] kinds)
                 => node.AccessorList?.Accessors.FirstOrDefault(accessor => kinds.Contains(accessor.Kind()));
 
@@ -742,10 +795,14 @@ namespace Stunts.Processors
             //     if (__called)
             //         base.Name = __value;
             // }
+            //
+            // A ref struct goes in a holder that points at the parameter, so a behavior that sets it
+            // changes the parameter itself, which base gets. The holder is invalidated in a finally. A
+            // pointer is read back from the holder the invocation carries, as any other value.
             AccessorDeclarationSyntax InitAccessor(BasePropertyDeclarationSyntax member, AccessorDeclarationSyntax setter,
-                SeparatedSyntaxList<ParameterSyntax> indexParameters, TypeSyntax type, AssignmentExpressionSyntax? baseCall, string prefix)
+                SeparatedSyntaxList<ParameterSyntax> indexParameters, AssignmentExpressionSyntax? baseCall, string prefix)
             {
-                var parameters = indexParameters.Append(Parameter(Identifier("value")).WithType(type)).ToArray();
+                var parameters = indexParameters.Append(ValueParameter(member)).ToArray();
                 if (baseCall == null)
                 {
                     var unsupported = ForwardingEmitter.ForwardType(member) == null
@@ -755,84 +812,61 @@ namespace Stunts.Processors
 
                 var direct = prefix + prefix + "direct";
                 var called = prefix + prefix + "called";
-                var locals = parameters.Select((_, index) => index == indexParameters.Count
-                    ? prefix + prefix + "value" : prefix + prefix + "p" + index).ToArray();
-
                 // => base.Name = value; or base[index] = value;
                 var native = baseCall.Left is ElementAccessExpressionSyntax element
                     ? baseCall.WithLeft(ForwardingEmitter.NativeElement(element, indexParameters)).WithRight(IdentifierName("value"))
                     : baseCall.WithRight(IdentifierName("value"));
-                // => base.Name = __value; or base[__p0] = __value;
-                var stored = baseCall.Left is ElementAccessExpressionSyntax indexed
-                    ? baseCall
-                        .WithLeft(indexed.WithArgumentList(BracketedArgumentList(SeparatedList(
-                            locals.Take(indexParameters.Count).Select(local => Argument(IdentifierName(local)))))))
-                        .WithRight(IdentifierName(locals[indexParameters.Count]))
-                    : baseCall.WithRight(IdentifierName(locals[indexParameters.Count]));
 
                 var statements = new List<StatementSyntax>
                 {
                     InitDirectDispatch(direct, native),
                     LocalDeclarationStatement(VariableDeclaration(called, FalseLiteralExpression)),
                 };
-                // A dynamic value is read as object, which converts to dynamic by identity.
-                statements.AddRange(parameters.Select((parameter, index) => LocalDeclarationStatement(VariableDeclaration(
-                    locals[index],
-                    ForwardingEmitter.IsDynamic(parameter.Type) ? PredefinedType(Token(SyntaxKind.ObjectKeyword)) : parameter.Type!,
-                    PostfixUnaryExpression(SyntaxKind.SuppressNullableWarningExpression, DefaultLiteralExpression)))));
-
-                var lambda = InitInvoker(called, parameters.Select((parameter, index) => (StatementSyntax)ExpressionStatement(AssignmentExpression(
-                    IdentifierName(locals[index]),
-                    ForwardingEmitter.PipelineValue(parameter.Type!, parameter.Identifier.ValueText, invocationName)))));
-
-                statements.Add(ExpressionStatement(CreatePipelineInvocation(null, parameters, lambda)));
-                statements.Add(IfStatement(IdentifierName(called), ExpressionStatement(stored)));
-                return WithBlock(setter, statements);
-            }
-
-            // The init accessor of a ref struct or pointer property, as InitAccessor, with the value in a
-            // holder. A ref struct holder points at value, so a behavior that sets it changes value
-            // itself; a pointer is read back from the holder the invocation carries.
-            AccessorDeclarationSyntax HeldInitAccessor(PropertyDeclarationSyntax property, AccessorDeclarationSyntax setter,
-                AssignmentExpressionSyntax baseCall, ParameterSyntax value)
-            {
-                var isPointer = value.HasAnnotation(Annotations.PointerRef);
-                var direct = "__direct";
-                var called = "__called";
-                var stored = "__value";
-                var holder = HolderEmitter.HolderName("value", "_");
-
-                var statements = new List<StatementSyntax>
+                var holders = new List<StatementSyntax>();
+                var reads = new List<StatementSyntax>();
+                var invalidates = new List<StatementSyntax>();
+                var arguments = new List<ExpressionSyntax>();
+                var stored = new List<ExpressionSyntax>();
+                for (var i = 0; i < parameters.Length; i++)
                 {
-                    InitDirectDispatch(direct, baseCall.WithRight(IdentifierName("value"))),
-                    LocalDeclarationStatement(VariableDeclaration(called, FalseLiteralExpression)),
-                };
-                if (isPointer)
-                    statements.Add(LocalDeclarationStatement(VariableDeclaration(
-                        stored, PointerType(PredefinedType(Token(SyntaxKind.VoidKeyword))), DefaultLiteralExpression)));
-                statements.Add(LocalDeclarationStatement(VariableDeclaration(holder, HolderEmitter.CreateHolder(value))));
+                    var parameter = parameters[i];
+                    var name = IdentifierName(parameter.Identifier);
+                    var holder = HolderEmitter.HolderName(parameter.Identifier.ValueText, prefix);
+                    var isHeld = ForwardingEmitter.IsHeld(parameter);
+                    arguments.Add(isHeld ? IdentifierName(holder) : name);
+                    if (isHeld)
+                        holders.Add(LocalDeclarationStatement(VariableDeclaration(holder, HolderEmitter.CreateHolder(parameter))));
 
-                // => __value = __invocation.Arguments.Get<PointerRef>("value").Value;
-                var reads = isPointer
-                    ? new StatementSyntax[]
+                    if (parameter.HasAnnotation(Annotations.StructRef))
                     {
-                        ExpressionStatement(AssignmentExpression(IdentifierName(stored), MemberAccessExpression(
-                            InvocationExpression(
-                                MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
-                                GenericName(nameof(ArgumentCollectionExtensions.Get), IdentifierName("PointerRef")),
-                                Argument(LiteralExpression("value"))),
-                            "Value"))),
+                        invalidates.Add(ExpressionStatement(InvocationExpression(
+                            IdentifierName(holder), IdentifierName("Invalidate"), HolderEmitter.RefSlot(parameter))));
+                        stored.Add(name);
+                        continue;
                     }
-                    : Array.Empty<StatementSyntax>();
+
+                    // A dynamic value is read as object, which converts to dynamic by identity.
+                    var local = i == indexParameters.Count ? prefix + prefix + "value" : prefix + prefix + "p" + i;
+                    statements.Add(LocalDeclarationStatement(VariableDeclaration(
+                        local,
+                        ForwardingEmitter.IsDynamic(parameter.Type) ? PredefinedType(Token(SyntaxKind.ObjectKeyword)) : parameter.Type!,
+                        PostfixUnaryExpression(SyntaxKind.SuppressNullableWarningExpression, DefaultLiteralExpression))));
+                    reads.Add(ExpressionStatement(AssignmentExpression(
+                        IdentifierName(local), ForwardingEmitter.PipelineValue(parameter, invocationName))));
+                    stored.Add(IdentifierName(local));
+                }
+                statements.AddRange(holders);
 
                 StatementSyntax execute = ExpressionStatement(InvocationExpression(Pipeline, IdentifierName("Execute"),
-                    Argument(CreateInvocation(new[] { value }, new ExpressionSyntax[] { IdentifierName(holder) }, InitInvoker(called, reads), null))));
-                statements.Add(isPointer ? execute : TryStatement(Block(execute), default, FinallyClause(Block(
-                    ExpressionStatement(InvocationExpression(IdentifierName(holder), IdentifierName("Invalidate"), HolderEmitter.RefSlot(value)))))));
+                    Argument(CreateInvocation(parameters, arguments, InitInvoker(called, reads), null))));
+                statements.Add(invalidates.Count == 0 ? execute : TryStatement(Block(execute), default, FinallyClause(Block(invalidates))));
 
-                statements.Add(IfStatement(IdentifierName(called), ExpressionStatement(baseCall.WithRight(isPointer
-                    ? CastExpression(property.Type, IdentifierName(stored))
-                    : IdentifierName("value")))));
+                // => base.Name = __value; or base[__p0] = __value;
+                var assigned = baseCall.WithRight(stored[indexParameters.Count]);
+                if (baseCall.Left is ElementAccessExpressionSyntax indexed)
+                    assigned = assigned.WithLeft(indexed.WithArgumentList(BracketedArgumentList(SeparatedList(
+                        stored.Take(indexParameters.Count).Select(value => SyntaxFactory.Argument(value))))));
+                statements.Add(IfStatement(IdentifierName(called), ExpressionStatement(assigned)));
                 return WithBlock(setter, statements);
             }
 
@@ -873,7 +907,7 @@ namespace Stunts.Processors
                 // Replace base indexer call args with references to pipeline invocation args
                 => baseCall?.WithArgumentList(
                     indexer.ParameterList.Parameters.Select(prm =>
-                        Argument(ForwardingEmitter.PipelineValue(prm.Type!, prm.Identifier.ValueText, invocationName))));
+                        Argument(ForwardingEmitter.PipelineValue(prm, invocationName))));
 
             static ExpressionSyntax? GetBaseCall(BasePropertyDeclarationSyntax node, SyntaxKind kind)
             {

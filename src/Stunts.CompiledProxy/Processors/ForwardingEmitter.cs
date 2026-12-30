@@ -88,12 +88,8 @@ namespace Stunts.Processors
                 return UnsupportedForward();
             if (baseCall != null)
                 return Retarget(baseCall, CastTarget(type, targetName));
-            // Indexers read arguments back with Arguments.Get<T>. A ref struct cannot be that
-            // type argument, and the invoker delegate cannot capture it. Leave the throwing invoker.
-            if (synthesize == null || !CanBoxArguments(member))
-                return null;
 
-            return synthesize.Invoke(type);
+            return synthesize?.Invoke(type);
         }
 
         public static bool IsDynamic(TypeSyntax? type)
@@ -102,17 +98,6 @@ namespace Stunts.Processors
             if (type is IdentifierNameSyntax name)
                 return name.Identifier.ValueText == "dynamic";
             return type is PredefinedTypeSyntax predefined && predefined.Keyword.ValueText == "dynamic";
-        }
-
-        static bool CanBoxArguments(SyntaxNode member)
-        {
-            if (member is not IndexerDeclarationSyntax indexer)
-                return true;
-            if (indexer.HasAnnotation(Annotations.StructRef) || indexer.HasAnnotation(Annotations.PointerRef))
-                return false;
-
-            return !indexer.ParameterList.Parameters.Any(parameter =>
-                parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef));
         }
 
         public static TypeSyntax? ForwardType(SyntaxNode node)
@@ -228,7 +213,7 @@ namespace Stunts.Processors
             ExpressionSyntax access = ElementAccessExpression(
                 CastTarget(type, targetName),
                 BracketedArgumentList(SeparatedList(indexer.ParameterList.Parameters.Select(parameter =>
-                    Argument(PipelineValue(parameter.Type!, parameter.Identifier.ValueText, invocationName))))));
+                    Argument(PipelineValue(parameter, invocationName))))));
             return value == null ? access : AssignmentExpression(access, value);
         }
 
@@ -237,6 +222,24 @@ namespace Stunts.Processors
                 kind,
                 MemberAccessExpression(CastTarget(type, targetName), IdentifierName(declaration.Identifier)),
                 value);
+
+        // What the pipeline carries for a parameter: its value, or the one in its holder.
+        //
+        // => invocation.Arguments.GetNullable<T>("name")!
+        // => invocation.Arguments.Get<ReadOnlySpanRef<T>>("name").Value
+        // => (T*)invocation.Arguments.Get<PointerRef>("name").Value
+        public static ExpressionSyntax PipelineValue(ParameterSyntax parameter, string invocationName)
+        {
+            if (!IsHeld(parameter))
+                return PipelineValue(parameter.Type!, parameter.Identifier.ValueText, invocationName);
+
+            var held = MemberAccessExpression(
+                InvocationExpression(MemberAccessExpression(invocationName, nameof(IMethodInvocation.Arguments)),
+                    GenericName(nameof(ArgumentCollectionExtensions.Get), HolderEmitter.HolderType(parameter.Type!)),
+                    Argument(LiteralExpression(parameter.Identifier.ValueText))),
+                "Value");
+            return parameter.HasAnnotation(Annotations.PointerRef) ? CastExpression(parameter.Type!, held) : held;
+        }
 
         // A dynamic value would make a base call dynamically dispatched (CS1971): read it as object,
         // which converts to dynamic by identity.
@@ -265,12 +268,12 @@ namespace Stunts.Processors
         public static InvocationExpressionSyntax ReadArguments(InvocationExpressionSyntax call, SeparatedSyntaxList<ParameterSyntax> parameters, string invocationName)
             => call.WithArgumentList(call.ArgumentList.WithArguments(SeparatedList(call.ArgumentList.Arguments.Select((argument, index) =>
                 index < parameters.Count && IsByValue(parameters[index]) && !argument.IsRefOut()
-                    ? argument.WithExpression(PipelineValue(parameters[index].Type!, parameters[index].Identifier.ValueText, invocationName))
+                    ? argument.WithExpression(PipelineValue(parameters[index], invocationName))
                     : argument))));
 
         static bool IsByValue(ParameterSyntax parameter)
             => !parameter.IsRefOut() && !parameter.Modifiers.Any(SyntaxKind.InKeyword) && !parameter.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)
-                && !parameter.HasAnnotation(Annotations.StructRef) && !parameter.HasAnnotation(Annotations.PointerRef);
+                && !IsHeld(parameter);
 
         // A ref or out parameter the member can write. An in or ref readonly one cannot.
         static bool IsWritable(ParameterSyntax parameter)
@@ -279,8 +282,9 @@ namespace Stunts.Processors
         static bool IsByRef(ParameterSyntax parameter)
             => parameter.IsRefOut() || parameter.Modifiers.Any(SyntaxKind.InKeyword);
 
-        static bool IsHeld(ParameterSyntax parameter)
-            => parameter.HasAnnotation(Annotations.StructRef) || parameter.HasAnnotation(Annotations.PointerRef);
+        // A parameter, or a member by its type, that goes through the pipeline in a holder.
+        public static bool IsHeld(SyntaxNode node)
+            => node.HasAnnotation(Annotations.StructRef) || node.HasAnnotation(Annotations.PointerRef);
 
         // The object pipeline copies a by-ref value: a returned reference or a written argument would
         // reach a copy. Such a member first runs natively when the pipeline only targets an instance.
