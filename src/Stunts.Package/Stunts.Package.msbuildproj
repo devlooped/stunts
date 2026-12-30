@@ -18,8 +18,6 @@ The proxy behavior is configured in code using what we call a behavior pipeline.
     <PackageTags>dotnet proxy runtime dynamic</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="Stunt.cs" CodeLanguage="cs" TargetFramework="netstandard2.0" BuildAction="Compile" />
-    <Content Include="Stunt.vb" CodeLanguage="vb" TargetFramework="netstandard2.0" BuildAction="Compile" />
     <!-- A packaging project packs its None items, which default to every file in this folder, at the
          root of the package unless they say where. Only the poked copy of Stunts.Version.props in obj ships. -->
     <None Remove="Stunts.Version.props" />

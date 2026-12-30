@@ -177,3 +177,22 @@ static Stunts.StuntDispatch.ExtractValue<TResult, TOut0>(Stunts.IMethodReturn! r
 static Stunts.StuntDispatch.ExtractValue<TResult, TOut0, TOut1>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1) -> TResult?
 static Stunts.StuntDispatch.ExtractValue<TResult, TOut0, TOut1, TOut2>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1, out TOut2 out2) -> TResult?
 static Stunts.StuntDispatch.ExtractValue<TResult, TOut0, TOut1, TOut2, TOut3>(Stunts.IMethodReturn! result, out TOut0 out0, out TOut1 out1, out TOut2 out2, out TOut3 out3) -> TResult?
+static Stunts.StuntReference<T>.implicit operator T(Stunts.StuntReference<T>! stunt) -> T
+Stunts.StuntBuilder
+Stunts.StuntBuilder.AddBehavior<TBehavior>() -> Stunts.StuntBuilder!
+Stunts.StuntBuilder.Behaviors.get -> System.Collections.Generic.IList<Stunts.IStuntBehavior!>!
+Stunts.StuntBuilder.Create<T>(System.Func<T>! create, params System.Type![]! interfaces) -> T
+Stunts.StuntBuilder.Forward<T>(System.Func<T!>! factory) -> Stunts.StuntBuilder!
+Stunts.StuntBuilder.Forward<T>(T! instance) -> Stunts.StuntBuilder!
+Stunts.StuntBuilder.InsertBehavior<TBehavior>(int index) -> Stunts.StuntBuilder!
+Stunts.StuntBuilder.Mixin<TContract>(System.Func<TContract!>! factory) -> Stunts.StuntBuilder!
+Stunts.StuntBuilder.Mixin<TContract>(TContract! instance) -> Stunts.StuntBuilder!
+Stunts.StuntBuilder.StuntBuilder() -> void
+Stunts.StuntReference<T>
+Stunts.StuntReference<T>.AddBehavior<TBehavior>() -> Stunts.StuntReference<T>!
+Stunts.StuntReference<T>.Behaviors.get -> System.Collections.Generic.IList<Stunts.IStuntBehavior!>!
+Stunts.StuntReference<T>.InsertBehavior<TBehavior>(int index) -> Stunts.StuntReference<T>!
+Stunts.StuntReference<T>.StuntReference(System.Lazy<T>! value) -> void
+Stunts.StuntReference<T>.StuntReference(System.Lazy<T>! value, System.Type![]! interfaces) -> void
+Stunts.StuntReference<T>.StuntReference(T value) -> void
+Stunts.StuntReference<T>.ToObject() -> T

@@ -7,6 +7,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
+  <!-- An item of the props, so a project can remove it as it does the ones of the SDK. The targets
+       remove it from the projects that do not reference the package themselves. -->
+  <ItemGroup>
+    <Using Include="Stunts" StuntsImplicit="true" Condition="'$(Language)' == 'C#' AND ('$(ImplicitUsings)' == 'enable' OR '$(ImplicitUsings)' == 'true')" />
+    <Import Include="Stunts" StuntsImplicit="true" Condition="'$(Language)' == 'VB' AND '$(DisableImplicitNamespaceImports)' != 'true'" />
+  </ItemGroup>
+
   <Import Project="Stunts.Version.props"/>
 
 </Project>

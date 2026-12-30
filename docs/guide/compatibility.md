@@ -11,8 +11,8 @@ break what this page promises, and a breaking change waits for the next major ve
 
 - The public API of `Stunts`, `Stunts.DependencyInjection`, `Stunts.Extensions` and `Stunts.DynamicProxy`. `Stunts.DynamicProxy`
   stays on Castle.Core 5.x through 1.x.
-- The `Stunt`, `StuntReference<T>` and `StuntBuilder` classes the `Stunts` package compiles into
-  your project (`Stunt.cs` and `Stunt.vb`).
+- The `Stunt` class and the `Build` extension methods the `Stunts` package compiles into your project
+  (`Stunt.cs` and `Stunt.vb`).
 - The generator API of `Stunts.CompiledProxy` and the analyzers a library derives for its own
   generator (`ValidateTypesAnalyzer`, `UnsafeSignatureAnalyzer` and `GenericWrapperAnalyzer`), with
   `ProxyAssembly`, which finds the members and accessors of a class that a proxy can override.
@@ -43,7 +43,7 @@ The members that generated code calls are hidden from the editor
 (`[EditorBrowsable(EditorBrowsableState.Never)]`): `AsyncRegistry`, `BehaviorPipeline.CreatePending`,
 `BehaviorPipeline.Materialize(behaviors, clone)`, `BehaviorPipeline.TryGetDirectTarget`,
 `CompiledStuntFactory.RegisterResolver`, `CompiledStuntFactory.TryCreateStunt`,
-`MethodInvocation.WithContract`, `Ref.SkipInit`,
+`MethodInvocation.WithContract`, `StuntBuilder.Create`, `Ref.SkipInit`,
 `Ref.ThrowIfAliased`, and the constructors, `Invalidate` and `Value` of the ref-struct holders `StructRef<T>`, `SpanRef<T>` and
 `ReadOnlySpanRef<T>`, among others.
 
@@ -66,7 +66,7 @@ Each assembly has its own `Stunts.Generated.StuntRegistrations` helper so friend
 can use the same generator. The helper is file-local on C# 11 and later. On C# 9 and 10 its
 name includes a stable hash of the assembly name.
 
-The generated stunts and the `Stunt`, `StuntReference<T>` and `StuntBuilder` classes are marked
+The generated stunts and the `Stunt` class are marked
 `[Microsoft.CodeAnalysis.Embedded]`, so C# code in another project cannot name them, not even with
 access to internals. Set [`EmbedStunts`](generation.md#the-generation-cache) to `false` in the
 project that generates them to use them from another one, such as a stunt you made public with
@@ -118,15 +118,17 @@ every release, so the compiler tells the releases apart.
 
 ## A library and its tests
 
-When a library and its tests both reference Stunts, each compiles its own internal `Stunt` class
+A library that references Stunts and its tests each compile their own internal `Stunt` class
 and stunts. They don't conflict when the test project can see the internals of the library, through
 [project internals](generation.md#internal-types-and-members) or `InternalsVisibleTo`: the compiler
 ignores the [embedded types](#generated-names) of another assembly.
 
-- A test project that uses the `Stunt` class needs its own reference to Stunts, since it cannot use
-  the class of the library.
-- `Stunts` and `Stunts.DynamicProxy` declare `Microsoft.CodeAnalysis.EmbeddedAttribute` in the projects
-  that reference them. If yours has a declaration already, make it `partial` (`CS0260`).
+- A test project gets the `Stunt` class through its reference to the library, and needs none to Stunts
+  of its own. See [Projects that get Stunts from another one](generation.md#projects-that-get-stunts-from-another-one).
+- `StuntReference<T>` and `StuntBuilder` are types of `Stunts.dll`, so a library can return them or take
+  them as parameters. `Build` creates the stunts of the project that calls it.
+- The projects that have a `Stunt` class also get a declaration of `Microsoft.CodeAnalysis.EmbeddedAttribute`.
+  If yours has one already, make it `partial` (`CS0260`).
 - `CS0436` still appears if the library sets `EmbedStunts` to `false`, or if it is built with a compiler
   that doesn't let a project declare the attribute, before .NET SDK 9.0.200 or Visual Studio 17.13. The
   compiler then uses the types of the test project, and the warning can be silenced.
@@ -256,9 +258,22 @@ are hidden from the editor and outside the source promise: see
 
 ### Generated stunts are hidden from other projects
 
-The generated stunts and the `Stunt` classes are [embedded](#generated-names). C# code that uses the
-ones of a referenced project no longer compiles: reference Stunts in the project that uses them, or
-set `EmbedStunts` to `false` in the project that has them.
+The generated stunts and the `Stunt` class are [embedded](#generated-names). C# code that uses the
+generated stunts of a referenced project no longer compiles: create them with the `Stunt` class of the
+project that uses them, or set `EmbedStunts` to `false` in the project that has them.
+
+### Build is an extension method
+
+`StuntReference<T>` and `StuntBuilder` moved from the source compiled into each project to `Stunts.dll`,
+and `StuntBuilder.Build` is now an extension method. Code that only uses fully qualified names needs
+`using Stunts` to call it (`CS1061`). Projects with `ImplicitUsings` that reference Stunts have it already.
+The two classes can no longer be extended as `partial`.
+
+### Every project gets the Stunt class
+
+A project that gets Stunts through another project or package now has its own `Stunt` class, when it can
+use it. Set `IncludeStuntApi` to `false` to leave it out: see
+[Projects that get Stunts from another one](generation.md#projects-that-get-stunts-from-another-one).
 
 ### Observability captures arguments on request
 

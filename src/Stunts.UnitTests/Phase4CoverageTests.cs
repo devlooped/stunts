@@ -111,7 +111,7 @@ namespace Stunts.UnitTests
                 var dynamicDir = Path.Combine(tempDir, "dynamic", "buildTransitive", "netstandard2.0");
                 Directory.CreateDirectory(stuntsDir);
                 Directory.CreateDirectory(dynamicDir);
-                foreach (var file in new[] { "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.StaticFactory.cs", "Stunt.Embedded.cs" })
+                foreach (var file in new[] { "Stunts.props", "Stunts.Version.props", "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.StaticFactory.cs", "Stunt.Embedded.cs" })
                     File.Copy(Path.Combine(packageDir, file), Path.Combine(stuntsDir, file));
                 foreach (var file in new[] { "Stunts.DynamicProxy.targets", "Stunt.DynamicFactory.cs", "Stunt.DynamicFactory.vb" })
                     File.Copy(Path.Combine(dynamicProxyDir, file), Path.Combine(dynamicDir, file));
@@ -124,7 +124,10 @@ namespace Stunts.UnitTests
                         <DefaultLanguageSourceExtension Condition="'$(Language)' == 'VB'">.vb</DefaultLanguageSourceExtension>
                         <DefaultLanguageSourceExtension Condition="'$(Language)' != 'VB'">.cs</DefaultLanguageSourceExtension>
                       </PropertyGroup>
+                      <Import Project="{Path.Combine(stuntsDir, "Stunts.props")}" />
                       <ItemGroup>
+                        <Using Include="$(OwnUsing)" Condition="'$(OwnUsing)' != ''" />
+                        <Using Remove="$(RemovedUsing)" />
                         <PackageReference Include="$(Reference)" Condition="'$(Reference)' != ''" />
                         <PackageReference Include="$(OtherReference)" Condition="'$(OtherReference)' != ''" />
                       </ItemGroup>
@@ -132,6 +135,8 @@ namespace Stunts.UnitTests
                       <Import Project="{Path.Combine(dynamicDir, "Stunts.DynamicProxy.targets")}" />
                       <Target Name="CoreCompile">
                         <Message Importance="high" Text="Compiled: @(Compile->'%(Filename)%(Extension)', ',')." />
+                        <Message Importance="high" Text="Usings: @(Using, ',')." />
+                        <Message Importance="high" Text="Imports: @(Import, ',')." />
                         <Message Importance="high" Text="Visible: @(CompilerVisibleProperty, ',')." />
                       </Target>
                     </Project>
@@ -171,18 +176,41 @@ namespace Stunts.UnitTests
                 Assert.DoesNotContain("ST011", transitiveResult.Output);
                 Assert.Contains("ST011", Build("CheckRunTimeStunts", "stunts", ("Language", "VB")).Output);
 
-                // The Stunt class compiles only for the projects that reference Stunts or Stunts.DynamicProxy.
-                // SkipCompilerExecution skips ResolveCompileTimeStunts, which reports ST024 in this layout.
-                Assert.Contains("Compiled: Stunt.StaticFactory.cs,Stunt.Embedded.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
-                Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
-                Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "false")).Output);
-                Assert.Contains("Compiled: Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Moq+Stunts", ("EnableCompileTimeStunts", "false")).Output);
-                Assert.Contains("Compiled: Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts+Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
-                // Stunts.DynamicProxy alone also compiles the copy of Stunt.cs next to Stunts.targets.
-                Assert.Contains("Compiled: Stunt.cs,Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
-                Assert.Contains("Compiled: Stunt.vb,Stunt.DynamicFactory.vb.", Build("CoreCompile", "Stunts.DynamicProxy", ("Language", "VB"), ("EnableCompileTimeStunts", "false")).Output);
+                // Nor for one that leaves the Stunt class out.
+                Assert.DoesNotContain("ST011", Build("CheckRunTimeStunts", "Stunts", ("Language", "VB"), ("IncludeStuntApi", "false")).Output);
 
-                Assert.Contains("Compiled: Stunt.StaticFactory.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("EmbedStunts", "false")).Output);
+                // Every project compiles its Stunt class, with a reference of its own or through another package.
+                // SkipCompilerExecution skips ResolveCompileTimeStunts, which reports ST024 in this layout.
+                foreach (var references in new[] { "Stunts", "Moq" })
+                {
+                    Assert.Contains("Compiled: Stunt.cs,Stunt.StaticFactory.cs,Stunt.Embedded.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
+                    Assert.Contains("Compiled: Stunt.cs,Stunt.StaticFactory.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("EmbedStunts", "false")).Output);
+                    Assert.Contains("Compiled: .", Build("CoreCompile", references, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("IncludeStuntApi", "false")).Output);
+                }
+
+                foreach (var references in new[] { "Stunts+Stunts.DynamicProxy", "Stunts.DynamicProxy", "Moq" })
+                {
+                    Assert.Contains("Compiled: Stunt.cs,Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", references, ("EnableCompileTimeStunts", "false"), ("StuntsDynamicProxy", "true")).Output);
+                    Assert.Contains("Compiled: Stunt.vb,Stunt.DynamicFactory.vb.", Build("CoreCompile", references, ("Language", "VB"), ("StuntsDynamicProxy", "true")).Output);
+                }
+
+                // Through another package, only a project that can use the class gets it.
+                Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "false")).Output);
+                Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("Language", "VB")).Output);
+                Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("LangVersion", "7.3")).Output);
+
+                // The implicit using is for the projects that reference Stunts or Stunts.DynamicProxy themselves.
+                string Usings(string references, params (string Name, string Value)[] properties)
+                    => Build("CoreCompile", references, [.. properties, ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")]).Output;
+                Assert.Contains("Usings: Stunts.", Usings("Stunts", ("ImplicitUsings", "enable")));
+                Assert.Contains("Usings: Stunts.", Usings("Stunts.DynamicProxy", ("ImplicitUsings", "true")));
+                Assert.Contains("Usings: .", Usings("Stunts"));
+                Assert.Contains("Usings: .", Usings("Stunts", ("ImplicitUsings", "enable"), ("RemovedUsing", "Stunts")));
+                Assert.Contains("Usings: .", Usings("Moq", ("ImplicitUsings", "enable")));
+                Assert.Contains("Usings: Stunts.", Usings("Moq", ("ImplicitUsings", "enable"), ("OwnUsing", "Stunts")));
+                Assert.Contains("Imports: Stunts.", Build("CoreCompile", "Stunts.DynamicProxy", ("Language", "VB")).Output);
+                Assert.Contains("Imports: .", Build("CoreCompile", "Stunts.DynamicProxy", ("Language", "VB"), ("DisableImplicitNamespaceImports", "true")).Output);
+                Assert.Contains("Imports: .", Build("CoreCompile", "Moq", ("Language", "VB")).Output);
 
                 // The generator of a library built on Stunts reads the same properties.
                 Assert.Matches(@"Visible: [^\r\n]*\bEmbedStunts\b", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
@@ -213,6 +241,7 @@ namespace Stunts.UnitTests
                 }
 
                 Assert.DoesNotContain("ST028", Build("CheckStuntsLangVersion", "Moq", ("LangVersion", "7.3")).Output);
+                Assert.DoesNotContain("ST028", Build("CheckStuntsLangVersion", "Stunts", ("LangVersion", "7.3"), ("IncludeStuntApi", "false")).Output);
                 Assert.DoesNotContain("ST028", Build("CheckStuntsLangVersion", "Stunts", ("Language", "VB"), ("LangVersion", "15")).Output);
             }
             finally

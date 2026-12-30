@@ -16,6 +16,14 @@ namespace Library
         public static ICalculator Create()
             => Stunt.For<ICalculator>().AddBehavior(new DefaultValueBehavior()).ToObject();
 
+        // StuntBuilder and StuntReference<T> are types of Stunts.dll, so other projects can use these.
+        public static StuntBuilder Builder() => Stunt.Builder().AddBehavior(new DefaultValueBehavior());
+
+        public static ICalculator Build(StuntBuilder builder) => builder.Build<ICalculator>();
+
+        public static StuntReference<ICalculator> Reference()
+            => Stunt.For<ICalculator>().AddBehavior(new DefaultValueBehavior());
+
         // Closed by the C# projects that reference the library too, so they generate the same stunts.
         public static IDictionary<string, int> CreateLookup(int count)
         {

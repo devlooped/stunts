@@ -4,6 +4,8 @@
        see the internals of the library (StuntsProjectInternals), its Stunt class included. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Brings the using of Stunts too, since this project references the package. -->
+    <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 

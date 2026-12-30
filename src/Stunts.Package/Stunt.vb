@@ -6,471 +6,25 @@
 ' </auto-generated>
 
 Imports System
-Imports System.Collections.Generic
 Imports System.Diagnostics.CodeAnalysis
-Imports System.Reflection
 Imports System.Runtime.CompilerServices
-Imports System.Threading
 
 Namespace Global.Stunts
 
     ''' <summary>
-    ''' Holds a reference to a stunt of type <typeparamref name="T"/>, exposing its
-    ''' <see cref="Behaviors"/> for configuration, and allowing conversion to
-    ''' <typeparamref name="T"/> via <see cref="ToObject"/>.
+    ''' Builds the stunts of this project with the behaviors of a <see cref="StuntBuilder"/>.
     ''' </summary>
-    ''' <remarks>
-    ''' When constructed from a <see cref="Lazy(Of T)"/>, the stunt is created on the first
-    ''' <see cref="ToObject"/> call. Behaviors added before that call initialize the pipeline
-    ''' used during construction, including virtual members invoked from a base constructor,
-    ''' via <see cref="BehaviorPipelineFactory.UseAmbient"/>. If none were added, the factory
-    ''' already current at that call is used.
-    ''' The widening conversion calls <see cref="ToObject"/>.
-    ''' </remarks>
     <CompilerGenerated>
     <ExcludeFromCodeCoverage>
-    Partial Friend Class StuntReference(Of T)
-        Implements IStunt
-
-        Private ReadOnly lazy As Lazy(Of T)
-        ' Behaviors configured before the stunt exists. Construction copies them into the pipeline.
-        Private ReadOnly behaviorList As IList(Of IStuntBehavior) = BehaviorPipeline.CreatePending()
-        Private ReadOnly interfaces As Type()
-        Private stunt As IStunt
-
-        ''' <summary>
-        ''' Initializes a new instance of <see cref="StuntReference(Of T)"/> that constructs the stunt
-        ''' on the first <see cref="ToObject"/> call.
-        ''' </summary>
-        ''' <param name="value">The deferred stunt of type <typeparamref name="T"/>.</param>
-        ''' <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is <see langword="Nothing"/>.</exception>
-        Public Sub New(ByVal value As Lazy(Of T))
-            Me.New(value, Array.Empty(Of Type)())
-        End Sub
-
-        ''' <summary>
-        ''' Initializes a new instance of <see cref="StuntReference(Of T)"/> that constructs the stunt
-        ''' on the first <see cref="ToObject"/> call, with the additional interfaces it implements.
-        ''' </summary>
-        Friend Sub New(ByVal value As Lazy(Of T), ByVal interfaces As Type())
-            If value Is Nothing Then
-                Throw New ArgumentNullException(NameOf(value))
-            End If
-
-            lazy = value
-            Me.interfaces = interfaces
-        End Sub
-
-        ''' <summary>
-        ''' Initializes a new instance of <see cref="StuntReference(Of T)"/> for an already constructed stunt.
-        ''' </summary>
-        ''' <param name="value">The stunt of type <typeparamref name="T"/> to reference.</param>
-        ''' <exception cref="ArgumentException">Thrown when the value does not implement <see cref="IStunt"/>.</exception>
-#If NET5_0_OR_GREATER Then
-        <UnconditionalSuppressMessage("Trimming", "IL2091", Justification:="Lazy(Of T) wraps an existing instance through a factory and never activates T through its default constructor.")>
-        Public Sub New(ByVal value As T)
-#Else
-        Public Sub New(ByVal value As T)
-#End If
-            Me.New(New Lazy(Of T)(Function() value))
-            ' Construction already happened, so behaviors apply to the live instance immediately.
-            stunt = Unwrap(value)
-        End Sub
-
-        ''' <summary>
-        ''' Gets the behaviors associated with the referenced stunt.
-        ''' </summary>
-        ''' <remarks>
-        ''' Before the stunt is constructed, this is the list that seeds its pipeline.
-        ''' Afterwards it is the stunt's own behavior list.
-        ''' </remarks>
-        Public ReadOnly Property Behaviors As IList(Of IStuntBehavior) Implements IStunt.Behaviors
-            Get
-                If stunt Is Nothing Then
-                    Return behaviorList
-                End If
-
-                Return stunt.Behaviors
-            End Get
-        End Property
-
-        ''' <summary>
-        ''' Gets the referenced stunt of type <typeparamref name="T"/>, constructing it on the first call.
-        ''' </summary>
-        Public Function ToObject() As T
-            If stunt Is Nothing Then
-                ' Capture the current factory first: the ambient scope below hides it,
-                ' and an unconfigured reference should still construct with that factory.
-                Dim fallback = BehaviorPipelineFactory.Default
-                Using BehaviorPipelineFactory.UseAmbient(New ReferencePipelineFactory(behaviorList, interfaces, fallback))
-                    Dim created = lazy.Value
-                    stunt = Unwrap(created)
-                    Return created
-                End Using
-            End If
-
-            Return lazy.Value
-        End Function
-
-        ''' <summary>
-        ''' Adds a behavior of the given type to this stunt reference, creating a new instance
-        ''' per pipeline seeding, and returns this reference for chaining.
-        ''' </summary>
-        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        Public Function AddBehavior(Of TBehavior As {IStuntBehavior, New})() As StuntReference(Of T)
-            StuntExtensions.AddBehavior(Of TBehavior)(Me)
-            Return Me
-        End Function
-
-        ''' <summary>
-        ''' Inserts a behavior of the given type at the specified index, creating a new instance
-        ''' per pipeline seeding, and returns this reference for chaining.
-        ''' </summary>
-        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        ''' <param name="index">The index to insert the behavior at.</param>
-        Public Function InsertBehavior(Of TBehavior As {IStuntBehavior, New})(ByVal index As Integer) As StuntReference(Of T)
-            StuntExtensions.InsertBehavior(Of TBehavior)(Me, index)
-            Return Me
-        End Function
-
-        ''' <summary>
-        ''' Allows implicit conversion from <see cref="StuntReference(Of T)"/> to <typeparamref name="T"/>.
-        ''' </summary>
-        Public Shared Widening Operator CType(ByVal stunt As StuntReference(Of T)) As T
-            Return stunt.ToObject()
-        End Operator
-
-        Private Shared Function Unwrap(ByVal value As T) As IStunt
-            If value Is Nothing Then
-                Throw New ArgumentNullException(NameOf(value))
-            End If
-
-            ' A delegate stunt is the bound delegate; its target is the generated instance.
-            Dim instance = TryCast(DirectCast(value, Object), IStunt)
-            If instance Is Nothing Then
-                Dim target = TryCast(DirectCast(value, Object), [Delegate])
-                If target IsNot Nothing Then
-                    instance = TryCast(target.Target, IStunt)
-                End If
-            End If
-
-            If instance Is Nothing Then
-                Throw New ArgumentException($"Value of type {GetType(T)} does not implement IStunt.", NameOf(value))
-            End If
-
-            Return instance
-        End Function
-
-        Private Class ReferencePipelineFactory
-            Implements IBehaviorPipelineFactory
-
-            Private ReadOnly behaviors As IList(Of IStuntBehavior)
-            Private ReadOnly interfaces As Type()
-            Private ReadOnly fallback As IBehaviorPipelineFactory
-            Private consumed As Integer
-
-            Public Sub New(ByVal behaviors As IList(Of IStuntBehavior), ByVal interfaces As Type(), ByVal fallback As IBehaviorPipelineFactory)
-                Me.behaviors = behaviors
-                Me.interfaces = interfaces
-                Me.fallback = fallback
-            End Sub
-
-            ' Seeds the requested stunt once. Any other stunt created meanwhile (by the lazy factory, a base
-            ' constructor or a behavior factory) gets its pipeline from the factory current before this one.
-            ' Behavior factories run on construction; caller-provided instances (including ICloneable) are kept as-is.
-            Public Function CreatePipeline(Of TStunt)() As BehaviorPipeline Implements IBehaviorPipelineFactory.CreatePipeline
-                If Not Global.Stunts.Stunt.IsRequested(GetType(TStunt), GetType(T), interfaces) OrElse
-                    Interlocked.Exchange(consumed, 1) <> 0 OrElse
-                    behaviors.Count = 0 Then
-                    Return fallback.CreatePipeline(Of TStunt)()
-                End If
-
-                Return New BehaviorPipeline(BehaviorPipeline.Materialize(behaviors, False))
-            End Function
-        End Class
-    End Class
-
-    ''' <summary>
-    ''' Builds stunts that all share the same set of <see cref="Behaviors"/>, which are 
-    ''' applied from the very beginning of the stunt instantiation, including any virtual 
-    ''' members invoked from a base class constructor.
-    ''' </summary>
-    ''' <remarks>
-    ''' Behaviors are configured with the same <c>AddBehavior</c>/<c>InsertBehavior</c> 
-    ''' extension methods available for any <see cref="IStunt"/>, and each <c>Build</c> 
-    ''' call creates the stunt with a pipeline initialized with a snapshot of the 
-    ''' behaviors configured at that point, via <see cref="BehaviorPipelineFactory.UseAmbient"/>.
-    ''' Mixins registered with <c>Mixin</c> that match the build are appended next in registration
-    ''' order, followed by a target registered with <c>Forward</c> when exactly one registration
-    ''' is assignable to every requested type not already covered by those mixins.
-    ''' </remarks>
-    <CompilerGenerated>
-    <ExcludeFromCodeCoverage>
-    Partial Friend Class StuntBuilder
-        Implements IStunt
-
-        ''' <summary>
-        ''' Behaviors applied to every stunt created by this builder.
-        ''' </summary>
-        Public ReadOnly Property Behaviors As IList(Of IStuntBehavior) Implements IStunt.Behaviors
-            Get
-                Return behaviorList
-            End Get
-        End Property
-
-        Private ReadOnly behaviorList As IList(Of IStuntBehavior) = BehaviorPipeline.CreatePending()
-        Private ReadOnly forwards As List(Of ForwardRegistration) = New List(Of ForwardRegistration)()
-        Private ReadOnly mixins As List(Of MixinRegistration) = New List(Of MixinRegistration)()
-
-        ''' <summary>
-        ''' Adds a behavior of the given type to this builder, creating a new instance
-        ''' per built stunt, and returns this builder for chaining.
-        ''' </summary>
-        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        Public Function AddBehavior(Of TBehavior As {IStuntBehavior, New})() As StuntBuilder
-            StuntExtensions.AddBehavior(Of TBehavior)(Me)
-            Return Me
-        End Function
-
-        ''' <summary>
-        ''' Inserts a behavior of the given type at the specified index, creating a new instance
-        ''' per built stunt, and returns this builder for chaining.
-        ''' </summary>
-        ''' <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        ''' <param name="index">The index to insert the behavior at.</param>
-        Public Function InsertBehavior(Of TBehavior As {IStuntBehavior, New})(ByVal index As Integer) As StuntBuilder
-            StuntExtensions.InsertBehavior(Of TBehavior)(Me, index)
-            Return Me
-        End Function
-
-        ''' <summary>
-        ''' Forwards calls on each built stunt to <paramref name="instance"/> when its runtime
-        ''' type is assignable to every type that build requests.
-        ''' </summary>
-        ''' <remarks>
-        ''' The registration is keyed by the instance's runtime type, so one object can serve
-        ''' every build it is assignable to. Registering that runtime type again throws.
-        ''' </remarks>
-        ''' <exception cref="ArgumentNullException"><paramref name="instance"/> is <see langword="Nothing"/>.</exception>
-        ''' <exception cref="InvalidOperationException">That runtime type is already registered.</exception>
-        Public Function Forward(Of T As Class)(ByVal instance As T) As StuntBuilder
-            If instance Is Nothing Then
-                Throw New ArgumentNullException(NameOf(instance))
-            End If
-
-            Return AddForward(instance.GetType(), instance, Nothing)
-        End Function
-
-        ''' <summary>
-        ''' Forwards calls on each built stunt to the object returned by <paramref name="factory"/>.
-        ''' </summary>
-        ''' <remarks>
-        ''' The factory is keyed by <typeparamref name="T"/> and is not invoked while matching,
-        ''' so a factory must be typed as the concrete class (or an interface that already covers
-        ''' every build it should serve). It runs once per built stunt, on the first forwarded call.
-        ''' Reuse of the instance is decided entirely by the factory.
-        ''' </remarks>
-        ''' <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="Nothing"/>.</exception>
-        ''' <exception cref="InvalidOperationException"><typeparamref name="T"/> is already registered.</exception>
-        Public Function Forward(Of T As Class)(ByVal factory As Func(Of T)) As StuntBuilder
-            If factory Is Nothing Then
-                Throw New ArgumentNullException(NameOf(factory))
-            End If
-
-            Return AddForward(GetType(T), Nothing, Function() factory())
-        End Function
-
-        Private Function AddForward(ByVal type As Type, ByVal instance As Object, ByVal factory As Func(Of Object)) As StuntBuilder
-            If forwards.Exists(Function(registration) registration.Type.Equals(type)) Then
-                Throw New InvalidOperationException(type.ToString() & " is already registered.")
-            End If
-
-            forwards.Add(New ForwardRegistration(type, instance, factory))
-            Return Me
-        End Function
-
-        ''' <summary>
-        ''' Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
-        ''' on each built stunt to <paramref name="instance"/> when that build requests
-        ''' <typeparamref name="TContract"/> or a related interface.
-        ''' </summary>
-        ''' <remarks>
-        ''' Matched mixins run after the builder's <see cref="Behaviors"/>, in registration order,
-        ''' and before any target matched by <c>Forward</c>. When combined with <c>Forward</c>,
-        ''' <c>Forward</c> only requires assignability to the requested types not already covered
-        ''' by registered mixins. Registering the same contract interface twice throws.
-        ''' </remarks>
-        ''' <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
-        ''' <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
-        ''' <exception cref="ArgumentNullException"><paramref name="instance"/> is <see langword="Nothing"/>.</exception>
-        ''' <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
-        Public Function Mixin(Of TContract As Class)(ByVal instance As TContract) As StuntBuilder
-            If Not GetType(TContract).IsInterface Then
-                Throw New ArgumentException(GetType(TContract).ToString() & " must be an interface.")
-            End If
-            If instance Is Nothing Then
-                Throw New ArgumentNullException(NameOf(instance))
-            End If
-
-            Return AddMixin(GetType(TContract), Function() New MixinBehavior(Of TContract)(instance))
-        End Function
-
-        ''' <summary>
-        ''' Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
-        ''' on each built stunt to the object returned by <paramref name="factory"/>.
-        ''' </summary>
-        ''' <remarks>
-        ''' The factory is not invoked while matching and runs at most once per built stunt, on the
-        ''' first matching call. Matched mixins run after the builder's <see cref="Behaviors"/>,
-        ''' in registration order, and before any target matched by <c>Forward</c>.
-        ''' </remarks>
-        ''' <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
-        ''' <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
-        ''' <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="Nothing"/>.</exception>
-        ''' <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
-        Public Function Mixin(Of TContract As Class)(ByVal factory As Func(Of TContract)) As StuntBuilder
-            If Not GetType(TContract).IsInterface Then
-                Throw New ArgumentException(GetType(TContract).ToString() & " must be an interface.")
-            End If
-            If factory Is Nothing Then
-                Throw New ArgumentNullException(NameOf(factory))
-            End If
-
-            Return AddMixin(GetType(TContract), Function() New MixinBehavior(Of TContract)(Function() factory()))
-        End Function
-
-        Private Function AddMixin(ByVal contractType As Type, ByVal createBehavior As Func(Of IStuntBehavior)) As StuntBuilder
-            If mixins.Exists(Function(registration) registration.ContractType.Equals(contractType)) Then
-                Throw New InvalidOperationException(contractType.ToString() & " is already registered.")
-            End If
-
-            mixins.Add(New MixinRegistration(contractType, createBehavior))
-            Return Me
-        End Function
-
-        Private Function Create(Of T)(ByVal constructorArgs As Object(), ParamArray interfaces As Type()) As T
-            ' The pipeline factory only sees the generated stunt class, so the requested
-            ' interfaces have to be matched here, before that class is constructed.
-            Dim behaviors As New List(Of IStuntBehavior)(behaviorList)
-            Dim matchedMixins = MatchMixins(GetType(T), interfaces)
-            For Each mixinRegistration In matchedMixins
-                behaviors.Add(mixinRegistration.CreateBehavior())
-            Next
-
-            Dim registration = MatchForward(GetType(T), interfaces, matchedMixins)
-            If registration IsNot Nothing Then
-                behaviors.Add(registration.CreateBehavior())
-            End If
-
-            ' Capture the current factory first: the ambient scope below hides it, and stunts other
-            ' than the requested one still get their pipeline from it.
-            Dim fallback = BehaviorPipelineFactory.Default
-            Using BehaviorPipelineFactory.UseAmbient(New BuilderPipelineFactory(behaviors, GetType(T), interfaces, fallback))
-                Return Stunt.Create(Of T)(constructorArgs, interfaces)
-            End Using
-        End Function
-
-        Private Function MatchMixins(ByVal primary As Type, ByVal interfaces As Type()) As List(Of MixinRegistration)
-            Dim matched As New List(Of MixinRegistration)()
-            For Each candidate In mixins
-                If AppliesToBuild(candidate.ContractType, primary, interfaces) Then
-                    matched.Add(candidate)
-                End If
-            Next
-
-            Return matched
-        End Function
-
-        Private Shared Function AppliesToBuild(ByVal contractType As Type, ByVal primary As Type, ByVal interfaces As Type()) As Boolean
-            If (primary.IsInterface AndAlso primary.IsAssignableFrom(contractType)) OrElse contractType.IsAssignableFrom(primary) Then
-                Return True
-            End If
-
-            For Each iface In interfaces
-                If (iface.IsInterface AndAlso iface.IsAssignableFrom(contractType)) OrElse contractType.IsAssignableFrom(iface) Then
-                    Return True
-                End If
-            Next
-
-            Return False
-        End Function
-
-        Private Shared Function IsCoveredByMixins(ByVal requested As Type, ByVal matchedMixins As List(Of MixinRegistration)) As Boolean
-            If Not requested.IsInterface Then
-                Return False
-            End If
-
-            For Each registration In matchedMixins
-                If requested.IsAssignableFrom(registration.ContractType) Then
-                    Return True
-                End If
-            Next
-
-            Return False
-        End Function
-
-        Private Function MatchForward(ByVal primary As Type, ByVal interfaces As Type(), ByVal matchedMixins As List(Of MixinRegistration)) As ForwardRegistration
-            If forwards.Count = 0 Then
-                Return Nothing
-            End If
-
-            Dim uncovered As List(Of Type) = Nothing
-            If matchedMixins.Count > 0 Then
-                uncovered = New List(Of Type)()
-                If Not IsCoveredByMixins(primary, matchedMixins) Then
-                    uncovered.Add(primary)
-                End If
-
-                For Each iface In interfaces
-                    If Not IsCoveredByMixins(iface, matchedMixins) Then
-                        uncovered.Add(iface)
-                    End If
-                Next
-
-                If uncovered.Count = 0 Then
-                    Return Nothing
-                End If
-            End If
-
-            Dim found As ForwardRegistration = Nothing
-            For Each candidate In forwards
-                Dim matches As Boolean
-                If uncovered Is Nothing Then
-                    matches = Stunt.AssignableToAll(candidate.Type, primary, interfaces)
-                Else
-                    matches = AssignableToAll(candidate.Type, uncovered)
-                End If
-
-                If Not matches Then
-                    Continue For
-                End If
-
-                If found IsNot Nothing Then
-                    Throw New AmbiguousMatchException(found.Type.ToString() & " and " & candidate.Type.ToString() & " both match the requested stunt.")
-                End If
-
-                found = candidate
-            Next
-
-            Return found
-        End Function
-
-        Private Shared Function AssignableToAll(ByVal candidate As Type, ByVal types As List(Of Type)) As Boolean
-            For Each requested In types
-                If Not requested.IsAssignableFrom(candidate) Then
-                    Return False
-                End If
-            Next
-
-            Return True
-        End Function
+    Partial Friend Module StuntBuilderExtensions
 
         ''' <summary>
         ''' Creates a stunt that inherits or implements the type <typeparamref name="T"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs)
+        Public Function Build(Of T)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs))
         End Function
 
         ''' <summary>
@@ -483,31 +37,34 @@ Namespace Global.Stunts
         ''' so this overload is also a candidate for a single constructor argument of type 
         ''' <typeparamref name="T"/>, which behaves identically.
         ''' </remarks>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T)(ByVal implementation As T) As T
+        Public Function Build(Of T)(ByVal builder As StuntBuilder, ByVal implementation As T) As T
             If implementation Is Nothing Then
                 Throw New ArgumentNullException(NameOf(implementation))
             End If
 
-            Return Create(Of T)(New Object() {implementation})
+            Return builder.Create(Function() Stunt.Create(Of T)(New Object() {implementation}))
         End Function
 
         ''' <summary>
         ''' Creates a stunt that inherits or implements <typeparamref name="T"/> and 
         ''' additionally implements <typeparamref name="T1"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1))
+        Public Function Build(Of T, T1)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1)), GetType(T1))
         End Function
 
         ''' <summary>
         ''' Creates a stunt that inherits or implements <typeparamref name="T"/> and 
         ''' additionally implements <typeparamref name="T1"/> and <typeparamref name="T2"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1, T2)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2))
+        Public Function Build(Of T, T1, T2)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1), GetType(T2)), GetType(T1), GetType(T2))
         End Function
 
         ''' <summary>
@@ -515,9 +72,10 @@ Namespace Global.Stunts
         ''' additionally implements <typeparamref name="T1"/>, <typeparamref name="T2"/> and 
         ''' <typeparamref name="T3"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1, T2, T3)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3))
+        Public Function Build(Of T, T1, T2, T3)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3)), GetType(T1), GetType(T2), GetType(T3))
         End Function
 
         ''' <summary>
@@ -525,9 +83,10 @@ Namespace Global.Stunts
         ''' additionally implements <typeparamref name="T1"/>, <typeparamref name="T2"/>, 
         ''' <typeparamref name="T3"/> and <typeparamref name="T4"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1, T2, T3, T4)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4))
+        Public Function Build(Of T, T1, T2, T3, T4)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4)), GetType(T1), GetType(T2), GetType(T3), GetType(T4))
         End Function
 
         ''' <summary>
@@ -535,9 +94,10 @@ Namespace Global.Stunts
         ''' additionally implements <typeparamref name="T1"/>, <typeparamref name="T2"/>, 
         ''' <typeparamref name="T3"/>, <typeparamref name="T4"/> and <typeparamref name="T5"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1, T2, T3, T4, T5)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5))
+        Public Function Build(Of T, T1, T2, T3, T4, T5)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5))
         End Function
 
         ''' <summary>
@@ -546,9 +106,10 @@ Namespace Global.Stunts
         ''' <typeparamref name="T3"/>, <typeparamref name="T4"/>, <typeparamref name="T5"/> 
         ''' and <typeparamref name="T6"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1, T2, T3, T4, T5, T6)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6))
+        Public Function Build(Of T, T1, T2, T3, T4, T5, T6)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6))
         End Function
 
         ''' <summary>
@@ -557,9 +118,10 @@ Namespace Global.Stunts
         ''' <typeparamref name="T3"/>, <typeparamref name="T4"/>, <typeparamref name="T5"/> 
         ''' <typeparamref name="T6"/> and <typeparamref name="T7"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1, T2, T3, T4, T5, T6, T7)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7))
+        Public Function Build(Of T, T1, T2, T3, T4, T5, T6, T7)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7))
         End Function
 
         ''' <summary>
@@ -568,81 +130,13 @@ Namespace Global.Stunts
         ''' <typeparamref name="T3"/>, <typeparamref name="T4"/>, <typeparamref name="T5"/> 
         ''' <typeparamref name="T6"/>, <typeparamref name="T7"/> and <typeparamref name="T8"/>.
         ''' </summary>
+        <Extension>
         <StuntGenerator>
-        Public Function Build(Of T, T1, T2, T3, T4, T5, T6, T7, T8)(ParamArray constructorArgs As Object()) As T
-            Return Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7), GetType(T8))
+        Public Function Build(Of T, T1, T2, T3, T4, T5, T6, T7, T8)(ByVal builder As StuntBuilder, ParamArray constructorArgs As Object()) As T
+            Return builder.Create(Function() Stunt.Create(Of T)(constructorArgs, GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7), GetType(T8)), GetType(T1), GetType(T2), GetType(T3), GetType(T4), GetType(T5), GetType(T6), GetType(T7), GetType(T8))
         End Function
 
-        Private NotInheritable Class MixinRegistration
-            Private ReadOnly createBehaviorCallback As Func(Of IStuntBehavior)
-
-            Public Sub New(ByVal contractType As Type, ByVal createBehavior As Func(Of IStuntBehavior))
-                Me.ContractType = contractType
-                createBehaviorCallback = createBehavior
-            End Sub
-
-            Public ReadOnly Property ContractType As Type
-
-            Public Function CreateBehavior() As IStuntBehavior
-                Return createBehaviorCallback()
-            End Function
-        End Class
-
-        Private NotInheritable Class ForwardRegistration
-            Private ReadOnly instance As Object
-            Private ReadOnly factory As Func(Of Object)
-
-            Public Sub New(ByVal type As Type, ByVal instance As Object, ByVal factory As Func(Of Object))
-                Me.Type = type
-                Me.instance = instance
-                Me.factory = factory
-            End Sub
-
-            Public ReadOnly Property Type As Type
-
-            Public Function CreateBehavior() As IStuntBehavior
-                If instance IsNot Nothing Then
-                    Return New TargetBehavior(instance)
-                End If
-
-                If factory Is Nothing Then
-                    Throw New InvalidOperationException(Type.ToString() & " has no target.")
-                End If
-
-                Return New TargetBehavior(factory)
-            End Function
-        End Class
-
-        Private Class BuilderPipelineFactory
-            Implements IBehaviorPipelineFactory
-
-            Private ReadOnly behaviors As IEnumerable(Of IStuntBehavior)
-            Private ReadOnly primary As Type
-            Private ReadOnly interfaces As Type()
-            Private ReadOnly fallback As IBehaviorPipelineFactory
-            Private consumed As Integer
-
-            Public Sub New(ByVal behaviors As IEnumerable(Of IStuntBehavior), ByVal primary As Type, ByVal interfaces As Type(), ByVal fallback As IBehaviorPipelineFactory)
-                Me.behaviors = behaviors
-                Me.primary = primary
-                Me.interfaces = interfaces
-                Me.fallback = fallback
-            End Sub
-
-            ' Seeds the requested stunt once. Any other stunt created meanwhile (by a base constructor or a
-            ' behavior factory) gets its pipeline from the factory current before this one.
-            ' The pipeline copies the behaviors, so later builder changes don't affect created stunts.
-            ' Behavior factories and ICloneable behaviors are materialized into per-pipeline instances.
-            Public Function CreatePipeline(Of TStunt)() As BehaviorPipeline Implements IBehaviorPipelineFactory.CreatePipeline
-                If Not Stunt.IsRequested(GetType(TStunt), primary, interfaces) OrElse
-                    Interlocked.Exchange(consumed, 1) <> 0 Then
-                    Return fallback.CreatePipeline(Of TStunt)()
-                End If
-
-                Return New BehaviorPipeline(BehaviorPipeline.Materialize(behaviors))
-            End Function
-        End Class
-    End Class
+    End Module
 
     ''' <summary>
     ''' Instantiates stunts for the specified types.
@@ -654,27 +148,6 @@ Namespace Global.Stunts
         ' static constructor that registers the factory of this assembly.
         Friend Shared Function Create(Of T)(ByVal constructorArgs As Object(), ParamArray interfaces As Type()) As T
             Return DirectCast(StuntFactory.GetFactory(GetType(Stunt).Assembly).CreateStunt(GetType(Stunt).Assembly, GetType(T), interfaces, constructorArgs), T)
-        End Function
-
-        ' Whether the candidate is assignable to the primary type and every additional interface.
-        Friend Shared Function AssignableToAll(ByVal candidate As Type, ByVal primary As Type, ByVal interfaces As Type()) As Boolean
-            If Not primary.IsAssignableFrom(candidate) Then
-                Return False
-            End If
-
-            For Each iface In interfaces
-                If Not iface.IsAssignableFrom(candidate) Then
-                    Return False
-                End If
-            Next
-
-            Return True
-        End Function
-
-        ' Whether a pipeline requested for the stunt type belongs to the stunt asked for. A delegate
-        ' stunt is the generated class the delegate binds, which implements none of the requested types.
-        Friend Shared Function IsRequested(ByVal candidate As Type, ByVal primary As Type, ByVal interfaces As Type()) As Boolean
-            Return GetType([Delegate]).IsAssignableFrom(primary) OrElse AssignableToAll(candidate, primary, interfaces)
         End Function
 
 #If NET5_0_OR_GREATER Then
