@@ -537,6 +537,59 @@ namespace Stunts.UnitTests
             Assert.IsType<FormatException>(thrown.Exception);
         }
 
+        // The awaitable completes on another thread while the adapter polls it, so over the iterations the
+        // completion lands between any two reads of its state.
+        [Theory]
+        [InlineData(42, false)]
+        [InlineData(42, true)]
+        [InlineData("value", false)]
+        [InlineData("value", true)]
+        public async Task KeepsTheValueOfAnAwaitableThatCompletesWhileItIsUnwrapped<T>(T expected, bool valueTask)
+        {
+            var adapter = AsyncRegistry.Require(valueTask ? typeof(ValueTask<T>) : typeof(Task<T>));
+
+            for (var i = 0; i < 5000; i++)
+            {
+                var source = new TaskCompletionSource<T>();
+                IMethodReturn returned = valueTask
+                    ? new TypedMethodReturn<ValueTask<T>>(null!, new ValueTask<T>(source.Task))
+                    : new TypedMethodReturn<Task<T>>(null!, source.Task);
+                UnwrappedOutcome failure = default;
+                UnwrapStatus status;
+                object? value;
+
+                var completing = Task.Run(() => source.SetResult(expected));
+                do
+                {
+                    status = adapter.TryUnwrapCompleted(returned, out value, ref failure);
+                }
+                while (status == UnwrapStatus.Pending);
+                await completing;
+
+                Assert.Equal(UnwrapStatus.Succeeded, status);
+                Assert.Equal(expected, value);
+            }
+
+            for (var i = 0; i < 5000; i++)
+            {
+                var source = new TaskCompletionSource<T>();
+                object awaitable = valueTask ? new ValueTask<T>(source.Task) : source.Task;
+                ValueTask<UnwrappedOutcome> unwrapping;
+
+                var completing = Task.Run(() => source.SetResult(expected));
+                do
+                {
+                    unwrapping = adapter.Unwrap(awaitable);
+                }
+                while (!unwrapping.IsCompleted);
+                await completing;
+
+                var outcome = await unwrapping;
+                Assert.Null(outcome.Error);
+                Assert.Equal(expected, outcome.Value);
+            }
+        }
+
         [Fact]
         public void NullArgumentsThrow()
         {

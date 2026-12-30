@@ -491,26 +491,25 @@ namespace Stunts
                 if (task == null)
                     return UnwrapStatus.NullAwaitable;
 
+                // The status is final only once the task is completed, so it is read after.
+                if (!task.IsCompleted)
+                    return UnwrapStatus.Pending;
+
                 if (task.Status == TaskStatus.RanToCompletion)
                     return UnwrapStatus.Succeeded;
 
-                if (task.IsCompleted)
-                {
-                    failure = UnwrapCompletedFailedOrCanceled(task);
-                    return UnwrapStatus.FailedOrCanceled;
-                }
-
-                return UnwrapStatus.Pending;
+                failure = UnwrapCompletedFailedOrCanceled(task);
+                return UnwrapStatus.FailedOrCanceled;
             }
 
             public override ValueTask<UnwrappedOutcome> Unwrap(object instance)
             {
-                if (instance is Task task)
+                // The status is final only once the task is completed, so it is read after.
+                if (instance is Task { IsCompleted: true } task)
                 {
-                    if (task.Status == TaskStatus.RanToCompletion)
-                        return default;
-                    if (task.IsCompleted)
-                        return new ValueTask<UnwrappedOutcome>(UnwrapCompletedFailedOrCanceled(task));
+                    return task.Status == TaskStatus.RanToCompletion
+                        ? default
+                        : new ValueTask<UnwrappedOutcome>(UnwrapCompletedFailedOrCanceled(task));
                 }
 
                 return UnwrapTaskAsync(instance);
@@ -821,6 +820,13 @@ namespace Stunts
                     return UnwrapStatus.NullAwaitable;
                 }
 
+                // The status is final only once the task is completed, so it is read after.
+                if (!task.IsCompleted)
+                {
+                    value = null;
+                    return UnwrapStatus.Pending;
+                }
+
                 if (task.Status == TaskStatus.RanToCompletion)
                 {
                     value = Boxed.Box(task.Result);
@@ -828,23 +834,18 @@ namespace Stunts
                 }
 
                 value = null;
-                if (task.IsCompleted)
-                {
-                    failure = UnwrapCompletedFailedOrCanceled(task);
-                    return UnwrapStatus.FailedOrCanceled;
-                }
-
-                return UnwrapStatus.Pending;
+                failure = UnwrapCompletedFailedOrCanceled(task);
+                return UnwrapStatus.FailedOrCanceled;
             }
 
             public override ValueTask<UnwrappedOutcome> Unwrap(object instance)
             {
-                if (instance is Task<T> task)
+                // The status is final only once the task is completed, so it is read after.
+                if (instance is Task<T> { IsCompleted: true } task)
                 {
-                    if (task.Status == TaskStatus.RanToCompletion)
-                        return new ValueTask<UnwrappedOutcome>(new UnwrappedOutcome(Boxed.Box(task.Result), null, false, default));
-                    if (task.IsCompleted)
-                        return new ValueTask<UnwrappedOutcome>(UnwrapCompletedFailedOrCanceled(task));
+                    return new ValueTask<UnwrappedOutcome>(task.Status == TaskStatus.RanToCompletion
+                        ? new UnwrappedOutcome(Boxed.Box(task.Result), null, false, default)
+                        : UnwrapCompletedFailedOrCanceled(task));
                 }
 
                 return UnwrapTaskOfAsync<T>(instance);
