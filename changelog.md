@@ -1,5 +1,19 @@
 # Changelog
 
+## [v1.0.0-rc.12](https://github.com/devlooped/stunts/tree/v1.0.0-rc.12) (2026-12-30)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.11...v1.0.0-rc.12)
+
+:sparkles: Implemented enhancements:
+
+- Give the package's Compile items the metadata of contentFiles [\#494](https://github.com/devlooped/stunts/pull/494) (@kzu)
+- Compile the Stunt class in every project that gets Stunts [\#492](https://github.com/devlooped/stunts/pull/492) (@kzu)
+
+:bug: Fixed bugs:
+
+- Keep the value of a task that completes while it is unwrapped [\#495](https://github.com/devlooped/stunts/pull/495) (@kzu)
+- Fall back to run-time stunts for unregistered compile-time ones [\#493](https://github.com/devlooped/stunts/pull/493) (@kzu)
+
 ## [v1.0.0-rc.11](https://github.com/devlooped/stunts/tree/v1.0.0-rc.11) (2026-12-30)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.10...v1.0.0-rc.11)
@@ -76,8 +90,6 @@
 
 :twisted_rightwards_arrows: Merged:
 
-- docs: Exclude EditorBrowsable\(Never\) members from the API reference [\#467](https://github.com/devlooped/stunts/pull/467) (@kzu)
-- docs: Exclude EditorBrowsable\(Never\) types from the API reference [\#466](https://github.com/devlooped/stunts/pull/466) (@kzu)
 - Isolate StuntCache tests that mutate shared state [\#465](https://github.com/devlooped/stunts/pull/465) (@kzu)
 
 ## [v1.0.0-rc.4](https://github.com/devlooped/stunts/tree/v1.0.0-rc.4) (2026-12-22)
@@ -91,10 +103,6 @@
 - Extend compact dispatch to class proxies and ref/out members [\#461](https://github.com/devlooped/stunts/pull/461) (@kzu)
 - Add compact invocation layout and typed interface dispatch [\#460](https://github.com/devlooped/stunts/pull/460) (@kzu)
 - Add direct target/mixin routing and pipeline snapshot fast paths [\#459](https://github.com/devlooped/stunts/pull/459) (@kzu)
-
-:twisted_rightwards_arrows: Merged:
-
-- Add large-scale benchmarks vs Castle.DynamicProxy and guide page [\#457](https://github.com/devlooped/stunts/pull/457) (@kzu)
 
 ## [v1.0.0-rc.3](https://github.com/devlooped/stunts/tree/v1.0.0-rc.3) (2026-12-21)
 
@@ -165,11 +173,8 @@
 
 :twisted_rightwards_arrows: Merged:
 
-- Show scoping, async, streams, mixins and DI on the site home page [\#448](https://github.com/devlooped/stunts/pull/448) (@kzu)
 - Expand Native AOT acceptance coverage for 1.0 behaviors [\#447](https://github.com/devlooped/stunts/pull/447) (@kzu)
-- Make the docs read as written once after the 1.x feature slices [\#446](https://github.com/devlooped/stunts/pull/446) (@kzu)
 - Avoid CS8619 in generated AOT Task\<T\> default registrations [\#437](https://github.com/devlooped/stunts/pull/437) (@kzu)
-- Document 1.0 compatibility promise, migration guide, and runtime contracts [\#436](https://github.com/devlooped/stunts/pull/436) (@kzu)
 - Stop packing and publishing ManualStunts [\#403](https://github.com/devlooped/stunts/pull/403) (@kzu)
 - Bump files with dotnet-file sync [\#400](https://github.com/devlooped/stunts/pull/400) (@kzu)
 
@@ -182,10 +187,6 @@
 - Avoid method-body binding in StuntDiscovery for static generator calls [\#402](https://github.com/devlooped/stunts/pull/402) (@kzu)
 - Allow DirectStuntEmitter with post-emit SyntaxOnlyProcessor fixups [\#401](https://github.com/devlooped/stunts/pull/401) (@kzu)
 - Speed up source generator 10x+ across large and P2P solutions [\#399](https://github.com/devlooped/stunts/pull/399) (@kzu)
-
-:twisted_rightwards_arrows: Merged:
-
-- Explain who the generator package is for and what it does for them [\#397](https://github.com/devlooped/stunts/pull/397) (@kzu)
 
 ## [v1.0.0-beta.9](https://github.com/devlooped/stunts/tree/v1.0.0-beta.9) (2026-12-03)
 
@@ -225,7 +226,6 @@
 
 - Skip the three synced files the audit removed [\#387](https://github.com/devlooped/stunts/pull/387) (@kzu)
 - Track the public API and the analyzer releases, and gate the publish [\#385](https://github.com/devlooped/stunts/pull/385) (@kzu)
-- Document the 1.0 compatibility promise and fix the samples that fail [\#384](https://github.com/devlooped/stunts/pull/384) (@kzu)
 - Remove the strong name and fix the package set before 1.0 [\#379](https://github.com/devlooped/stunts/pull/379) (@kzu)
 
 ## [v1.0.0-beta.6](https://github.com/devlooped/stunts/tree/v1.0.0-beta.6) (2026-11-29)
@@ -244,7 +244,6 @@
 
 :twisted_rightwards_arrows: Merged:
 
-- Update documentation, diagnostic help links, and AGENTS.md [\#377](https://github.com/devlooped/stunts/pull/377) (@kzu)
 - Phase 4: Test coverage, build hygiene, and CI/CD hardening [\#368](https://github.com/devlooped/stunts/pull/368) (@kzu)
 
 ## [v1.0.0-beta.5](https://github.com/devlooped/stunts/tree/v1.0.0-beta.5) (2026-11-29)
@@ -264,11 +263,6 @@
 - Fix delegate stunts with ref returns, nullable values, long signatures or keyword parameter names [\#362](https://github.com/devlooped/stunts/pull/362) (@kzu)
 - Let two generators built on StuntGenerator run on one compilation [\#359](https://github.com/devlooped/stunts/pull/359) (@kzu)
 - Emit SignatureRef.cs only when the language version supports allows ref struct [\#355](https://github.com/devlooped/stunts/pull/355) (@kzu)
-
-:twisted_rightwards_arrows: Merged:
-
-- Document building a generator on Stunts.CompiledProxy [\#357](https://github.com/devlooped/stunts/pull/357) (@kzu)
-- Replace the docfx and Jekyll sites with a Lunet website [\#353](https://github.com/devlooped/stunts/pull/353) (@kzu)
 
 ## [v1.0.0-beta.4](https://github.com/devlooped/stunts/tree/v1.0.0-beta.4) (2026-11-17)
 
@@ -331,7 +325,6 @@
 :twisted_rightwards_arrows: Merged:
 
 - Publish to nuget.org with trusted publishing [\#348](https://github.com/devlooped/stunts/pull/348) (@kzu)
-- Add a per-stunt memoize sample and fix the samples build [\#347](https://github.com/devlooped/stunts/pull/347) (@kzu)
 - Cache syntax-only processors from other assemblies, verified by ST022 [\#345](https://github.com/devlooped/stunts/pull/345) (@kzu)
 - Bump files with dotnet-file sync [\#315](https://github.com/devlooped/stunts/pull/315) (@kzu)
 - Bump files with dotnet-file sync [\#302](https://github.com/devlooped/stunts/pull/302) (@kzu)
@@ -342,12 +335,9 @@
 - Run the OS build matrix only for publish and release [\#261](https://github.com/devlooped/stunts/pull/261) (@kzu)
 - Document agent skill tracker, labels, and domain docs [\#260](https://github.com/devlooped/stunts/pull/260) (@kzu)
 - Rename leftover stunt shape terms to definitions [\#259](https://github.com/devlooped/stunts/pull/259) (@kzu)
-- Improve pipeline factory docs [\#251](https://github.com/devlooped/stunts/pull/251) (@kzu)
-- Showcase Stunts features with progressive C\# examples [\#250](https://github.com/devlooped/stunts/pull/250) (@kzu)
 - Name generated implementation lambda parameters clearly [\#247](https://github.com/devlooped/stunts/pull/247) (@kzu)
 - Bump files with dotnet-file sync [\#243](https://github.com/devlooped/stunts/pull/243) (@kzu)
 - Emit scenario generated sources to obj for inspection [\#233](https://github.com/devlooped/stunts/pull/233) (@kzu)
-- Showcase support for default interface implementation [\#232](https://github.com/devlooped/stunts/pull/232) (@kzu)
 
 ## [v1.0.0-beta.3](https://github.com/devlooped/stunts/tree/v1.0.0-beta.3) (2026-09-29)
 
@@ -360,10 +350,6 @@
 ## [v1.0.0-beta.2](https://github.com/devlooped/stunts/tree/v1.0.0-beta.2) (2026-09-28)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-beta.1...v1.0.0-beta.2)
-
-:twisted_rightwards_arrows: Merged:
-
-- Stop inlining expanded content in package readmes [\#228](https://github.com/devlooped/stunts/pull/228) (@kzu)
 
 ## [v1.0.0-beta.1](https://github.com/devlooped/stunts/tree/v1.0.0-beta.1) (2026-09-28)
 
@@ -394,10 +380,8 @@
 :twisted_rightwards_arrows: Merged:
 
 - Drop the trailing newline in src/nuget.config [\#223](https://github.com/devlooped/stunts/pull/223) (@kzu)
-- Point the Ipsum comment at the devlooped/catbag source [\#222](https://github.com/devlooped/stunts/pull/222) (@kzu)
 - Retarget unit tests at net10.0 [\#221](https://github.com/devlooped/stunts/pull/221) (@kzu)
 - Drop the duplicate Solution Items folder from the solution [\#220](https://github.com/devlooped/stunts/pull/220) (@kzu)
-- Replace the alien mark with the purple helmet [\#217](https://github.com/devlooped/stunts/pull/217) (@kzu)
 - Clear NuGet, Roslyn, and xUnit warnings [\#212](https://github.com/devlooped/stunts/pull/212) (@kzu)
 - Bump to latest version of 3.10 pre-release [\#149](https://github.com/devlooped/stunts/pull/149) (@kzu)
 - Bump files with dotnet-file sync [\#140](https://github.com/devlooped/stunts/pull/140) (@kzu)
