@@ -76,7 +76,7 @@ namespace Stunts.CodeAnalysis
         /// <summary>Metadata name of the attribute that describes a stunt definition.</summary>
         public const string DefinitionAttributeName = "Stunts.StuntDefinitionAttribute";
 
-        readonly ConcurrentDictionary<IMethodSymbol, bool> isGenerator = new(SymbolEqualityComparer.Default);
+        readonly ConcurrentDictionary<ISymbol, bool> isGenerator = new(SymbolEqualityComparer.Default);
         readonly ConcurrentDictionary<IMethodSymbol, StuntClosureResult> results = new(SymbolEqualityComparer.Default);
         readonly ConcurrentDictionary<SyntaxTree, SemanticModel> models = new();
         readonly ConcurrentDictionary<IAssemblySymbol, ILookup<string, IMethodSymbol>> metadata = new(SymbolEqualityComparer.Default);
@@ -150,8 +150,15 @@ namespace Stunts.CodeAnalysis
 
         /// <summary>Whether the method is annotated with the <see cref="GeneratorAttribute"/>.</summary>
         public bool IsGenerator(IMethodSymbol method)
-            => isGenerator.GetOrAdd(method.OriginalDefinition,
-                definition => definition.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, GeneratorAttribute)));
+            => HasGeneratorAttribute(method.OriginalDefinition);
+
+        /// <summary>Whether the type is annotated with the <see cref="GeneratorAttribute"/>.</summary>
+        public bool IsGenerator(INamedTypeSymbol type)
+            => HasGeneratorAttribute(type.OriginalDefinition);
+
+        bool HasGeneratorAttribute(ISymbol definition)
+            => isGenerator.GetOrAdd(definition,
+                symbol => symbol.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, GeneratorAttribute)));
 
         /// <summary>
         /// Gets the stunt types created by an invocation of a generator method with 

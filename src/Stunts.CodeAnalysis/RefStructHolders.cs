@@ -26,9 +26,16 @@ namespace Stunts
         public static bool SupportedByLanguage(ParseOptions parseOptions)
             => LanguageVersion(parseOptions) >= AllowsRefStruct;
 
-        /// <summary>The compilation sees <c>Stunts.StructRef&lt;T&gt;</c>, so it targets .NET 9 or later.</summary>
+        /// <summary>
+        /// The compilation targets a runtime with by-ref-like generics (.NET 9 or later) and sees
+        /// <c>Stunts.StructRef&lt;T&gt;</c>, <c>Stunts.SpanRef&lt;T&gt;</c> and
+        /// <c>Stunts.ReadOnlySpanRef&lt;T&gt;</c>.
+        /// </summary>
         public static bool Referenced(Compilation compilation)
-            => compilation.GetTypeByMetadataName("Stunts.StructRef`1") is not null;
+            => compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics) &&
+               compilation.GetTypeByMetadataName("Stunts.StructRef`1") is not null &&
+               compilation.GetTypeByMetadataName("Stunts.SpanRef`1") is not null &&
+               compilation.GetTypeByMetadataName("Stunts.ReadOnlySpanRef`1") is not null;
 
         // The effective C# version, as the number of its LanguageVersion value. This assembly
         // cannot reference the C# compiler assembly (RS1038), so the property of
