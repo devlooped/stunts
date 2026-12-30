@@ -77,6 +77,11 @@ namespace Stunts
         internal Compilation? MetadataScaffold { get; init; }
 
         /// <summary>
+        /// Whether the generated types get the <see cref="EmbeddedAttribute"/>.
+        /// </summary>
+        internal bool EmbedStunts { get; init; }
+
+        /// <summary>
         /// Instance-scoped profiler for the current generation run, when profiling is enabled.
         /// </summary>
         internal GenProfile? Profile { get; init; }

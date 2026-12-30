@@ -119,6 +119,7 @@ namespace Stunts
                 .Append(compilation.Options.MetadataImportOptions).Append('|')
                 .Append((compilation.Options as CSharpCompilationOptions)?.AllowUnsafe).Append('|')
                 .Append(pretty).Append('|')
+                .Append(context.EmbedStunts).Append('|')
                 .Append(compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly?.Identity.GetDisplayName()).Append('|');
 
             return builder.ToString();

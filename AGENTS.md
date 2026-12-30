@@ -592,7 +592,7 @@ packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.Com
 
 The `Stunts` package has `lib` (`netstandard2.0`, `net8.0` and `net9.0`), `analyzers/dotnet`, `tools/5.0`,
 `build/netstandard2.0` (`Stunts.props`, `Stunts.targets`, `Stunts.Version.props`,
-`Stunt.StaticFactory.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
+`Stunt.StaticFactory.cs`, `Stunt.Embedded.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
 `Stunt.vb`, see "The Stunt API and transitive consumers"), `contentFiles` for `Stunt.cs` and
 `Stunt.vb`, and `skills/stunts` (`skills/stunts/SKILL.md` and `references/` at the repo root,
 packed via NuGetizer's `<PackageSkill>` and directly installable from the repo via `npx skills`). NuGet imports `buildTransitive` for direct references too when the package has it. NuGetizer packs every `None` item of
@@ -642,6 +642,9 @@ DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi
 - `Stunt.cs` and `Stunt.vb` come from the `contentFiles` of a direct `Stunts` reference, which do
   not flow. With `Stunts.DynamicProxy` alone, `Stunts.targets` compiles the copy next to it in
   `buildTransitive`, so the one-package install works.
+- `Stunt.Embedded.cs` marks the three partial classes `[Embedded]` and declares the attribute, unless
+  `EmbeddedStunts` is `false` or MSBuild is older than 17.13, whose compiler rejects the declaration
+  (`CS8336`). It is a file of its own so `Stunt.cs` also compiles where the attribute cannot.
 - `ST028`: the content files need C# 8. The C# targets of the SDK set `LangVersion` from the target
   framework when the project does not (7.3 for .NET Framework and `netstandard2.0`) and pass it to
   the compiler, so `CheckStuntsLangVersion` reports a version below 8 before `CS8370` would. The
@@ -652,9 +655,24 @@ DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi
 without the SDK. `src/Acceptance` covers them from the packed packages: `Transitive` (C#),
 `Transitive.Basic` and `Transitive.FSharp` reference `Library` (multi-targeted, with a generic
 wrapper the C# project closes) with `ST011` as an error, and `DynamicOnly` and `Dynamic.Basic`
-reference `Stunts.DynamicProxy` alone. A library and its test project that both reference Stunts
-can get `CS0436` for the content types and stunts both generate when the test project has
-friend access. The compiler picks the types of the test project.
+reference `Stunts.DynamicProxy` alone. `Library.Tests` references both `Library` and Stunts, with
+warnings as errors, for the conflicts described in "Embedded types".
+
+### Embedded types
+
+A library and its tests that stunt the same type would get `CS0436`, through friend access to the
+stunts and the `Stunt` classes, or without it for the public `DefaultIFoo` helpers. The C# compiler
+ignores the types of another assembly marked `[Microsoft.CodeAnalysis.Embedded]`, so the package marks
+its classes (`Stunt.Embedded.cs`) and both emitters mark what they generate at the top level: stunts and
+`DefaultIFoo`. Stunts nested in a type of the project are not marked, nor `StuntDefinitions`, which
+other assemblies read. `EmbeddedStunts=false` turns all of it off, in every `StuntGenerator`, for
+projects that use the generated stunts of another one. `ProcessorContext.EmbedStunts` carries it, and
+the generation cache key includes it.
+
+`EmbeddedAttribute.Declare` (`src/Stunts.CompiledProxy`) adds the attribute only when the compilation has
+none, for projects without the `Stunt` API. Generators cannot see each other's output, so every
+declaration is partial and has no attributes: Moq's has the `AttributeUsage`, and a second one is `CS0579`.
+`EmbeddedStuntsTests` covers it, and `Transitive` and `DependencyInjection` from the packages.
 
 ### Project internals
 
@@ -1014,7 +1032,7 @@ for 30 days, temporary files older than 1 day, other versions' folders not writt
 compaction when more than 64 `.spack` files accumulate in a version directory.
 
 `StuntFingerprint` keys hash the compilation-wide inputs processors read (generator
-configuration, each processor's `IConfiguredSyntaxProcessor.Configuration` (such as the
+configuration, `EmbeddedStunts`, each processor's `IConfiguredSyntaxProcessor.Configuration` (such as the
 `DefaultImports` namespaces), language version, nullable,
 unsafe and metadata import options, pretty-printing, the corlib
 identity, and the accessibility of the optional attributes the generated code uses, looked up

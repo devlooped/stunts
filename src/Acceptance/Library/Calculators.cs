@@ -16,6 +16,14 @@ namespace Library
         public static ICalculator Create()
             => Stunt.For<ICalculator>().AddBehavior(new DefaultValueBehavior()).ToObject();
 
+        // Closed by the C# projects that reference the library too, so they generate the same stunts.
+        public static IDictionary<string, int> CreateLookup(int count)
+        {
+            var lookup = Lookup<int>();
+            lookup.Add("count", count);
+            return lookup;
+        }
+
         // A generic wrapper: the C# projects that call it generate the stunts it closes.
         [StuntGenerator]
         public static IDictionary<string, T> Lookup<T>()

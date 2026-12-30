@@ -111,7 +111,7 @@ namespace Stunts.UnitTests
                 var dynamicDir = Path.Combine(tempDir, "dynamic", "buildTransitive", "netstandard2.0");
                 Directory.CreateDirectory(stuntsDir);
                 Directory.CreateDirectory(dynamicDir);
-                foreach (var file in new[] { "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.StaticFactory.cs" })
+                foreach (var file in new[] { "Stunts.targets", "Stunt.cs", "Stunt.vb", "Stunt.StaticFactory.cs", "Stunt.Embedded.cs" })
                     File.Copy(Path.Combine(packageDir, file), Path.Combine(stuntsDir, file));
                 foreach (var file in new[] { "Stunts.DynamicProxy.targets", "Stunt.DynamicFactory.cs", "Stunt.DynamicFactory.vb" })
                     File.Copy(Path.Combine(dynamicProxyDir, file), Path.Combine(dynamicDir, file));
@@ -132,6 +132,7 @@ namespace Stunts.UnitTests
                       <Import Project="{Path.Combine(dynamicDir, "Stunts.DynamicProxy.targets")}" />
                       <Target Name="CoreCompile">
                         <Message Importance="high" Text="Compiled: @(Compile->'%(Filename)%(Extension)', ',')." />
+                        <Message Importance="high" Text="Visible: @(CompilerVisibleProperty, ',')." />
                       </Target>
                     </Project>
                     """);
@@ -172,14 +173,19 @@ namespace Stunts.UnitTests
 
                 // The Stunt class compiles only for the projects that reference Stunts or Stunts.DynamicProxy.
                 // SkipCompilerExecution skips ResolveCompileTimeStunts, which reports ST024 in this layout.
-                Assert.Contains("Compiled: Stunt.StaticFactory.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
+                Assert.Contains("Compiled: Stunt.StaticFactory.cs,Stunt.Embedded.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
                 Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
                 Assert.Contains("Compiled: .", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "false")).Output);
-                Assert.Contains("Compiled: Stunt.DynamicFactory.cs.", Build("CoreCompile", "Moq+Stunts", ("EnableCompileTimeStunts", "false")).Output);
-                Assert.Contains("Compiled: Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts+Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
+                Assert.Contains("Compiled: Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Moq+Stunts", ("EnableCompileTimeStunts", "false")).Output);
+                Assert.Contains("Compiled: Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts+Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
                 // Stunts.DynamicProxy alone also compiles the copy of Stunt.cs next to Stunts.targets.
-                Assert.Contains("Compiled: Stunt.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
+                Assert.Contains("Compiled: Stunt.cs,Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
                 Assert.Contains("Compiled: Stunt.vb,Stunt.DynamicFactory.vb.", Build("CoreCompile", "Stunts.DynamicProxy", ("Language", "VB"), ("EnableCompileTimeStunts", "false")).Output);
+
+                Assert.Contains("Compiled: Stunt.StaticFactory.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("EmbeddedStunts", "false")).Output);
+
+                // The generator of a library built on Stunts reads the same properties.
+                Assert.Matches(@"Visible: [^\r\n]*\bEmbeddedStunts\b", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
 
                 // ST014 when PublishAot=true and EnableCompileTimeStunts=false, also through another package.
                 var aotResult = Build("CheckNativeAotStunts", "Moq", ("PublishAot", "true"), ("EnableCompileTimeStunts", "false"));

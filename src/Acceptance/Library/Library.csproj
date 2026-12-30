@@ -12,6 +12,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Transitive opts out of the automatic access to internals and has this one. -->
+    <InternalsVisibleTo Include="Transitive" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Castle.Core" />
     <PackageReference Include="Stunts" />
   </ItemGroup>

@@ -37,6 +37,9 @@ namespace Stunts
             /// <summary><c>StuntsCacheDir</c>.</summary>
             public const string StuntsCacheDir = "build_property.StuntsCacheDir";
 
+            /// <summary><c>EmbeddedStunts</c>.</summary>
+            public const string EmbeddedStunts = "build_property.EmbeddedStunts";
+
             /// <summary><c>Debug</c> plus the generator name, such as <c>DebugStuntGenerator</c>.</summary>
             public static string Debug(string generator) => "build_property.Debug" + generator;
         }
@@ -53,8 +56,11 @@ namespace Stunts
 
         /// <summary><c>EnableCompileTimeStunts</c> was explicitly set to false (i.e. only run-time stunts are used).</summary>
         public static bool CompileTimeStuntsDisabled(AnalyzerConfigOptions options)
-            => options.TryGetValue(Name.EnableCompileTimeStunts, out var value) &&
-               string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
+            => IsFalse(options, Name.EnableCompileTimeStunts);
+
+        /// <summary>Generated stunts are private to their assembly, unless <c>EmbeddedStunts</c> is false.</summary>
+        public static bool EmbeddedStunts(AnalyzerConfigOptions options)
+            => !IsFalse(options, Name.EmbeddedStunts);
 
         /// <summary>Directory that contains analyzer dependencies.</summary>
         public static string? StuntsAnalyzerDir(AnalyzerConfigOptions options)
@@ -87,6 +93,10 @@ namespace Stunts
         static bool IsTrue(AnalyzerConfigOptions options, string name)
             => options.TryGetValue(name, out var value) &&
                string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+
+        static bool IsFalse(AnalyzerConfigOptions options, string name)
+            => options.TryGetValue(name, out var value) &&
+               string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
 
         static string? Text(AnalyzerConfigOptions options, string name)
             => options.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
