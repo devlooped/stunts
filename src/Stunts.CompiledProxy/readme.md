@@ -449,7 +449,7 @@ calls to its own `[StuntGenerator]` methods, and your generator for calls to you
 type have different names.
 
 Your proxies are marked `[Microsoft.CodeAnalysis.Embedded]` too, so a library and its tests can both
-generate them for the same type, unless the project sets the `EmbeddedStunts` property to `false`.
+generate them for the same type, unless the project sets the `EmbedStunts` property to `false`.
 The generator declares the attribute in projects that don't. If your package declares it as well,
 make it `sealed partial class EmbeddedAttribute : System.Attribute`, which merges with the others.
 

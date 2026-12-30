@@ -182,10 +182,10 @@ namespace Stunts.UnitTests
                 Assert.Contains("Compiled: Stunt.cs,Stunt.Embedded.cs,Stunt.DynamicFactory.cs.", Build("CoreCompile", "Stunts.DynamicProxy", ("EnableCompileTimeStunts", "false")).Output);
                 Assert.Contains("Compiled: Stunt.vb,Stunt.DynamicFactory.vb.", Build("CoreCompile", "Stunts.DynamicProxy", ("Language", "VB"), ("EnableCompileTimeStunts", "false")).Output);
 
-                Assert.Contains("Compiled: Stunt.StaticFactory.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("EmbeddedStunts", "false")).Output);
+                Assert.Contains("Compiled: Stunt.StaticFactory.cs.", Build("CoreCompile", "Stunts", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true"), ("EmbedStunts", "false")).Output);
 
                 // The generator of a library built on Stunts reads the same properties.
-                Assert.Matches(@"Visible: [^\r\n]*\bEmbeddedStunts\b", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
+                Assert.Matches(@"Visible: [^\r\n]*\bEmbedStunts\b", Build("CoreCompile", "Moq", ("EnableCompileTimeStunts", "true"), ("SkipCompilerExecution", "true")).Output);
 
                 // ST014 when PublishAot=true and EnableCompileTimeStunts=false, also through another package.
                 var aotResult = Build("CheckNativeAotStunts", "Moq", ("PublishAot", "true"), ("EnableCompileTimeStunts", "false"));

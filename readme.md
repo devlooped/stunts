@@ -410,7 +410,7 @@ code too and works with Native AOT. Set `StuntsProjectInternals` to `false` to o
 assemblies with [`StuntsAccessInternals`](docs/guide/generation.md#internal-types-and-members).
 
 A library and its tests can both use Stunts and stunt the same types: the generated stunts and the
-`Stunt` class are hidden from other projects. Set `EmbeddedStunts` to `false` in a project to
+`Stunt` class are hidden from other projects. Set `EmbedStunts` to `false` in a project to
 [use its generated stunts from another one](docs/guide/compatibility.md#generated-names).
 
 Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard

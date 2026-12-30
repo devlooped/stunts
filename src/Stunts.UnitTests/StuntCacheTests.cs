@@ -627,7 +627,7 @@ namespace Stunts.UnitTests
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public void DistinguishesEmbeddedStunts(bool syntaxPipeline)
+        public void DistinguishesEmbedStunts(bool syntaxPipeline)
         {
             const string source = """
                 using Stunts;
@@ -1192,7 +1192,7 @@ namespace Stunts.UnitTests
             if (emitCompilerGeneratedFiles.HasValue)
                 properties[BuildProperties.Name.EmitCompilerGeneratedFiles] = emitCompilerGeneratedFiles.Value ? "true" : "false";
             if (!embedded)
-                properties[BuildProperties.Name.EmbeddedStunts] = "false";
+                properties[BuildProperties.Name.EmbedStunts] = "false";
 
             var optionsProvider = new PropertiesProvider(EditorConfigOptionsProvider.Create(Directory.EnumerateFiles(
                 Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, ThisAssembly.Project.IntermediateOutputPath),
