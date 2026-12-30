@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.0.0-rc.11](https://github.com/devlooped/stunts/tree/v1.0.0-rc.11) (2026-12-30)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.10...v1.0.0-rc.11)
+
+:twisted_rightwards_arrows: Merged:
+
+- Rename EmbeddedStunts to EmbedStunts [\#491](https://github.com/devlooped/stunts/pull/491) (@kzu)
+- Mark generated stunts and the Stunt classes as embedded [\#490](https://github.com/devlooped/stunts/pull/490) (@kzu)
+- Pass a replaced holder to base in held property setters [\#489](https://github.com/devlooped/stunts/pull/489) (@kzu)
+
 ## [v1.0.0-rc.10](https://github.com/devlooped/stunts/tree/v1.0.0-rc.10) (2026-12-30)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.9...v1.0.0-rc.10)
