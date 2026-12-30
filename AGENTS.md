@@ -4,10 +4,10 @@
 
 When submitting an issue or pull request, apply the existing repository labels that
 describe it. Use `bug` for defects and fixes, `enhancement` for new features and
-improvements, `docs` or `documentation` for documentation, and `dependencies` for
-dependency updates. Add labels such as `performance` or `breaking change` when they
-also apply. Check the [current labels](https://github.com/devlooped/moq/labels)
-or run `gh label list --repo devlooped/moq --limit 100` before submitting.
+improvements, `docs` for documentation, `dependencies` for dependency updates, and
+`tech debt` for internal cleanup. Add `external` when an external project causes the issue
+or the work depends on one. Check the [current labels](https://github.com/devlooped/stunts/labels)
+or run `gh label list --repo devlooped/stunts --limit 100` before submitting.
 
 ## Releasing
 
