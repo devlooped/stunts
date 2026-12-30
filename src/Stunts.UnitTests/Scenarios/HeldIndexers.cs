@@ -111,6 +111,7 @@ namespace Stunts.Scenarios.HeldIndexers
             HeldValuesRoundTrip();
             RefReturnsRunNatively();
             InitAccessorsAssignBase();
+            InitAccessorsReadAReplacedHolderOfTheKey();
             PointersRoundTrip();
             ForwardsToAnotherInstance();
             RunsDefaultImplementations();
@@ -253,6 +254,21 @@ namespace Stunts.Scenarios.HeldIndexers
             init("a", 2, 3);
             Assert.Equal("b45", stunt.Last);
             Assert.Throws<InvalidOperationException>(() => { _ = holder!.Value.Length; });
+        }
+
+        static void InitAccessorsReadAReplacedHolderOfTheKey()
+        {
+            Initialized stunt = Stunt.For<Initialized>()
+                .AddBehavior((invocation, next) =>
+                {
+                    var other = "other".AsSpan();
+                    invocation.Arguments.SetValue("key", new ReadOnlySpanRef<char>(ref other));
+                    return next(invocation);
+                }, appliesTo: invocation => invocation.MethodBase.Name == "set_Item")
+                .ToObject();
+
+            typeof(Initialized).GetProperty("Item")!.SetMethod!.CreateDelegate<Init>(stunt)("a", 2, 3);
+            Assert.Equal("other23", stunt.Last);
         }
 
         delegate void Init(ReadOnlySpan<char> key, int scale, int value);

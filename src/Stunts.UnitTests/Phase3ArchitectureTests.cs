@@ -394,6 +394,118 @@ namespace Stunts.UnitTests
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void GeneratedCalls_ReadReplacedHoldersInPropertySetters(bool syntaxPipeline)
+        {
+            var result = RunConsumer<string>(syntaxPipeline, """
+                public ref struct Slot { public int Id; }
+
+                public unsafe interface IHeld
+                {
+                    ReadOnlySpan<char> Text { get; set; }
+                    int* Pointer { get; set; }
+                }
+
+                public unsafe class Held : IHeld
+                {
+                    public string RawText = "";
+                    public int[] RawNumbers = new int[0];
+                    public int RawSlot;
+                    public nint RawPointer;
+
+                    public virtual ReadOnlySpan<char> Text { get => RawText; set => RawText = value.ToString(); }
+                    public virtual Span<int> Numbers { get => RawNumbers; set => RawNumbers = value.ToArray(); }
+                    public virtual Slot Slot { get => default; set => RawSlot = value.Id; }
+                    public virtual int* Pointer { get => null; set => RawPointer = (nint)value; }
+                }
+
+                // Its constructor runs the overrides of the init accessors.
+                public unsafe class InitHeld
+                {
+                    public string RawText = "";
+                    public int RawSlot;
+                    public nint RawPointer;
+
+                    public InitHeld()
+                    {
+                        Text = "original";
+                        Slot = new Slot { Id = 1 };
+                        Pointer = (int*)1;
+                    }
+
+                    public virtual ReadOnlySpan<char> Text { get => RawText; init => RawText = value.ToString(); }
+                    public virtual Slot Slot { get => default; init => RawSlot = value.Id; }
+                    public virtual int* Pointer { get => null; init => RawPointer = (nint)value; }
+                }
+
+                public unsafe interface IDefault
+                {
+                    static string RawText = "";
+                    static nint RawPointer;
+
+                    ReadOnlySpan<char> Text { get => RawText; set => RawText = value.ToString(); }
+                    int* Pointer { get => null; set => RawPointer = (nint)value; }
+                }
+
+                public static unsafe class Runner
+                {
+                    static IMethodReturn Replace(IMethodInvocation call, NextHandler next)
+                    {
+                        var text = "other".AsSpan();
+                        var numbers = new Span<int>(new[] { 7, 8 });
+                        var slot = new Slot { Id = 5 };
+                        call.Arguments.SetValue("value", call.Arguments.GetValue("value") switch
+                        {
+                            ReadOnlySpanRef<char> => new ReadOnlySpanRef<char>(ref text),
+                            SpanRef<int> => new SpanRef<int>(ref numbers),
+                            StructRef<Slot> => new StructRef<Slot>(ref slot),
+                            _ => (object)new PointerRef((void*)42),
+                        });
+                        return next(call);
+                    }
+
+                    static bool IsSetter(IMethodInvocation call) => call.MethodBase.Name.StartsWith("set_");
+
+                    public static string Run()
+                    {
+                        Held held = Stunt.For<Held>().AddBehavior(Replace, IsSetter).ToObject();
+                        held.Text = "original";
+                        held.Numbers = new[] { 1 };
+                        held.Slot = new Slot { Id = 1 };
+                        held.Pointer = (int*)1;
+
+                        // Another instance, from a class stunt and from an interface one.
+                        var classTarget = new Held();
+                        Held forwarded = Stunt.For<Held>().AddBehavior(Replace, IsSetter).AddBehavior(new TargetBehavior(classTarget)).ToObject();
+                        forwarded.Text = "original";
+                        forwarded.Pointer = (int*)1;
+
+                        var interfaceTarget = new Held();
+                        IHeld contract = Stunt.For<IHeld>().AddBehavior(Replace, IsSetter).AddBehavior(new TargetBehavior(interfaceTarget)).ToObject();
+                        contract.Text = "original";
+                        contract.Pointer = (int*)1;
+
+                        IDefault defaults = Stunt.For<IDefault>().AddBehavior(Replace, IsSetter).ToObject();
+                        defaults.Text = "original";
+                        defaults.Pointer = (int*)1;
+
+                        InitHeld init = Stunt.For<InitHeld>().AddBehavior(Replace, IsSetter).ToObject();
+
+                        return string.Join("; ",
+                            $"base {held.RawText} {string.Join(",", held.RawNumbers)} {held.RawSlot} {held.RawPointer}",
+                            $"class target {classTarget.RawText} {classTarget.RawPointer}",
+                            $"interface target {interfaceTarget.RawText} {interfaceTarget.RawPointer}",
+                            $"default {IDefault.RawText} {IDefault.RawPointer}",
+                            $"init {init.RawText} {init.RawSlot} {init.RawPointer}");
+                    }
+                }
+                """);
+
+            Assert.Equal("base other 7,8 5 42; class target other 42; interface target other 42; default other 42; init other 5 42", result);
+        }
+
+        [Theory]
         [InlineData(false, "withBody")]
         [InlineData(true, "withBody")]
         [InlineData(false, "withoutBody")]

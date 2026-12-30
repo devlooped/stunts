@@ -2730,6 +2730,12 @@ namespace Stunts
             static string PipelineValueExpr(ITypeSymbol type, string paramName, string invocationName)
                 => ReadValue(invocationName + ".Arguments", type.TypeKind == TypeKind.Dynamic ? "object" : type.FmtType(), paramName);
 
+            // Reads the value in the holder the pipeline carries, which a behavior may have replaced
+            // (matches ForwardingEmitter.PipelineValue).
+            static string HeldValueExpr(ITypeSymbol type, string paramName, string invocationName)
+                => (GetHolder(type) == HolderKind.PointerRef ? "(" + type.FmtType() + ")" : "") +
+                    invocationName + ".Arguments.Get<" + HolderTypeName(type) + ">(" + SymbolDisplay.FormatLiteral(paramName, true) + ").Value";
+
             // Reads what the pipeline carries for a parameter (matches ForwardingEmitter.ReadValue).
             // GetNullable passes on a null the caller gave, where Get<T> throws for a reference type,
             // and the suppression keeps the declared nullability of the parameter.
@@ -2767,19 +2773,17 @@ namespace Stunts
 
                     if (forHold)
                     {
-                        if (holder == HolderKind.PointerRef && !IsRefOut(p))
+                        if (holder != HolderKind.None && !CapturedByRef(p))
                         {
-                            var held = CapturedByRef(p)
-                                ? HolderLocalName(p.Name, prefix)
-                                : invocationName + ".Arguments.Get<PointerRef>(" + SymbolDisplay.FormatLiteral(p.Name, true) + ")";
-                            sb.Append('(').Append(p.Type.FmtType()).Append(')').Append(held).Append(".Value");
+                            sb.Append(HeldValueExpr(p.Type, p.Name, invocationName));
+                        }
+                        else if (holder == HolderKind.PointerRef && !IsRefOut(p))
+                        {
+                            sb.Append('(').Append(p.Type.FmtType()).Append(')').Append(HolderLocalName(p.Name, prefix)).Append(".Value");
                         }
                         else if (holder == HolderKind.StructRef)
                         {
-                            var held = CapturedByRef(p)
-                                ? HolderLocalName(p.Name, prefix)
-                                : invocationName + ".Arguments.Get<" + HolderTypeName(p.Type) + ">(" + SymbolDisplay.FormatLiteral(p.Name, true) + ")";
-                            sb.Append(held).Append(".Value");
+                            sb.Append(HolderLocalName(p.Name, prefix)).Append(".Value");
                         }
                         else if (CapturedByRef(p))
                         {
@@ -3535,9 +3539,7 @@ namespace Stunts
                         contractType = setter.ContainingType.FmtRuntime();
                         var receiver = Receiver(setter);
                         var hName = HolderLocalName("value", "_");
-                        var rhs = holder == HolderKind.PointerRef
-                            ? "(" + property.Type.FmtType() + ")" + hName + ".Value"
-                            : hName + ".Value";
+                        var rhs = HeldValueExpr(property.Type, "value", "__invocation");
                         var inaccessible = explicitInterface == null && IsProtectedOrPrivate(setter.DeclaredAccessibility);
                         EmitMemberAttributes(sb, aIndent, setter, AttributeTargets.Method, assembly, includeInherited: !isOverride);
                         if (canAnnotateAot)
@@ -3571,20 +3573,21 @@ namespace Stunts
                                 sb.Append(bIndent).Append("var __called = false;\n");
                                 if (holder == HolderKind.PointerRef)
                                 {
-                                    sb.Append(bIndent).Append("void* __value = default;\n");
+                                    sb.Append(bIndent).Append(property.Type.FmtType()).Append(" __value = default;\n");
                                     sb.Append(bIndent).Append("var ").Append(hName).Append(" = new PointerRef((void*)value);\n");
                                     sb.Append(bIndent).Append("this.pipeline.Execute(MethodInvocation.Create<").Append(hType)
-                                        .Append(">(this, ").Append(mExpr).Append(", (__target, __invocation) => { if (!object.ReferenceEquals(__target, this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); __called = true; __value = __invocation.Arguments.Get<PointerRef>(\"value\").Value; return __invocation.CreateReturn(); }, ")
+                                        .Append(">(this, ").Append(mExpr).Append(", (__target, __invocation) => { if (!object.ReferenceEquals(__target, this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); __called = true; __value = ").Append(rhs).Append("; return __invocation.CreateReturn(); }, ")
                                         .Append(hName).Append("));\n");
-                                    sb.Append(bIndent).Append("if (__called) base.").Append(propName).Append(" = (")
-                                        .Append(property.Type.FmtType()).Append(")__value;\n");
+                                    sb.Append(bIndent).Append("if (__called) base.").Append(propName).Append(" = __value;\n");
                                 }
                                 else
                                 {
+                                    // The lambda cannot capture value, so it copies a replaced holder through the one bound to it.
                                     sb.Append(bIndent).Append("var ").Append(hName).Append(" = new ").Append(hType).Append("(ref value);\n");
                                     sb.Append(bIndent).Append("try\n").Append(bIndent).Append("{\n");
                                     sb.Append(bIndent).Append("    this.pipeline.Execute(MethodInvocation.Create<").Append(hType)
-                                        .Append(">(this, ").Append(mExpr).Append(", (__target, __invocation) => { if (!object.ReferenceEquals(__target, this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); __called = true; return __invocation.CreateReturn(); }, ")
+                                        .Append(">(this, ").Append(mExpr).Append(", (__target, __invocation) => { if (!object.ReferenceEquals(__target, this)) throw new global::System.NotSupportedException(\"Cannot forward an init-only accessor.\"); __called = true; ")
+                                        .Append(hName).Append(".Value = ").Append(rhs).Append("; return __invocation.CreateReturn(); }, ")
                                         .Append(hName).Append("));\n");
                                     sb.Append(bIndent).Append("}\n").Append(bIndent).Append("finally\n").Append(bIndent).Append("{\n");
                                     sb.Append(bIndent).Append("    ").Append(hName).Append(".Invalidate(ref value);\n");

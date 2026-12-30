@@ -687,13 +687,8 @@ namespace Stunts.Processors
                 if (accessor.IsKind(SyntaxKind.InitAccessorDeclaration) && baseCall is AssignmentExpressionSyntax initCall)
                     return InitAccessor(property, accessor, default, initCall, "_");
 
-                ExpressionSyntax? value = null;
-                if (!accessor.IsKind(SyntaxKind.GetAccessorDeclaration))
-                {
-                    value = MemberAccessExpression(IdentifierName(HolderEmitter.HolderName("value", "_")), "Value");
-                    if (property.HasAnnotation(Annotations.PointerRef))
-                        value = CastExpression(property.Type, value);
-                }
+                var value = accessor.IsKind(SyntaxKind.GetAccessorDeclaration)
+                    ? null : ForwardingEmitter.PipelineValue(ValueParameter(property), invocationName);
                 if (baseCall is AssignmentExpressionSyntax assignment)
                     baseCall = assignment.WithRight(value!);
 
@@ -796,9 +791,11 @@ namespace Stunts.Processors
             //         base.Name = __value;
             // }
             //
-            // A ref struct goes in a holder that points at the parameter, so a behavior that sets it
-            // changes the parameter itself, which base gets. The holder is invalidated in a finally. A
-            // pointer is read back from the holder the invocation carries, as any other value.
+            // A ref struct goes in a holder that points at the parameter, which base gets. The lambda cannot
+            // capture the parameter, so it copies the value of a holder a behavior replaced through the one
+            // bound to it, unless the parameter is by-ref, which is the caller's own variable. The holder is
+            // invalidated in a finally. A pointer is read back from the holder the invocation carries, as
+            // any other value.
             AccessorDeclarationSyntax InitAccessor(BasePropertyDeclarationSyntax member, AccessorDeclarationSyntax setter,
                 SeparatedSyntaxList<ParameterSyntax> indexParameters, AssignmentExpressionSyntax? baseCall, string prefix)
             {
@@ -841,6 +838,11 @@ namespace Stunts.Processors
                     {
                         invalidates.Add(ExpressionStatement(InvocationExpression(
                             IdentifierName(holder), IdentifierName("Invalidate"), HolderEmitter.RefSlot(parameter))));
+                        // => __argument_value.Value = __invocation.Arguments.Get<SpanRef<T>>("value").Value;
+                        if (!HolderEmitter.CapturedByRef(parameter))
+                            reads.Add(ExpressionStatement(AssignmentExpression(
+                                MemberAccessExpression(IdentifierName(holder), "Value"),
+                                ForwardingEmitter.PipelineValue(parameter, invocationName))));
                         stored.Add(name);
                         continue;
                     }
