@@ -7,457 +7,23 @@
 
 #nullable enable // So we can keep a single file regardless of the nullability of the calling project.
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Threading;
 
 namespace Stunts
 {
     /// <summary>
-    /// Holds a reference to a stunt of type <typeparamref name="T"/>, exposing its
-    /// <see cref="Behaviors"/> for configuration, and allowing conversion to
-    /// <typeparamref name="T"/> via <see cref="ToObject"/>.
+    /// Builds the stunts of this project with the behaviors of a <see cref="StuntBuilder"/>.
     /// </summary>
-    /// <remarks>
-    /// <para>
-    /// When constructed from a <see cref="Lazy{T}"/>, the stunt is created on the first
-    /// <see cref="ToObject"/> call. Behaviors added before that call initialize the pipeline
-    /// used during construction, including virtual members invoked from a base constructor,
-    /// via <see cref="BehaviorPipelineFactory.UseAmbient"/>. If none were added, the factory
-    /// already current at that call is used.
-    /// </para>
-    /// <para>
-    /// The implicit conversion to <typeparamref name="T"/> only applies when
-    /// <typeparamref name="T"/> is a class or a delegate, since C# does not allow
-    /// user-defined conversions to interface types. Use <see cref="ToObject"/> otherwise.
-    /// The conversion calls <see cref="ToObject"/>.
-    /// </para>
-    /// </remarks>
     [CompilerGenerated]
     [ExcludeFromCodeCoverage]
-    partial class StuntReference<T> : IStunt
+    static partial class StuntBuilderExtensions
     {
-        readonly IList<IStuntBehavior> behaviors = BehaviorPipeline.CreatePending();
-        readonly Lazy<T> lazy;
-        readonly Type[] interfaces;
-        IStunt? stunt = default;
-
-        /// <summary>
-        /// Initializes a new instance of <see cref="StuntReference{T}"/> that constructs the stunt
-        /// on the first <see cref="ToObject"/> call.
-        /// </summary>
-        /// <param name="value">The deferred stunt of type <typeparamref name="T"/>.</param>
-        /// <exception cref="ArgumentNullException">Thrown when <paramref name="value"/> is <see langword="null"/>.</exception>
-        public StuntReference(Lazy<T> value)
-            : this(value, Array.Empty<Type>())
-        {
-        }
-
-        /// <summary>
-        /// Initializes a new instance of <see cref="StuntReference{T}"/> that constructs the stunt
-        /// on the first <see cref="ToObject"/> call, with the additional interfaces it implements.
-        /// </summary>
-        internal StuntReference(Lazy<T> value, Type[] interfaces)
-        {
-            if (value == null)
-                throw new ArgumentNullException(nameof(value));
-
-            lazy = value;
-            this.interfaces = interfaces;
-        }
-
-        /// <summary>
-        /// Initializes a new instance of <see cref="StuntReference{T}"/> for an already constructed stunt.
-        /// </summary>
-        /// <param name="value">The stunt of type <typeparamref name="T"/> to reference.</param>
-        /// <exception cref="ArgumentException">Thrown when the value does not implement <see cref="IStunt"/>.</exception>
-#if NET5_0_OR_GREATER
-        [UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "Lazy<T> wraps an existing instance through a factory and never activates T through its default constructor.")]
-#endif
-        public StuntReference(T value)
-            : this(new Lazy<T>(() => value))
-        {
-            // Construction already happened, so behaviors apply to the live instance immediately.
-            stunt = Unwrap(value);
-        }
-
-        /// <summary>
-        /// Gets the behaviors associated with the referenced stunt.
-        /// </summary>
-        /// <remarks>
-        /// Before the stunt is constructed, this is the list that seeds its pipeline.
-        /// Afterwards it is the stunt's own behavior list.
-        /// </remarks>
-        public IList<IStuntBehavior> Behaviors => stunt?.Behaviors ?? behaviors;
-
-        /// <summary>
-        /// Gets the referenced stunt of type <typeparamref name="T"/>, constructing it on the first call.
-        /// </summary>
-        public T ToObject()
-        {
-            if (stunt == null)
-            {
-                // Capture the current factory first: the ambient scope below hides it,
-                // and an unconfigured reference should still construct with that factory.
-                var fallback = BehaviorPipelineFactory.Default;
-                using var _ = BehaviorPipelineFactory.UseAmbient(new ReferencePipelineFactory(behaviors, interfaces, fallback));
-                var created = lazy.Value;
-                stunt = Unwrap(created);
-                return created;
-            }
-
-            return lazy.Value;
-        }
-
-        /// <summary>
-        /// Adds a behavior of the given type to this stunt reference, creating a new instance
-        /// per pipeline seeding, and returns this reference for chaining.
-        /// </summary>
-        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        public StuntReference<T> AddBehavior<TBehavior>()
-            where TBehavior : IStuntBehavior, new()
-        {
-            StuntExtensions.AddBehavior<TBehavior>(this);
-            return this;
-        }
-
-        /// <summary>
-        /// Inserts a behavior of the given type at the specified index, creating a new instance
-        /// per pipeline seeding, and returns this reference for chaining.
-        /// </summary>
-        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        /// <param name="index">The index to insert the behavior at.</param>
-        public StuntReference<T> InsertBehavior<TBehavior>(int index)
-            where TBehavior : IStuntBehavior, new()
-        {
-            StuntExtensions.InsertBehavior<TBehavior>(this, index);
-            return this;
-        }
-
-        /// <summary>
-        /// Allows implicit conversion from <see cref="StuntReference{T}"/> to <typeparamref name="T"/>
-        /// whenever <typeparamref name="T"/> is not an interface.
-        /// </summary>
-        public static implicit operator T(StuntReference<T> stunt) => stunt.ToObject();
-
-        static IStunt Unwrap(T value)
-        {
-            if (value == null)
-                throw new ArgumentNullException(nameof(value));
-
-            // A delegate stunt is the bound delegate; its target is the generated instance.
-            return value as IStunt ??
-                (value as Delegate)?.Target as IStunt ??
-                throw new ArgumentException($"Value of type {typeof(T)} does not implement IStunt.", nameof(value));
-        }
-
-        class ReferencePipelineFactory : IBehaviorPipelineFactory
-        {
-            readonly IList<IStuntBehavior> behaviors;
-            readonly Type[] interfaces;
-            readonly IBehaviorPipelineFactory fallback;
-            int consumed;
-
-            public ReferencePipelineFactory(IList<IStuntBehavior> behaviors, Type[] interfaces, IBehaviorPipelineFactory fallback)
-            {
-                this.behaviors = behaviors;
-                this.interfaces = interfaces;
-                this.fallback = fallback;
-            }
-
-            // Seeds the requested stunt once. Any other stunt created meanwhile (by the lazy factory, a base
-            // constructor or a behavior factory) gets its pipeline from the factory current before this one.
-            // Behavior factories run on construction; caller-provided instances (including ICloneable) are kept as-is.
-            public BehaviorPipeline CreatePipeline<TStunt>()
-            {
-                if (!Stunt.IsRequested(typeof(TStunt), typeof(T), interfaces) ||
-                    Interlocked.Exchange(ref consumed, 1) != 0 ||
-                    behaviors.Count == 0)
-                    return fallback.CreatePipeline<TStunt>();
-
-                return new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors, clone: false));
-            }
-        }
-    }
-
-    /// <summary>
-    /// Builds stunts that all share the same set of <see cref="Behaviors"/>, which are 
-    /// applied from the very beginning of the stunt instantiation, including any virtual 
-    /// members invoked from a base class constructor.
-    /// </summary>
-    /// <remarks>
-    /// Behaviors are configured with the same <c>AddBehavior</c>/<c>InsertBehavior</c> 
-    /// extension methods available for any <see cref="IStunt"/>, and each <c>Build</c> 
-    /// call creates the stunt with a pipeline initialized with a snapshot of the 
-    /// behaviors configured at that point, via <see cref="BehaviorPipelineFactory.UseAmbient"/>.
-    /// Mixins registered with <c>Mixin</c> that match the build are appended next in registration
-    /// order, followed by a target registered with <c>Forward</c> when exactly one registration
-    /// is assignable to every requested type not already covered by those mixins.
-    /// </remarks>
-    [CompilerGenerated]
-    [ExcludeFromCodeCoverage]
-    partial class StuntBuilder : IStunt
-    {
-        /// <summary>
-        /// Behaviors applied to every stunt created by this builder.
-        /// </summary>
-        public IList<IStuntBehavior> Behaviors { get; } = BehaviorPipeline.CreatePending();
-
-        readonly List<ForwardRegistration> forwards = new List<ForwardRegistration>();
-        readonly List<MixinRegistration> mixins = new List<MixinRegistration>();
-
-        /// <summary>
-        /// Adds a behavior of the given type to this builder, creating a new instance
-        /// per built stunt, and returns this builder for chaining.
-        /// </summary>
-        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        public StuntBuilder AddBehavior<TBehavior>()
-            where TBehavior : IStuntBehavior, new()
-        {
-            StuntExtensions.AddBehavior<TBehavior>(this);
-            return this;
-        }
-
-        /// <summary>
-        /// Inserts a behavior of the given type at the specified index, creating a new instance
-        /// per built stunt, and returns this builder for chaining.
-        /// </summary>
-        /// <typeparam name="TBehavior">The behavior type. Must have a public parameterless constructor.</typeparam>
-        /// <param name="index">The index to insert the behavior at.</param>
-        public StuntBuilder InsertBehavior<TBehavior>(int index)
-            where TBehavior : IStuntBehavior, new()
-        {
-            StuntExtensions.InsertBehavior<TBehavior>(this, index);
-            return this;
-        }
-
-        /// <summary>
-        /// Forwards calls on each built stunt to <paramref name="instance"/> when its runtime
-        /// type is assignable to every type that build requests.
-        /// </summary>
-        /// <remarks>
-        /// The registration is keyed by the instance's runtime type, so one object can serve
-        /// every build it is assignable to. Registering that runtime type again throws.
-        /// </remarks>
-        /// <exception cref="ArgumentNullException"><paramref name="instance"/> is <see langword="null"/>.</exception>
-        /// <exception cref="InvalidOperationException">That runtime type is already registered.</exception>
-        public StuntBuilder Forward<T>(T instance) where T : class
-        {
-            if (instance == null)
-                throw new ArgumentNullException(nameof(instance));
-
-            return AddForward(instance.GetType(), instance, null);
-        }
-
-        /// <summary>
-        /// Forwards calls on each built stunt to the object returned by <paramref name="factory"/>.
-        /// </summary>
-        /// <remarks>
-        /// The factory is keyed by <typeparamref name="T"/> and is not invoked while matching,
-        /// so a factory must be typed as the concrete class (or an interface that already covers
-        /// every build it should serve). It runs once per built stunt, on the first forwarded call.
-        /// Reuse of the instance is decided entirely by the factory.
-        /// A lambda binds to this overload. An existing <see cref="Func{T}"/> is ambiguous with
-        /// <see cref="Forward{T}(T)"/>; specify the type argument to choose.
-        /// </remarks>
-        /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
-        /// <exception cref="InvalidOperationException"><typeparamref name="T"/> is already registered.</exception>
-        public StuntBuilder Forward<T>(Func<T> factory) where T : class
-        {
-            if (factory == null)
-                throw new ArgumentNullException(nameof(factory));
-
-            return AddForward(typeof(T), null, () => factory());
-        }
-
-        StuntBuilder AddForward(Type type, object? instance, Func<object?>? factory)
-        {
-            if (forwards.Exists(registration => registration.Type == type))
-                throw new InvalidOperationException(type + " is already registered.");
-
-            forwards.Add(new ForwardRegistration(type, instance, factory));
-            return this;
-        }
-
-        /// <summary>
-        /// Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
-        /// on each built stunt to <paramref name="instance"/> when that build requests
-        /// <typeparamref name="TContract"/> or a related interface.
-        /// </summary>
-        /// <remarks>
-        /// Matched mixins run after the builder's <see cref="Behaviors"/>, in registration order,
-        /// and before any target matched by <c>Forward</c>. When combined with <c>Forward</c>,
-        /// <c>Forward</c> only requires assignability to the requested types not already covered
-        /// by registered mixins. Registering the same contract interface twice throws.
-        /// </remarks>
-        /// <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
-        /// <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
-        /// <exception cref="ArgumentNullException"><paramref name="instance"/> is <see langword="null"/>.</exception>
-        /// <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
-        public StuntBuilder Mixin<TContract>(TContract instance) where TContract : class
-        {
-            if (!typeof(TContract).IsInterface)
-                throw new ArgumentException(typeof(TContract) + " must be an interface.");
-            if (instance == null)
-                throw new ArgumentNullException(nameof(instance));
-
-            return AddMixin(typeof(TContract), () => new MixinBehavior<TContract>(instance));
-        }
-
-        /// <summary>
-        /// Routes calls declared on <typeparamref name="TContract"/> (and its inherited interfaces)
-        /// on each built stunt to the object returned by <paramref name="factory"/>.
-        /// </summary>
-        /// <remarks>
-        /// The factory is not invoked while matching and runs at most once per built stunt, on the
-        /// first matching call. Matched mixins run after the builder's <see cref="Behaviors"/>,
-        /// in registration order, and before any target matched by <c>Forward</c>.
-        /// A lambda binds to this overload. An existing <see cref="Func{T}"/> is ambiguous with
-        /// <see cref="Mixin{TContract}(TContract)"/>; specify the type argument to choose.
-        /// </remarks>
-        /// <typeparam name="TContract">The interface contract handled by this mixin.</typeparam>
-        /// <exception cref="ArgumentException"><typeparamref name="TContract"/> is not an interface.</exception>
-        /// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
-        /// <exception cref="InvalidOperationException"><typeparamref name="TContract"/> is already registered.</exception>
-        public StuntBuilder Mixin<TContract>(Func<TContract> factory) where TContract : class
-        {
-            if (!typeof(TContract).IsInterface)
-                throw new ArgumentException(typeof(TContract) + " must be an interface.");
-            if (factory == null)
-                throw new ArgumentNullException(nameof(factory));
-
-            return AddMixin(typeof(TContract), () => new MixinBehavior<TContract>(() => factory()));
-        }
-
-        StuntBuilder AddMixin(Type contractType, Func<IStuntBehavior> createBehavior)
-        {
-            if (mixins.Exists(registration => registration.ContractType == contractType))
-                throw new InvalidOperationException(contractType + " is already registered.");
-
-            mixins.Add(new MixinRegistration(contractType, createBehavior));
-            return this;
-        }
-
-        T Create<T>(object?[] constructorArgs, params Type[] interfaces)
-        {
-            // The pipeline factory only sees the generated stunt class, so the requested
-            // interfaces have to be matched here, before that class is constructed.
-            var behaviors = new List<IStuntBehavior>(Behaviors);
-            var matchedMixins = MatchMixins(typeof(T), interfaces);
-            for (var i = 0; i < matchedMixins.Count; i++)
-                behaviors.Add(matchedMixins[i].CreateBehavior());
-
-            var match = MatchForward(typeof(T), interfaces, matchedMixins);
-            if (match != null)
-                behaviors.Add(match.CreateBehavior());
-
-            // Capture the current factory first: the ambient scope below hides it, and stunts other
-            // than the requested one still get their pipeline from it.
-            var fallback = BehaviorPipelineFactory.Default;
-            using (BehaviorPipelineFactory.UseAmbient(new BuilderPipelineFactory(behaviors, typeof(T), interfaces, fallback)))
-                return Stunt.Create<T>(constructorArgs, interfaces);
-        }
-
-        List<MixinRegistration> MatchMixins(Type primary, Type[] interfaces)
-        {
-            var matched = new List<MixinRegistration>();
-            for (var i = 0; i < mixins.Count; i++)
-            {
-                var candidate = mixins[i];
-                if (AppliesToBuild(candidate.ContractType, primary, interfaces))
-                    matched.Add(candidate);
-            }
-
-            return matched;
-        }
-
-        static bool AppliesToBuild(Type contractType, Type primary, Type[] interfaces)
-        {
-            if ((primary.IsInterface && primary.IsAssignableFrom(contractType)) || contractType.IsAssignableFrom(primary))
-                return true;
-
-            for (var i = 0; i < interfaces.Length; i++)
-            {
-                var iface = interfaces[i];
-                if ((iface.IsInterface && iface.IsAssignableFrom(contractType)) || contractType.IsAssignableFrom(iface))
-                    return true;
-            }
-
-            return false;
-        }
-
-        static bool IsCoveredByMixins(Type requested, List<MixinRegistration> matchedMixins)
-        {
-            if (!requested.IsInterface)
-                return false;
-
-            for (var i = 0; i < matchedMixins.Count; i++)
-            {
-                if (requested.IsAssignableFrom(matchedMixins[i].ContractType))
-                    return true;
-            }
-
-            return false;
-        }
-
-        ForwardRegistration? MatchForward(Type primary, Type[] interfaces, List<MixinRegistration> matchedMixins)
-        {
-            if (forwards.Count == 0)
-                return null;
-
-            List<Type>? uncovered = null;
-            if (matchedMixins.Count > 0)
-            {
-                uncovered = new List<Type>();
-                if (!IsCoveredByMixins(primary, matchedMixins))
-                    uncovered.Add(primary);
-
-                for (var i = 0; i < interfaces.Length; i++)
-                {
-                    if (!IsCoveredByMixins(interfaces[i], matchedMixins))
-                        uncovered.Add(interfaces[i]);
-                }
-
-                if (uncovered.Count == 0)
-                    return null;
-            }
-
-            ForwardRegistration? found = null;
-            foreach (var candidate in forwards)
-            {
-                var matches = uncovered == null
-                    ? Stunt.AssignableToAll(candidate.Type, primary, interfaces)
-                    : AssignableToAll(candidate.Type, uncovered);
-                if (!matches)
-                    continue;
-
-                if (found != null)
-                    throw new AmbiguousMatchException(found.Type + " and " + candidate.Type + " both match the requested stunt.");
-
-                found = candidate;
-            }
-
-            return found;
-        }
-
-        static bool AssignableToAll(Type candidate, List<Type> types)
-        {
-            for (var i = 0; i < types.Count; i++)
-            {
-                if (!types[i].IsAssignableFrom(candidate))
-                    return false;
-            }
-
-            return true;
-        }
-
         /// <summary>
         /// Creates a stunt that inherits or implements the type <typeparamref name="T"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T>(params object?[] constructorArgs) => Create<T>(constructorArgs);
+        public static T Build<T>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs));
 
         /// <summary>
         /// Creates a stunt for the delegate <typeparamref name="T"/> that forwards to
@@ -465,12 +31,12 @@ namespace Stunts
         /// <c>next</c> invokes <paramref name="implementation"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T>(T implementation) where T : Delegate
+        public static T Build<T>(this StuntBuilder builder, T implementation) where T : Delegate
         {
             if (implementation == null)
                 throw new ArgumentNullException(nameof(implementation));
 
-            return Create<T>(new object?[] { implementation });
+            return builder.Create(() => Stunt.Create<T>(new object?[] { implementation }));
         }
 
         /// <summary>
@@ -478,14 +44,14 @@ namespace Stunts
         /// additionally implements <typeparamref name="T1"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1));
+        public static T Build<T, T1>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1)), typeof(T1));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
         /// additionally implements <typeparamref name="T1"/> and <typeparamref name="T2"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2));
+        public static T Build<T, T1, T2>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1), typeof(T2)), typeof(T1), typeof(T2));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -493,7 +59,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3));
+        public static T Build<T, T1, T2, T3>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3)), typeof(T1), typeof(T2), typeof(T3));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -501,7 +67,7 @@ namespace Stunts
         /// <typeparamref name="T3"/> and <typeparamref name="T4"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4));
+        public static T Build<T, T1, T2, T3, T4>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4)), typeof(T1), typeof(T2), typeof(T3), typeof(T4));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -509,7 +75,7 @@ namespace Stunts
         /// <typeparamref name="T3"/>, <typeparamref name="T4"/> and <typeparamref name="T5"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
+        public static T Build<T, T1, T2, T3, T4, T5>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -518,7 +84,7 @@ namespace Stunts
         /// and <typeparamref name="T6"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5, T6>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6));
+        public static T Build<T, T1, T2, T3, T4, T5, T6>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -527,7 +93,7 @@ namespace Stunts
         /// <typeparamref name="T6"/> and <typeparamref name="T7"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5, T6, T7>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7));
+        public static T Build<T, T1, T2, T3, T4, T5, T6, T7>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7));
 
         /// <summary>
         /// Creates a stunt that inherits or implements <typeparamref name="T"/> and 
@@ -536,75 +102,7 @@ namespace Stunts
         /// <typeparamref name="T6"/>, <typeparamref name="T7"/> and <typeparamref name="T8"/>.
         /// </summary>
         [StuntGenerator]
-        public T Build<T, T1, T2, T3, T4, T5, T6, T7, T8>(params object?[] constructorArgs) => Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
-
-        sealed class MixinRegistration
-        {
-            readonly Func<IStuntBehavior> createBehavior;
-
-            public MixinRegistration(Type contractType, Func<IStuntBehavior> createBehavior)
-            {
-                ContractType = contractType;
-                this.createBehavior = createBehavior;
-            }
-
-            public Type ContractType { get; }
-
-            public IStuntBehavior CreateBehavior() => createBehavior();
-        }
-
-        sealed class ForwardRegistration
-        {
-            readonly object? instance;
-            readonly Func<object?>? factory;
-
-            public ForwardRegistration(Type type, object? instance, Func<object?>? factory)
-            {
-                Type = type;
-                this.instance = instance;
-                this.factory = factory;
-            }
-
-            public Type Type { get; }
-
-            public IStuntBehavior CreateBehavior()
-            {
-                if (instance != null)
-                    return new TargetBehavior(instance);
-
-                return new TargetBehavior(factory ?? throw new InvalidOperationException(Type + " has no target."));
-            }
-        }
-
-        class BuilderPipelineFactory : IBehaviorPipelineFactory
-        {
-            readonly IEnumerable<IStuntBehavior> behaviors;
-            readonly Type primary;
-            readonly Type[] interfaces;
-            readonly IBehaviorPipelineFactory fallback;
-            int consumed;
-
-            public BuilderPipelineFactory(IEnumerable<IStuntBehavior> behaviors, Type primary, Type[] interfaces, IBehaviorPipelineFactory fallback)
-            {
-                this.behaviors = behaviors;
-                this.primary = primary;
-                this.interfaces = interfaces;
-                this.fallback = fallback;
-            }
-
-            // Seeds the requested stunt once. Any other stunt created meanwhile (by a base constructor or a
-            // behavior factory) gets its pipeline from the factory current before this one.
-            // The pipeline copies the behaviors, so later builder changes don't affect created stunts.
-            // Behavior factories and ICloneable behaviors are materialized into per-pipeline instances.
-            public BehaviorPipeline CreatePipeline<TStunt>()
-            {
-                if (!Stunt.IsRequested(typeof(TStunt), primary, interfaces) ||
-                    Interlocked.Exchange(ref consumed, 1) != 0)
-                    return fallback.CreatePipeline<TStunt>();
-
-                return new BehaviorPipeline(BehaviorPipeline.Materialize(behaviors));
-            }
-        }
+        public static T Build<T, T1, T2, T3, T4, T5, T6, T7, T8>(this StuntBuilder builder, params object?[] constructorArgs) => builder.Create(() => Stunt.Create<T>(constructorArgs, typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8)), typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5), typeof(T6), typeof(T7), typeof(T8));
     }
 
     /// <summary>
@@ -618,26 +116,6 @@ namespace Stunts
         // static constructor that registers the factory of this assembly.
         internal static T Create<T>(object?[] constructorArgs, params Type[] interfaces) =>
             (T)StuntFactory.GetFactory(typeof(Stunt).Assembly).CreateStunt(typeof(Stunt).Assembly, typeof(T), interfaces, constructorArgs);
-
-        // Whether the candidate is assignable to the primary type and every additional interface.
-        internal static bool AssignableToAll(Type candidate, Type primary, Type[] interfaces)
-        {
-            if (!primary.IsAssignableFrom(candidate))
-                return false;
-
-            for (var i = 0; i < interfaces.Length; i++)
-            {
-                if (!interfaces[i].IsAssignableFrom(candidate))
-                    return false;
-            }
-
-            return true;
-        }
-
-        // Whether a pipeline requested for the stunt type belongs to the stunt asked for. A delegate
-        // stunt is the generated class the delegate binds, which implements none of the requested types.
-        internal static bool IsRequested(Type candidate, Type primary, Type[] interfaces)
-            => typeof(Delegate).IsAssignableFrom(primary) || AssignableToAll(candidate, primary, interfaces);
 
 #if NET5_0_OR_GREATER
         [UnconditionalSuppressMessage("Trimming", "IL2091", Justification = "Lazy<TResult> always receives a factory and never activates TResult through its default constructor.")]

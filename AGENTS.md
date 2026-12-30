@@ -82,8 +82,11 @@ helpers as `Stunts.AppliesTo.Methods` (while `.And`/`.Or`/`.Not` still resolve a
 
 ## `Stunt.Of` vs `Stunt.For` vs `Stunt.Get`
 
-`src/Stunts.Package/Stunt.cs` ships as content into consuming projects and is the
-`[StuntGenerator]`-annotated factory API:
+`src/Stunts.Package/Stunt.cs` is compiled into the consuming projects and is the
+`[StuntGenerator]`-annotated factory API. It holds what depends on the project: `Stunt.Create` finds the
+factory and the stunts by `typeof(Stunt).Assembly`. `StuntReference<T>` and `StuntBuilder` don't, so they
+are types of `Stunts.dll` that projects can share, and `Build` is an extension method in
+`StuntBuilderExtensions`, next to `Stunt`:
 
 | API | Returns | Use |
 |-----|---------|-----|
@@ -121,9 +124,8 @@ call of either runs the static constructor of `Stunt` that registers the factory
 (`Stunt.StaticFactory.cs` or `Stunt.DynamicFactory.cs`). `typeof(Stunt)` alone does not run it.
 The constructor arguments are `params object?[]`, as in `IStuntFactory.CreateStunt`.
 
-The VB content file (`src/Stunts.Package/Stunt.vb`) mirrors the C# one: `StuntReference(Of T)`,
-`StuntBuilder`, `Get`, and the `Of`/`For`/`Build` overloads (including the delegate ones), with two
-VB-specific notes:
+The VB file (`src/Stunts.Package/Stunt.vb`) mirrors the C# one: `Get`, `Builder` and the
+`Of`/`For`/`Build` overloads (including the delegate ones), with two VB-specific notes:
 
 - VB cannot constrain a type parameter to `System.Delegate` (BC32061), so the delegate `Of`/`For`
   overloads are declared as `(Of T)(implementation As T)` without a constraint. Behavior is
@@ -179,11 +181,12 @@ and assembly registrations through the real generator.
 
 ## `StuntBuilder`
 
-`StuntBuilder` (also in `Stunt.cs`/`Stunt.vb`) implements `IStunt`, using
+`StuntBuilder` (`src/Stunts/StuntBuilder.cs`) implements `IStunt`, using
 `BehaviorPipeline.CreatePending()` so the `AddBehavior`/`InsertBehavior` extension methods
-configure deferred registrations on the builder, returning the builder itself for chaining. Its
-`Build<T>` overloads mirror `Stunt.Of<T>` one to one (including the delegate one and the `T1`..`T8`
-extra interfaces), wrapping stunt creation in a one-shot `BehaviorPipelineFactory.UseAmbient` that
+configure deferred registrations on the builder, returning the builder itself for chaining. The
+`Build<T>` extension methods of each project mirror `Stunt.Of<T>` one to one (including the delegate one
+and the `T1`..`T8` extra interfaces) and pass `Stunt.Create` to the hidden `StuntBuilder.Create`, which
+wraps stunt creation in a one-shot `BehaviorPipelineFactory.UseAmbient` that
 consumes the seed on the matching stunt before materializing factories and cloning `ICloneable`
 instances (`BehaviorPipeline.Materialize(behaviors)`), and delegates any nested stunt
 creations to the previous factory.
@@ -220,9 +223,8 @@ identity members fall through. Forwarding delegates to `invocation.Invoke(target
 `MixinBehavior<TContract>` is excluded from `BehaviorPipeline.TryGetDirectTarget`, which has no
 invocation or `ContractType`.
 
-`StuntBuilder.Mixin<TContract>(instance)` and `Mixin<TContract>(Func<TContract>)` (mirrored in
-`src/Stunts.Package/Stunt.cs` and `Stunt.vb`, using closed `Func<IStuntBehavior>` factories so no
-reflection is needed) attach mixins whose contract relates to at least one requested type of the
+`StuntBuilder.Mixin<TContract>(instance)` and `Mixin<TContract>(Func<TContract>)` (closed
+`Func<IStuntBehavior>` factories, so no reflection is needed) attach mixins whose contract relates to at least one requested type of the
 `Build` call (`(requested.IsInterface && requested.IsAssignableFrom(contract)) || contract.IsAssignableFrom(requested)`).
 Pipeline order is deterministic: builder `Behaviors` outermost, then matched mixins in registration
 order, then a matched `Forward` `TargetBehavior` innermost. When `Forward` is combined with mixins,
@@ -606,8 +608,7 @@ packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.Com
 The `Stunts` package has `lib` (`netstandard2.0`, `net8.0` and `net9.0`), `analyzers/dotnet`, `tools/5.0`,
 `build/netstandard2.0` (`Stunts.props`, `Stunts.targets`, `Stunts.Version.props`,
 `Stunt.StaticFactory.cs`, `Stunt.Embedded.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
-`Stunt.vb`, see "The Stunt API and transitive consumers"), `contentFiles` for `Stunt.cs` and
-`Stunt.vb`, and `skills/stunts` (`skills/stunts/SKILL.md` and `references/` at the repo root,
+`Stunt.vb`, see "The Stunt API and transitive consumers"), and `skills/stunts` (`skills/stunts/SKILL.md` and `references/` at the repo root,
 packed via NuGetizer's `<PackageSkill>` and directly installable from the repo via `npx skills`). NuGet imports `buildTransitive` for direct references too when the package has it. NuGetizer packs every `None` item of
 a packaging project, at the package root unless it has a `PackFolder`, and the NoTargets SDK makes
 every file of the folder a `None` item: `Stunts.Package.msbuildproj` updates them instead of
@@ -636,29 +637,35 @@ public key. `Stunts.props` exposes it to consumers as `StuntsPublicKey` and `Stu
 
 ## The Stunt API and transitive consumers
 
-A project uses the `Stunt` API when it has a `PackageReference` to `Stunts` or to
-`Stunts.DynamicProxy`. Only such a project compiles a part of `Stunt` and gets `ST011` and
-`ST028`. A project that gets Stunts from another package or project (a library built on Stunts,
-such as Moq, or its consumers) keeps everything else of `Stunts.props` and `Stunts.targets`, which
-Moq relies on: `AllowUnsafeBlocks`, the `EnableCompileTimeStunts` default, the
-`CompilerVisibleProperty` items, the `ResolveCompileTimeStunts` target under that name (Moq runs
-after it and looks for `Stunts.CompiledProxy` in `@(Analyzer)`), `ResolveStuntsCacheDir`, the
+Every project that gets Stunts compiles its own `Stunt` class, as if the class came in `Stunts.dll`:
+`Stunts.targets` adds the files next to it in `buildTransitive`, and nothing ships as `contentFiles`,
+which don't flow to other projects. A project with a `PackageReference` to `Stunts` or to
+`Stunts.DynamicProxy` always gets the class, and `ST011` or `ST028` when it can't use it. A project that gets
+Stunts from another package or project (a library built on Stunts, such as Moq, or its consumers) gets
+the class only when it can use it (compile-time stunts or `Stunts.DynamicProxy`, and C# 8), and neither
+diagnostic. `IncludeStuntApi=false` leaves the class out of any project, with the diagnostics. The
+rest of `Stunts.props` and `Stunts.targets` applies to all of them, which Moq relies on:
+`AllowUnsafeBlocks`, the `EnableCompileTimeStunts` default, the `CompilerVisibleProperty` items, the
+`ResolveCompileTimeStunts` target under that name (Moq runs after it and looks for
+`Stunts.CompiledProxy` in `@(Analyzer)`), `ResolveStuntsCacheDir`, the
 `System.ComponentModel.Annotations` analyzer for the .NET Framework compiler, `ST024` and `ST014`.
 
-The rule is evaluated in targets that run before `CoreCompile` (`_StuntsCompileStuntApi` in
-`Stunts.targets`, `_StuntsCompileDynamicFactory` in `Stunts.DynamicProxy.targets`), so it sees the
-`PackageReference` items of `Directory.Build.targets` too, which is imported after the package
-targets. MSBuild compares the ids case-insensitively. It adds no public property: the
+The rule is evaluated in targets that run before `CoreCompile` (`_StuntsImplicitUsing` and
+`_StuntsCompileStuntApi` in `Stunts.targets`, `_StuntsCompileDynamicFactory` in
+`Stunts.DynamicProxy.targets`), so it sees the `PackageReference` items of `Directory.Build.targets` too,
+which is imported after the package targets. MSBuild compares the ids case-insensitively. The
 DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi`.
 
 - `Stunt.StaticFactory` compiles with compile-time stunts, `Stunt.DynamicFactory` without.
-- `Stunt.cs` and `Stunt.vb` come from the `contentFiles` of a direct `Stunts` reference, which do
-  not flow. With `Stunts.DynamicProxy` alone, `Stunts.targets` compiles the copy next to it in
-  `buildTransitive`, so the one-package install works.
-- `Stunt.Embedded.cs` marks the three partial classes `[Embedded]` and declares the attribute, unless
+- The `using Stunts` that `Build` needs, an extension method, is implicit for the projects that reference
+  either package themselves: `Stunts.props` adds a `Using` item with `ImplicitUsings` (an `Import` item in
+  Visual Basic), so a project can remove it as it does the ones of the SDK, and `_StuntsImplicitUsing`
+  removes it from the other projects before `GenerateGlobalUsings`. It cannot be a matter of `build`
+  against `buildTransitive`, since NuGet imports the latter for direct references too.
+- `Stunt.Embedded.cs` marks the two partial classes `[Embedded]` and declares the attribute, unless
   `EmbedStunts` is `false` or MSBuild is older than 17.13, whose compiler rejects the declaration
   (`CS8336`). It is a file of its own so `Stunt.cs` also compiles where the attribute cannot.
-- `ST028`: the content files need C# 8. The C# targets of the SDK set `LangVersion` from the target
+- `ST028`: `Stunt.cs` needs C# 8. The C# targets of the SDK set `LangVersion` from the target
   framework when the project does not (7.3 for .NET Framework and `netstandard2.0`) and pass it to
   the compiler, so `CheckStuntsLangVersion` reports a version below 8 before `CS8370` would. The
   keywords (`latest`, `default`, `preview`, `latestMajor`) are 8 or later on every compiler that
@@ -667,14 +674,16 @@ DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi
 `Phase4CoverageTests.MSBuildTargets_ReportST011_ST014_ST024_And_ST028` runs the targets on a project
 without the SDK. `src/Acceptance` covers them from the packed packages: `Transitive` (C#),
 `Transitive.Basic` and `Transitive.FSharp` reference `Library` (multi-targeted, with a generic
-wrapper the C# project closes) with `ST011` as an error, and `DynamicOnly` and `Dynamic.Basic`
-reference `Stunts.DynamicProxy` alone. `Library.Tests` references both `Library` and Stunts, with
-warnings as errors, for the conflicts described in "Embedded types".
+wrapper the C# project closes) with `ST011` as an error, `Transitive.OptOut` sets `IncludeStuntApi` to
+false, and `DynamicOnly` and `Dynamic.Basic` reference `Stunts.DynamicProxy` alone. `Transitive` has its own
+`Stunt` class, and Visual Basic and F# have none. `Library.Tests` references both `Library` and Stunts, with
+warnings as errors, for the conflicts described in "Embedded types", the implicit using, and the
+`StuntBuilder` and `StuntReference<T>` it shares with the library.
 
 ### Embedded types
 
 A library and its tests that stunt the same type would get `CS0436`, through friend access to the
-stunts and the `Stunt` classes, or without it for the public `DefaultIFoo` helpers. The C# compiler
+stunts and the `Stunt` class, or without it for the public `DefaultIFoo` helpers. The C# compiler
 ignores the types of another assembly marked `[Microsoft.CodeAnalysis.Embedded]`, so the package marks
 its classes (`Stunt.Embedded.cs`) and both emitters mark what they generate at the top level: stunts and
 `DefaultIFoo`. Stunts nested in a type of the project are not marked, nor `StuntDefinitions`, which
@@ -1257,8 +1266,8 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
   Each diagnostic row in `docs/guide/diagnostics.md` carries an `<a id="st###"></a>` anchor
   targeted by `StuntDiagnostics`' `helpLinkUri`.
 - The API reference (`/api/`) is generated from the XML documentation of `src/Stunts`,
-  `src/Stunts.DependencyInjection` and `src/Stunts.Extensions`. `Stunt`, `StuntReference<T>` and `StuntBuilder` are content files compiled
-  into consumers, so only the guide documents them.
+  `src/Stunts.DependencyInjection` and `src/Stunts.Extensions`. `Stunt` and the `Build` extension methods are
+  compiled into consumers, so only the guide documents them.
   For site builds, `src/Directory.targets` runs `docs/filter-api.ps1` on the extracted metadata
   to exclude types and members marked `[EditorBrowsable(EditorBrowsableState.Never)]` (keeping
   hidden types that contain at least one non-hidden public extension method, with only those

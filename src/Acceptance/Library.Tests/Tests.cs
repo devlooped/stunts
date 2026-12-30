@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Stunts;
 using Xunit;
 
 namespace Library.Tests
@@ -19,12 +18,29 @@ namespace Library.Tests
         }
 
         [Fact]
-        public void BuilderIsTheOneOfThisProject()
+        public void BuildsItsOwnStunts()
         {
             StuntBuilder builder = Stunt.Builder().AddBehavior(new DefaultValueBehavior());
+            ICalculator calculator = builder.Build<ICalculator>();
 
-            Assert.Equal(0, builder.Build<ICalculator>().Add(1, 2));
-            Assert.Same(typeof(Tests).Assembly, builder.GetType().Assembly);
+            Assert.Equal(0, calculator.Add(1, 2));
+            Assert.Same(typeof(Tests).Assembly, calculator.GetType().Assembly);
+        }
+
+        [Fact]
+        public void SharesBuildersAndReferencesWithTheLibrary()
+        {
+            // Each project builds its own stunts, also with the builder of the other one.
+            StuntBuilder builder = Calculators.Builder();
+            ICalculator calculator = builder.Build<ICalculator>();
+            Assert.Equal(0, calculator.Add(1, 2));
+            Assert.Same(typeof(Tests).Assembly, calculator.GetType().Assembly);
+            Assert.Same(typeof(Calculators).Assembly, Calculators.Build(builder).GetType().Assembly);
+
+            StuntReference<ICalculator> reference = Calculators.Reference();
+            reference.InsertBehavior(0, (invocation, next) => invocation.CreateValueReturn(42));
+            Assert.Equal(42, reference.ToObject().Add(1, 2));
+            Assert.Same(typeof(Calculators).Assembly, reference.ToObject().GetType().Assembly);
         }
 
         [Fact]

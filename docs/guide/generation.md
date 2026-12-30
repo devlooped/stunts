@@ -127,6 +127,7 @@ used by several test projects is generated once.
 | `StuntsDynamicProxy` | Set to `true` by `Stunts.DynamicProxy` so run-time proxy projects do not trigger `ST011`. |
 | `StuntsProjectInternals` | `true` by default. Gives the whole compilation access to [internals of direct project references](#internal-types-and-members). |
 | `EmbedStunts` | `true` by default on C#. `false` lets other projects use the [generated stunts and the `Stunt` class](compatibility.md#generated-names) of this one. |
+| `IncludeStuntApi` | `false` compiles no [`Stunt` class](#projects-that-get-stunts-from-another-one) into the project. |
 | `StuntsCacheDir` | Another folder for the generation cache. |
 | `EnableStuntsCache` | `false` generates every stunt on every build. |
 | `EmitCompilerGeneratedFiles` | `true` writes generated `.cs` files to `obj/` (pretty-printed). |
@@ -152,15 +153,25 @@ The package sets `EnableCompileTimeStunts` to `false` and `StuntsDynamicProxy` t
 needs C# 8 or later (`ST028`). A project that references `Stunts` without compile-time stunts and
 without Stunts.DynamicProxy gets warning `ST011`.
 
-A project that gets Stunts from another package or project only, such as a library built on Stunts,
-compiles no `Stunt` class and gets no `ST011`: it can be in any .NET language.
-
 Visual Basic only supports run-time stunts, so VB projects always need Stunts.DynamicProxy.
 
 Assemblies using compile-time stunts and assemblies using `Stunts.DynamicProxy` can coexist in the
 same process: each assembly registers its own `IStuntFactory` via `StuntFactory.Register`, and
 `StuntFactory.GetFactory` resolves the factory per requesting assembly (with `StuntFactory.Default`
 and `StuntFactory.UseAmbient` available as process-wide and async-local overrides).
+
+## Projects that get Stunts from another one
+
+A project that references a library built on Stunts, or a package that depends on it, has the `Stunt` class
+too, without a reference to Stunts of its own. The class creates and registers the stunts of that
+project, as it does in the library.
+
+- A project that can't use the class gets none, and no `ST011` or `ST028`: with a C# version below 8, or
+  without compile-time stunts and Stunts.DynamicProxy, as in Visual Basic and F#.
+- The implicit `using Stunts` is only for the projects that reference `Stunts` or `Stunts.DynamicProxy`
+  themselves and enable `ImplicitUsings` (in Visual Basic, implicit imports). `<Using Remove="Stunts" />`
+  removes it, for example when another namespace you use has a type of the same name (`CS0104`).
+- Set `IncludeStuntApi` to `false` to leave the class out of any project.
 
 ## Proxies by hand
 

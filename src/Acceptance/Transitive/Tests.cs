@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Library;
+using Stunts;
 using Xunit;
 
 namespace Transitive
@@ -7,8 +8,17 @@ namespace Transitive
     public class Tests
     {
         [Fact]
-        public void CompilesNoStuntClass()
-            => Assert.Null(typeof(Tests).Assembly.GetType("Stunts.Stunt"));
+        public void CreatesItsOwnStunts()
+        {
+            // The library stunts ICalculator too, and this project sees its internal Stunt class.
+            ICalculator calculator = Stunt.For<ICalculator>().AddBehavior(new DefaultValueBehavior()).ToObject();
+
+            Assert.Equal(0, calculator.Add(1, 2));
+            Assert.Same(typeof(Tests).Assembly, typeof(Stunt).Assembly);
+            Assert.Same(typeof(Tests).Assembly, calculator.GetType().Assembly);
+            Assert.Same(typeof(Tests).Assembly, Stunt.Of<ICalculator>().GetType().Assembly);
+            Assert.Same(typeof(Calculators).Assembly, Calculators.Create().GetType().Assembly);
+        }
 
         [Fact]
         public void OnlyExplicitInternalsAreEnabled()

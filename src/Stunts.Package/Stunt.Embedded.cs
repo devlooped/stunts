@@ -20,8 +20,5 @@ namespace Stunts
     partial class Stunt { }
 
     [global::Microsoft.CodeAnalysis.Embedded]
-    partial class StuntBuilder { }
-
-    [global::Microsoft.CodeAnalysis.Embedded]
-    partial class StuntReference<T> { }
+    static partial class StuntBuilderExtensions { }
 }

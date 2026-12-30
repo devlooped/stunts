@@ -317,7 +317,7 @@ If you want to centrally configure all your stunts, the easiest way is to simply
     }
 ```
 
-The `[StuntGenerator]` attribute is required if you want to leverage the built-in compile-time code generation, since that signals to the source generator that calls to your API end up creating a stunt at run-time and therefore a generated type will be needed for it during compile-time. You can actually explore how this very same behavior is implemented in the built-in Stunts API, which is provided as content files (`Stunt.cs` and `Stunt.vb`):
+The `[StuntGenerator]` attribute is required if you want to leverage the built-in compile-time code generation, since that signals to the source generator that calls to your API end up creating a stunt at run-time and therefore a generated type will be needed for it during compile-time. You can actually explore how this very same behavior is implemented in the built-in Stunts API, which is compiled into your project (`Stunt.cs` and `Stunt.vb`):
 
 ```csharp
 [StuntGenerator]
@@ -396,7 +396,8 @@ not supported (or unwanted), install the `Stunts.DynamicProxy` package, which sw
 
 The package sets `EnableCompileTimeStunts=false` for you and brings in `Stunts`, so it is the only reference needed.
 Projects that reference `Stunts`, can't use compile-time stunts and don't reference `Stunts.DynamicProxy` get a build warning (`ST011`).
-Projects that only get Stunts from another package (such as a library built on it) skip this warning.
+Projects that only get Stunts from another package or project (such as a library built on it) skip this warning,
+and [have the `Stunt` class too](docs/guide/generation.md#projects-that-get-stunts-from-another-one) when they can use it.
 Visual Basic projects only support run-time stunts, so they always need `Stunts.DynamicProxy`.
 
 Compile-time stunts support optional parameters, inherited generic constraints, long signatures,

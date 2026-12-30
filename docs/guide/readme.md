@@ -64,7 +64,10 @@ dotnet add package Stunts
 
 The package adds the runtime, the source generator, the analyzers, and the `Stunt` class you call to
 create stunts. `Stunt` is compiled into your project (from the `Stunt.cs` or `Stunt.vb` the
-package ships), which is how the generator knows which stunts your code asks for.
+package ships), since each project creates its own stunts. The projects that reference yours
+[have it too](generation.md#projects-that-get-stunts-from-another-one).
+
+The types are in the `Stunts` namespace, which projects with `ImplicitUsings` don't need to import.
 
 Compile-time stunts need C# 9 or later, and the `Stunt` class C# 8. Visual Basic projects use
 run-time proxies instead: see

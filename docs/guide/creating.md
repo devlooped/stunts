@@ -122,6 +122,9 @@ ICalculator calculator = builder.Build<ICalculator>();
 IServiceProvider services = builder.Build<IServiceProvider>();
 ```
 
+`Build` is an extension method, so it needs `using Stunts`. It creates the stunts of the project that
+calls it, also with a builder that another project configured.
+
 The behaviors are in the pipeline before each stunt is constructed, so they also intercept virtual
 members called from base class constructors. As with `Stunt.For`, only the stunt that `Build` asks
 for gets them: stunts created during its construction use the factory that was current before.

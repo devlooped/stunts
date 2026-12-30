@@ -119,6 +119,7 @@ namespace Stunts.UnitTests
         [InlineData(LanguageVersion.Latest)]
         public void LibraryAndTestsUseTheStuntClass(LanguageVersion version)
         {
+            // Build is an extension method of each project, on the StuntBuilder of Stunts.dll.
             static string User(string name) => $$"""
                 public static class {{name}}
                 {
@@ -143,7 +144,7 @@ namespace Stunts.UnitTests
                 if (embedded)
                     api.Add("Stunt.Embedded.cs");
 
-                var library = Generate(libraryName, $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{testsName}\")]\n" + Contracts + User("LibraryStunts"),
+                var library = Generate(libraryName, $"using Stunts;\n[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{testsName}\")]\n" + Contracts + User("LibraryStunts"),
                     version, embedded: embedded, api: api);
                 AssertNoErrors(library);
                 using var stream = new MemoryStream();
@@ -151,17 +152,17 @@ namespace Stunts.UnitTests
                 var image = stream.ToArray();
 
                 // Closes the public generic method of the library too.
-                var tests = User("TestStunts").Replace("List<int>()", "LibraryStunts.List<int>(), List<int>(), LibraryStunts.List<string>()");
+                var tests = "using Stunts;\n" + User("TestStunts").Replace("List<int>()", "LibraryStunts.List<int>(), List<int>(), LibraryStunts.List<string>()");
                 return (Generate(testsName, tests, version, embedded: embedded, reference: MetadataReference.CreateFromImage(image), api: api), image);
             }
 
             var conflicts = Compile(embedded: false).Compilation.GetDiagnostics().Where(d => d.Id == "CS0436").Select(d => d.GetMessage()).ToList();
-            foreach (var name in new[] { "'Stunt'", "'StuntBuilder'", "'StuntReference<T>'" })
+            foreach (var name in new[] { "'Stunt'" })
                 Assert.Contains(conflicts, message => message.Contains(name));
 
             var (compilation, image) = Compile(embedded: true);
             AssertNoErrors(compilation);
-            foreach (var name in new[] { "Stunts.Stunt", "Stunts.StuntBuilder", "Stunts.StuntReference`1" })
+            foreach (var name in new[] { "Stunts.Stunt", "Stunts.StuntBuilderExtensions" })
                 Assert.True(IsEmbedded(compilation, name));
 
             var library = Assembly.Load(image);

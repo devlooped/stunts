@@ -20,7 +20,7 @@ Stunts implements the proxy pattern with a configurable `BehaviorPipeline` (`ISt
 
 ## Creating Stunts
 
-`Stunt` (`Stunt.cs` / `Stunt.vb`, compiled into projects referencing `Stunts` or `Stunts.DynamicProxy`) has four entry points:
+`Stunt` (`Stunt.cs` / `Stunt.vb`) is compiled into every project that gets Stunts, directly or through another project or package, and creates the stunts of that project. It has four entry points:
 
 | API | Returns | Purpose |
 | --- | --- | --- |
@@ -32,6 +32,7 @@ Stunts implements the proxy pattern with a configurable `BehaviorPipeline` (`ISt
 Rules and gotchas:
 - **Always call `.ToObject()` for interfaces.** C# does not allow user-defined implicit conversions to interfaces (nor VB `Widening` under `Option Strict On`), so implicit conversion only works for classes and delegates. Calling `ToString`/`Equals`/`GetHashCode` on `StuntReference<T>` invokes the reference, not the stunt.
 - **Construction timing:** `Stunt.For<T>` constructs lazily on the first `.ToObject()`, and `StuntBuilder.Build<T>()` installs behaviors before construction. Both intercept the constructor (`ConstructorInfo`) and virtual calls made from base constructors. Behaviors added after construction still mutate the live pipeline immediately.
+- **`using Stunts`:** Needed for `Build`, an extension method of each project. Implicit in projects that reference `Stunts` or `Stunts.DynamicProxy` themselves with `ImplicitUsings` (or VB implicit imports).
 - **Type parameters (`T, T1..T8`):** A base class, if any, must be first (`ST001`), at most one class (`ST002`), non-sealed (`ST003`), with an accessible constructor (`ST006`). Non-virtual class members cannot be intercepted.
 - **Delegates:** Pass a single delegate type (`ST010`), optionally with an implementation delegate as the constructor argument (`Stunt.For<Func<int, int, int>>((x, y) => x + y)`). In VB, pass `New Object() {Nothing}` instead of bare `Nothing` to avoid overload ambiguity.
 
@@ -105,8 +106,8 @@ Target framework: `net10.0` (Native AOT compatible). Recommended outer-to-inner 
   - Ref-struct signatures require `.NET 9+`, `C# 13+` (`ST023`), and `AllowUnsafeBlocks=true` (`ST009`, enabled by `Stunts`).
   - Set `<PublishAot>true</PublishAot>` or `<IsAotCompatible>true</IsAotCompatible>` to surface `ST014` (runtime proxy fallback) and `ST015` (remaining `MakeGenericMethod` calls or `IQueryable` defaults).
 - C# compile-time stunts and handwritten code can access internals of direct project references by default, including under Native AOT. Set `StuntsProjectInternals=false` to opt out. Use `<StuntsAccessInternals Include="AssemblyName" />` to select specific assemblies independently.
-- Generated stunts and the `Stunt`, `StuntReference<T>` and `StuntBuilder` classes are `[Embedded]`: C# code in other projects cannot name them, so a library and its tests can both stunt the same types without `CS0436`. The tests need their own `Stunts` reference. Set `EmbedStunts=false` in the project that generates them to share them.
-- **Useful MSBuild properties:** `EnableCompileTimeStunts` (`true` on C# unless `Stunts.DynamicProxy` is installed), `EmbedStunts`, `StuntsCacheDir`, `EnableStuntsCache`, `EmitCompilerGeneratedFiles`, `SkipCompilerExecution`, `DebugStuntGenerator`. Set `STUNTS_PROFILE=<path>` to log generator timings and cache hits/misses.
+- Generated stunts and the `Stunt` class are `[Embedded]`: C# code in other projects cannot name them, so a library and its tests can both stunt the same types without `CS0436`. The tests have their own `Stunt` class without a `Stunts` reference. `StuntReference<T>` and `StuntBuilder` are types of `Stunts.dll` that projects can share. Set `EmbedStunts=false` in the project that generates them to share them.
+- **Useful MSBuild properties:** `EnableCompileTimeStunts` (`true` on C# unless `Stunts.DynamicProxy` is installed), `EmbedStunts`, `IncludeStuntApi` (`false` leaves the `Stunt` class out of a project), `StuntsCacheDir`, `EnableStuntsCache`, `EmitCompilerGeneratedFiles`, `SkipCompilerExecution`, `DebugStuntGenerator`. Set `STUNTS_PROFILE=<path>` to log generator timings and cache hits/misses.
 
 ## Reference Guides
 

@@ -37,7 +37,7 @@ the stunt, at build time.
 | <a id="st025"></a>`ST025` | Error | Interface has static abstract members | `static abstract` interface members cannot be implemented through an instance behavior pipeline. Proxy a non-static-abstract interface instead. |
 | <a id="st026"></a>`ST026` | Error | File-local type cannot be proxied | Types declared with the `file` modifier are inaccessible from generated source files. Make the type `internal` or `public`. |
 | <a id="st027"></a>`ST027` | Error | Stunt generation failed | Generating a single stunt threw an unexpected error while other stunts continued generating. Inspect the message and report a bug with the target type declaration. |
-| <a id="st028"></a>`ST028` | Error | Stunt.cs requires C# 8 or later | Set `LangVersion` to 8 or later (9 or later for compile-time stunts). .NET Framework and `netstandard2.0` projects default to C# 7.3. |
+| <a id="st028"></a>`ST028` | Error | Stunt.cs requires C# 8 or later | Set `LangVersion` to 8 or later (9 or later for compile-time stunts), or `IncludeStuntApi` to `false` if the project creates no stunts. .NET Framework and `netstandard2.0` projects default to C# 7.3. Only reported to projects that reference Stunts or Stunts.DynamicProxy themselves. |
 
 An invalid stunt doesn't stop the others from being generated: fix the reported calls, and the rest
 of the project already has its stunts.
