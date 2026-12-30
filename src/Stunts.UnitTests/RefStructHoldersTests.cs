@@ -40,6 +40,7 @@ namespace Stunts.UnitTests
 
             Assert.True(RefStructHolders.Referenced(compilation));
             Assert.True(RefStructHolders.Supported(compilation, new CSharpParseOptions(LanguageVersion.CSharp13)));
+            Assert.True(RefStructHolders.Supported(compilation));
         }
 
         [Theory]
@@ -95,6 +96,7 @@ namespace Stunts.UnitTests
             Assert.NotNull(compilation.GetTypeByMetadataName("Stunts.ReadOnlySpanRef`1"));
             Assert.False(RefStructHolders.Referenced(compilation));
             Assert.False(RefStructHolders.Supported(compilation, new CSharpParseOptions(LanguageVersion.Latest)));
+            Assert.False(RefStructHolders.Supported(compilation));
         }
 
         [Theory]

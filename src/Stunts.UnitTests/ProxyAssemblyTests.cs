@@ -82,7 +82,7 @@ public class ProxyAssemblyTests
         var consumer = Consumer(friends + Contracts, "[assembly: Stunts.Stunt<Contract>]");
         var expected = Expected(internals);
 
-        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "Contract")));
+        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer), Type(consumer, "Contract")));
 
         foreach (var overrides in CompiledOverrides(consumer, "Contract"))
             Assert.Equal(expected, overrides);
@@ -108,7 +108,7 @@ public class ProxyAssemblyTests
         var friend = Library(Castle + Contracts);
 
         // Its own internals are accessible to compile-time proxies, not to the assembly that Castle emits.
-        Assert.Equal(Expected(true), Methods(ProxyAssembly.Compiled(other.Assembly), Type(other, "Contract")));
+        Assert.Equal(Expected(true), Methods(ProxyAssembly.Compiled(other), Type(other, "Contract")));
         Assert.Equal(Expected(false), Methods(ProxyAssembly.DynamicProxy, Type(other, "Contract")));
         Assert.Equal(Expected(true), Methods(ProxyAssembly.DynamicProxy, Type(friend, "Contract")));
     }
@@ -158,7 +158,7 @@ public class ProxyAssemblyTests
             public abstract class B : A { public abstract void B1(); public override void Shared() { } }
             public class C : B { public override void B1() { } public virtual int C1 { get; set; } public override string ToString() => ""; }
             """);
-        var proxy = ProxyAssembly.Compiled(library.Assembly);
+        var proxy = ProxyAssembly.Compiled(library);
 
         Assert.Equal(new[] { "C.B1", "C.C1", "C.ToString", "B.Shared", "A.A1", "A.A2" }, Names(proxy, Type(library, "C")));
         Assert.Equal(new[] { "B.B1", "B.Shared", "A.A1", "A.A2" }, Names(proxy, Type(library, "B")));
@@ -181,7 +181,7 @@ public class ProxyAssemblyTests
 
         // Metadata symbols list the methods of a type before its properties.
         var expected = new[] { "Person.Age", "Person.Equals" };
-        Assert.Equal(expected, Names(ProxyAssembly.Compiled(compilation.Assembly), Type(compilation, "Employee")).OrderBy(x => x));
+        Assert.Equal(expected, Names(ProxyAssembly.Compiled(compilation), Type(compilation, "Employee")).OrderBy(x => x));
         Assert.Equal(expected, Names(ProxyAssembly.DynamicProxy, Type(compilation, "Person")).OrderBy(x => x));
     }
 
@@ -192,7 +192,7 @@ public class ProxyAssemblyTests
             public class A { public virtual int Value { get; internal set; } internal virtual int Internal { get; set; } }
             public class B : A { public override int Value { internal set { } } internal override int Internal { get => 1; } }
             """);
-        var proxy = ProxyAssembly.Compiled(consumer.Assembly);
+        var proxy = ProxyAssembly.Compiled(consumer);
 
         // The override declares only the setter, which is inaccessible, and inherits the getter.
         var property = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(proxy.GetOverridableMembers(Type(consumer, "B"))));
@@ -267,7 +267,7 @@ public class ProxyAssemblyTests
             .Concat(internals ? new[] { "set_InternalSetter(Int32)", "get_InternalGetter()" } : Array.Empty<string>())
             .OrderBy(x => x, StringComparer.Ordinal);
 
-        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "C")));
+        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer), Type(consumer, "C")));
         foreach (var overrides in CompiledOverrides(consumer, "C"))
             Assert.Equal(expected, overrides);
     }
@@ -293,7 +293,7 @@ public class ProxyAssemblyTests
     public void FindsTheClosestDeclarationOfAnAccessor(bool metadata)
     {
         var compilation = metadata ? Consumer(Partials) : Library(Partials);
-        var proxy = ProxyAssembly.Compiled(compilation.Assembly);
+        var proxy = ProxyAssembly.Compiled(compilation);
         var contract = Type(compilation, "B");
 
         (string?, string?) Declaring(INamedTypeSymbol type, string name)
@@ -341,7 +341,7 @@ public class ProxyAssemblyTests
         var expected = setters.Concat(new[] { "get_Both()", "get_Narrow()", "get_Mixed()", "get_Internal()" })
             .OrderBy(x => x, StringComparer.Ordinal);
 
-        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "B")));
+        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer), Type(consumer, "B")));
         foreach (var actual in CompiledOverrides(consumer, "B"))
             Assert.Equal(expected, actual);
     }
@@ -372,12 +372,81 @@ public class ProxyAssemblyTests
             "set_Abstract(Int32*)", "set_Init(Span`1)", "set_Pointer(Int32*)", "set_Span(Span`1)",
         };
 
-        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer.Assembly), Type(consumer, "B")).Select(Pointer));
+        Assert.Equal(expected, Methods(ProxyAssembly.Compiled(consumer), Type(consumer, "B")).Select(Pointer));
         foreach (var overrides in CompiledOverrides(consumer, "B"))
             Assert.Equal(expected, overrides.Select(Pointer));
 
         // A pointer symbol has no metadata name.
         static string Pointer(string method) => method.StartsWith("set_", StringComparison.Ordinal) ? method.Replace("()", "(Int32*)") : method;
+    }
+
+    const string RefStructs = """
+        public class Contract
+        {
+            public virtual int Read(System.Span<byte> buffer) => 0;
+            public virtual int Read(byte[] buffer) => 0;
+            public virtual System.ReadOnlySpan<char> Text => default;
+            public virtual System.Span<byte> Buffer { get => default; set { } }
+            public virtual event System.Action Changed;
+        }
+        """;
+
+    // Without the holders, which need .NET 9 and C# 13, the stunts inherit the virtual members with a ref struct.
+    [Theory]
+    [InlineData(LanguageVersion.CSharp12, false)]
+    [InlineData(LanguageVersion.CSharp13, true)]
+    public void MatchesTheRefStructOverridesOfTheLanguageVersion(LanguageVersion version, bool holders)
+    {
+        var consumer = Consumer(RefStructs, "[assembly: Stunts.Stunt<Contract>]", version);
+        var expected = new[] { "Read(Byte[])", "add_Changed(Action)", "remove_Changed(Action)" }
+            .Concat(holders
+                ? new[] { "Read(Span`1)", "get_Text()", "get_Buffer()", "set_Buffer(Span`1)" }
+                : Array.Empty<string>())
+            .OrderBy(x => x, StringComparer.Ordinal);
+        var contract = Type(consumer, "Contract");
+        var proxy = ProxyAssembly.Compiled(consumer);
+
+        Assert.Equal(expected, Methods(proxy, contract).Select(ArrayRead));
+        foreach (var overrides in CompiledOverrides(consumer, "Contract", version))
+            Assert.Equal(expected, overrides.Select(ArrayRead));
+
+        // Asking about a single member or accessor gives the same answer.
+        Assert.Equal(expected, contract.GetMembers().OfType<IMethodSymbol>()
+            .Where(method => proxy.CanOverride(method)).Select(Describe).Select(ArrayRead).OrderBy(x => x, StringComparer.Ordinal));
+        foreach (var property in contract.GetMembers().OfType<IPropertySymbol>())
+        {
+            Assert.Equal(holders, proxy.CanOverride(property));
+            Assert.Equal(holders, proxy.GetOverridableGetter(property) != null);
+            Assert.Equal(holders && property.Name == "Buffer", proxy.GetOverridableSetter(property) != null);
+        }
+
+        // An array symbol has no metadata name.
+        static string ArrayRead(string method) => method == "Read()" ? "Read(Byte[])" : method;
+    }
+
+    [Fact]
+    public void MatchesTheRefStructOverridesOfDynamicProxy()
+    {
+        var library = Library(RefStructs);
+
+        Assert.Equal(
+            DynamicOverrides(library, "Contract").Select(method => method.Replace("Byte[]", "")),
+            Methods(ProxyAssembly.DynamicProxy, Type(library, "Contract")));
+    }
+
+    // A proxy must implement them, so UnsafeSignatureAnalyzer reports them instead.
+    [Fact]
+    public void ReturnsAbstractRefStructMembersWithoutHolders()
+    {
+        var consumer = Consumer("""
+            public abstract class Contract
+            {
+                public abstract int Read(System.Span<byte> buffer);
+                public abstract System.Span<byte> Buffer { get; }
+            }
+            """, version: LanguageVersion.CSharp12);
+
+        Assert.Equal(new[] { "Read(Span`1)", "get_Buffer()" }, Methods(ProxyAssembly.Compiled(consumer), Type(consumer, "Contract")));
     }
 
     [Fact]
@@ -389,7 +458,7 @@ public class ProxyAssemblyTests
             public sealed class B : A { public override int Value { get => 1; } }
             """);
 
-        foreach (var proxy in new[] { ProxyAssembly.Compiled(library.Assembly), ProxyAssembly.DynamicProxy })
+        foreach (var proxy in new[] { ProxyAssembly.Compiled(library), ProxyAssembly.DynamicProxy })
         {
             foreach (var property in new[] { ("IContract", "Value"), ("A", "NonVirtual"), ("B", "Value") }
                 .Select(x => (IPropertySymbol)Type(library, x.Item1).GetMembers(x.Item2).Single()))
@@ -410,7 +479,7 @@ public class ProxyAssemblyTests
             public interface IContract { void Run(); }
             public delegate void Handler();
             """);
-        var proxy = ProxyAssembly.Compiled(library.Assembly);
+        var proxy = ProxyAssembly.Compiled(library);
 
         foreach (var name in new[] { "Sealed", "Static", "Struct", "IContract", "Handler" })
         {
@@ -421,7 +490,7 @@ public class ProxyAssemblyTests
     }
 
     [Fact]
-    public void RequiresTheCompiledAssembly()
+    public void RequiresTheCompilation()
         => Assert.Throws<ArgumentNullException>(() => ProxyAssembly.Compiled(null!));
 
     [Fact]
@@ -442,11 +511,11 @@ public class ProxyAssemblyTests
         => (internals ? Always.Concat(Friends) : Always).OrderBy(x => x, StringComparer.Ordinal);
 
     // The methods the stunt of each emitter overrides, after checking that it compiles.
-    static IEnumerable<IEnumerable<string>> CompiledOverrides(Compilation consumer, string contract)
+    static IEnumerable<IEnumerable<string>> CompiledOverrides(Compilation consumer, string contract, LanguageVersion version = LanguageVersion.Latest)
     {
         foreach (var generator in new[] { new StuntGenerator(), new StuntGenerator().WithProcessor(new NoopProcessor()) })
         {
-            CSharpGeneratorDriver.Create(new[] { generator.AsSourceGenerator() }, parseOptions: ParseOptions)
+            CSharpGeneratorDriver.Create(new[] { generator.AsSourceGenerator() }, parseOptions: ParseOptions.WithLanguageVersion(version))
                 .RunGeneratorsAndUpdateCompilation(consumer, out var updated, out _);
             Assert.Empty(updated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
@@ -491,12 +560,15 @@ public class ProxyAssemblyTests
 
     static CSharpCompilation Library(string source) => Compile("Library_" + Guid.NewGuid().ToString("N"), source);
 
-    static CSharpCompilation Consumer(string library, string source = "")
-        => Compile("Consumer", source, MetadataReference.CreateFromImage(Emit(Library(library))));
+    static CSharpCompilation Consumer(string library, string source = "", LanguageVersion version = LanguageVersion.Latest)
+        => Compile("Consumer", source, version, MetadataReference.CreateFromImage(Emit(Library(library))));
 
     static CSharpCompilation Compile(string name, string source, params MetadataReference[] references)
+        => Compile(name, source, LanguageVersion.Latest, references);
+
+    static CSharpCompilation Compile(string name, string source, LanguageVersion version, params MetadataReference[] references)
         => CSharpCompilation.Create(name,
-            new[] { CSharpSyntaxTree.ParseText(source, ParseOptions, name + ".cs", System.Text.Encoding.UTF8) },
+            new[] { CSharpSyntaxTree.ParseText(source, ParseOptions.WithLanguageVersion(version), name + ".cs", System.Text.Encoding.UTF8) },
             ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
                 .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal) || Path.GetFileName(path) == "Stunts.dll")
                 .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))

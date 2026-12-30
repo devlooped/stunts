@@ -24,6 +24,13 @@ namespace Stunts
         public static bool Supported(Compilation compilation, ParseOptions? parseOptions)
             => parseOptions != null && SupportedByLanguage(parseOptions) && Referenced(compilation);
 
+        /// <summary>
+        /// The compilation references the holders and its own language version, the one of its syntax
+        /// trees, can use them.
+        /// </summary>
+        public static bool Supported(Compilation compilation)
+            => LanguageVersion(compilation) >= AllowsRefStruct && Referenced(compilation);
+
         /// <summary>The language version is C# 13 or later.</summary>
         public static bool SupportedByLanguage(ParseOptions parseOptions)
             => LanguageVersion(parseOptions) >= AllowsRefStruct;
@@ -90,9 +97,9 @@ namespace Stunts
 
         // The effective C# version, as the number of its LanguageVersion value. This assembly
         // cannot reference the C# compiler assembly (RS1038), so the property of
-        // CSharpParseOptions is read by name.
-        static int LanguageVersion(ParseOptions parseOptions)
-            => languageVersionProperty.GetOrAdd(parseOptions.GetType(), type => type.GetProperty("LanguageVersion"))?.GetValue(parseOptions) is Enum version
+        // CSharpParseOptions or CSharpCompilation is read by name.
+        static int LanguageVersion(object source)
+            => languageVersionProperty.GetOrAdd(source.GetType(), type => type.GetProperty("LanguageVersion"))?.GetValue(source) is Enum version
                 ? Convert.ToInt32(version, CultureInfo.InvariantCulture) : 0;
     }
 }

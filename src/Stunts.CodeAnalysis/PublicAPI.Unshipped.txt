@@ -1,5 +1,5 @@
 #nullable enable
-static Stunts.CodeAnalysis.ProxyAssembly.Compiled(Microsoft.CodeAnalysis.IAssemblySymbol! assembly) -> Stunts.CodeAnalysis.ProxyAssembly!
+static Stunts.CodeAnalysis.ProxyAssembly.Compiled(Microsoft.CodeAnalysis.Compilation! compilation) -> Stunts.CodeAnalysis.ProxyAssembly!
 static Stunts.CodeAnalysis.ProxyAssembly.DynamicProxy.get -> Stunts.CodeAnalysis.ProxyAssembly!
 Stunts.CodeAnalysis.ProxyAssembly
 Stunts.CodeAnalysis.ProxyAssembly.CanOverride(Microsoft.CodeAnalysis.ISymbol! member) -> bool
