@@ -1210,7 +1210,7 @@ namespace Stunts.UnitTests
                 {
                     CSharpSyntaxTree.ParseText(source, parseOptions, path: test + ".cs", encoding: Encoding.UTF8),
                     CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.cs"), parseOptions, path: "Stunt.cs", encoding: Encoding.UTF8),
-                    CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.StaticFactory.cs"), parseOptions, path: "Stunt.StaticFactory.cs", encoding: Encoding.UTF8),
+                    CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.CompiledFactory.cs"), parseOptions, path: "Stunt.CompiledFactory.cs", encoding: Encoding.UTF8),
                 },
                 reference == null ? References() : References().Append(reference),
                 compilationOptions);

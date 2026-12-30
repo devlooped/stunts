@@ -140,7 +140,7 @@ namespace Stunts.UnitTests
             var testsName = "LibraryTests" + version;
             (Compilation Compilation, byte[] Image) Compile(bool embedded)
             {
-                var api = new List<string> { "Stunt.cs", "Stunt.StaticFactory.cs" };
+                var api = new List<string> { "Stunt.cs", "Stunt.CompiledFactory.cs" };
                 if (embedded)
                     api.Add("Stunt.Embedded.cs");
 

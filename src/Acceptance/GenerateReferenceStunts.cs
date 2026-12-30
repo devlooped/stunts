@@ -67,7 +67,7 @@ var types = assemblies
     .ThenBy(type => type.Assembly.GetName().Name, StringComparer.Ordinal)
     .ToArray();
 
-var output = Path.Combine(SourceDirectory(), "Static", "Stunts.cs");
+var output = Path.Combine(SourceDirectory(), "Compiled", "Stunts.cs");
 Directory.CreateDirectory(Path.GetDirectoryName(output)!);
 File.WriteAllText(output, GenerateCSharp(types).ReplaceLineEndings("\n"), new UTF8Encoding(false));
 Console.WriteLine($"Generated {types.Length} Stunt.Of<T> calls from {assemblies.Count} assemblies in {output}.");

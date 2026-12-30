@@ -121,7 +121,7 @@ generated stunt is the delegate's `Target`.
 
 Every overload creates through the internal `Stunt.Create`, `StuntBuilder` included, so the first
 call of either runs the static constructor of `Stunt` that registers the factory of the assembly
-(`Stunt.StaticFactory.cs` or `Stunt.DynamicFactory.cs`). `typeof(Stunt)` alone does not run it.
+(`Stunt.CompiledFactory.cs` or `Stunt.DynamicFactory.cs`). `typeof(Stunt)` alone does not run it.
 The constructor arguments are `params object?[]`, as in `IStuntFactory.CreateStunt`.
 
 The VB file (`src/Stunts.Package/Stunt.vb`) mirrors the C# one: `Get`, `Builder` and the
@@ -605,7 +605,7 @@ packable: the `Stunts` package ships both in `analyzers/dotnet`, and `Stunts.Com
 
 The `Stunts` package has `lib` (`netstandard2.0`, `net8.0` and `net9.0`), `analyzers/dotnet`, `tools/5.0`,
 `build/netstandard2.0` (`Stunts.props`, `Stunts.targets`, `Stunts.Version.props`,
-`Stunt.StaticFactory.cs`, `Stunt.Embedded.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
+`Stunt.CompiledFactory.cs`, `Stunt.Embedded.cs`), `buildTransitive/netstandard2.0` (the same plus `Stunt.cs` and
 `Stunt.vb`, see "The Stunt API and transitive consumers"), and `skills/stunts` (`skills/stunts/SKILL.md` and `references/` at the repo root,
 packed via NuGetizer's `<PackageSkill>` and directly installable from the repo via `npx skills`). NuGet imports `buildTransitive` for direct references too when the package has it. NuGetizer packs every `None` item of
 a packaging project, at the package root unless it has a `PackFolder`, and the NoTargets SDK makes
@@ -654,7 +654,7 @@ The rule is evaluated in targets that run before `CoreCompile` (`_StuntsImplicit
 which is imported after the package targets. MSBuild compares the ids case-insensitively. The
 DynamicProxy target depends on the Stunts one and reads its `_StuntsUsesStuntApi`.
 
-- `Stunt.StaticFactory` compiles with compile-time stunts, `Stunt.DynamicFactory` without.
+- `Stunt.CompiledFactory` compiles with compile-time stunts, `Stunt.DynamicFactory` without.
 - The `Compile` items carry the metadata NuGet gives to `contentFiles` (`NuGetPackageId`,
   `NuGetPackageVersion`, `NuGetItemType`, `Pack`, `Private` and `Link`), so tools can tell them from the
   files of the project. `Stunts.DynamicProxy.targets` takes its version from its package folder, since
@@ -1238,10 +1238,10 @@ only change is the package reference, and a consumer of it that references `Stun
 ## Comparison package acceptance coverage
 
 `src/Acceptance/GenerateReferenceStunts.cs` is a .NET file-based app containing the stable
-package snapshot used by the `Static` acceptance project (prerelease references and the cloned
+package snapshot used by the `Compiled` acceptance project (prerelease references and the cloned
 `efcore` and `iotedge` repositories are intentionally excluded). Run
 `dotnet run --file GenerateReferenceStunts.cs` from `src/Acceptance` to regenerate
-`src/Acceptance/Static/Stunts.cs`. The generator always resolves that output relative to its own
+`src/Acceptance/Compiled/Stunts.cs`. The generator always resolves that output relative to its own
 source file. The file app disables `DeterministicSourcePaths` so CI path mapping does not
 rewrite its `CallerFilePath` to `/_`; other projects retain deterministic source paths.
 It loads the runtime assemblies from the comparison packages plus
@@ -1264,7 +1264,7 @@ preserve array ranks in C# order, including inside generic arguments and constra
 `AcceptanceTypeNameTests` compiles the script's actual formatting helpers without executing
 its package-loading entry point.
 
-Keep the script directives and `src/Acceptance/Static/Stunts.props` synchronized when the
+Keep the script directives and `src/Acceptance/Compiled/Stunts.props` synchronized when the
 comparison projects change. The props file gives the acceptance compilations matching metadata
 references; comparison-only references expose compile, runtime, and native assets, but not
 build targets or analyzers. Runtime dependencies are required because xUnit reflects over the
@@ -1276,7 +1276,7 @@ reference the packages (`Stunts.Extensions` included), never the projects of `sr
 `Stunts.Package.msbuildproj`, so the acceptance build would repack the packages it consumes.
 `src/Acceptance/nuget.config` maps `Stunts*` to that `bin` feed so package
 source mapping still restores the local packages.
-The root solution lists `Static.csproj` as a solution item rather than a project:
+The root solution lists `Compiled.csproj` as a solution item rather than a project:
 acceptance consumes the produced packages, whose NuGet cache entries are cleared by
 the package build, so including it in that build creates a bootstrap/cache-order cycle.
 

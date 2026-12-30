@@ -78,7 +78,7 @@
 
   <ItemGroup>
     <Compile Include="..\Stunts.Package\Stunt.cs" Link="Stunt\Stunt.cs" CopyToOutputDirectory="PreserveNewest" />
-    <Compile Include="..\Stunts.Package\Stunt.StaticFactory.cs" Link="Stunt\Stunt.StaticFactory.cs" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Stunts.Package\Stunt.CompiledFactory.cs" Link="Stunt\Stunt.CompiledFactory.cs" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\Stunts.Package\Stunt.Embedded.cs" Link="Stunt\Stunt.Embedded.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

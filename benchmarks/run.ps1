@@ -892,7 +892,7 @@ $($factories -join "`n")
 }
 
 function Write-CorpusFiles($directory, $library) {
-    $sourcePath = Join-Path $repo 'src/Acceptance/Static/Stunts.cs'
+    $sourcePath = Join-Path $repo 'src/Acceptance/Compiled/Stunts.cs'
     $raw = [IO.File]::ReadAllText($sourcePath)
 
     $pattern = [regex]'(?m)^    static void (Create(\d+))\(\)\r?\n        => _ = global::Stunts\.Stunt\.Of<([^\r\n]+)>\(\);'
@@ -1264,7 +1264,7 @@ if ($Mode -in 'Corpus', 'All') {
     })
 }
 
-$corpusPropsPath = Join-Path $repo 'src/Acceptance/Static/Stunts.props'
+$corpusPropsPath = Join-Path $repo 'src/Acceptance/Compiled/Stunts.props'
 $emitProp = if ($EmitGeneratedFiles) { "`n    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>" } else { '' }
 
 foreach ($scaleDef in $scales) {

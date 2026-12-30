@@ -63,7 +63,7 @@ namespace UnitTests
             var additionalSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "Stunt.cs",
-                "Stunt.StaticFactory.cs"
+                "Stunt.CompiledFactory.cs"
             };
 
             foreach (var source in args.SourceFiles.Where(x => additionalSources.Contains(Path.GetFileName(x.Path))))

@@ -4,6 +4,7 @@
     <File Path="Directory.Build.targets" />
     <File Path="nuget.config" />
   </Folder>
+  <Project Path="Compiled/Compiled.csproj" />
   <Project Path="CompiledAot/CompiledAot.csproj" />
   <Project Path="DependencyInjection/DependencyInjection.csproj" />
   <Project Path="Dynamic.Basic/Dynamic.Basic.vbproj" />
@@ -14,7 +15,6 @@
   <Project Path="Library/Library.csproj" />
   <Project Path="Library.Tests/Library.Tests.csproj" />
   <Project Path="Mixed/Mixed.csproj" />
-  <Project Path="Static/Static.csproj" />
   <Project Path="Transitive.Basic/Transitive.Basic.vbproj" />
   <Project Path="Transitive.FSharp/Transitive.FSharp.fsproj" />
   <Project Path="Transitive.OptOut/Transitive.OptOut.csproj" />
