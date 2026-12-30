@@ -1087,8 +1087,9 @@ Moq's generator relies on. `Scenarios/AddedInterfaceOverNonVirtualBase.cs` cover
 
 Generated pipeline access is qualified with `this`, and generated locals/lambda parameters
 avoid names from the intercepted signature. Signatures longer than the `MethodInvocation.Create`
-overload limit use an `ArgumentCollection` instead. Ref-struct and pointer accessors use the same
-holder path as methods. Ref-struct holders are invalidated in `finally`, including constructor
+overload limit use an `ArgumentCollection` instead. The accessors of a property or indexer with a
+ref struct or pointer as its type or index use the same holder path as methods
+(`Scenarios/HeldIndexers.cs`); `DirectStuntEmitter` leaves such indexers to `CSharpRewrite`. Ref-struct holders are invalidated in `finally`, including constructor
 interception; constructor output arguments already initialized by the base call must be preserved.
 Mixed holder and ordinary `ref`/`out` signatures copy pipeline outputs back to the caller.
 Init-only accessors cannot be assigned on another instance or inside an anonymous function (`CS8852`),
