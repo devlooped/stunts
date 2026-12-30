@@ -877,7 +877,8 @@ which does not compile for `netstandard2.0` or `net8.0` (`CS9240`), so `Stunts.c
 `net9.0` too and compiles them under `NET9_0_OR_GREATER`, next to the non-generic `StructRef`. A stunt
 with a ref struct in a signature therefore needs a project on .NET 9 or later (which gets that build)
 and C# 13 or later (to pass a ref struct as their type argument). `RefStructHolders` is that
-condition: the compilation sees `Stunts.StructRef`1`, and the language version. `UnsafeSignatureAnalyzer`
+condition: the compilation supports `RuntimeCapability.ByRefLikeGenerics`, sees `Stunts.StructRef`1`,
+`Stunts.SpanRef`1` and `Stunts.ReadOnlySpanRef`1`, and uses C# 13 or later. `UnsafeSignatureAnalyzer`
 reports `ST023` when it does not hold. It reads the version from the `ParseOptions` by reflection, since
 `Stunts.CodeAnalysis` cannot reference the C# compiler assembly (`RS1038`). No generator adds the
 holders to the consuming assembly any more.
@@ -887,10 +888,11 @@ runtime for Native AOT consumers, and the net9.0 one for the ref-struct holders.
 support, so `CheckEolTargetFramework` is off for that project.
 
 `UnsafeSignatureAnalyzer` reports `ST009` and `ST023` where a stunt is asked for: a call to a
-generator method, or a registration attribute of the assembly (`SymbolExtensions.IsRegistrationAttribute`,
-shared with the generator). It walks what the generator intercepts: overridable and interface
-members, the `Invoke` method of a delegate, and for compile-time stunts the accessible constructors
-of the base class (run-time stunts do not intercept constructors).
+generator method, an object creation (`new` or target-typed `new()`) whose constructor or generic type
+definition carries the generator attribute, or a registration attribute of the assembly
+(`SymbolExtensions.IsRegistrationAttribute`, shared with the generator). It walks what the generator
+intercepts: overridable and interface members, the `Invoke` method of a delegate, and for compile-time
+stunts the accessible constructors of the base class (run-time stunts do not intercept constructors).
 
 Visual Basic only supports run-time stunts: `Stunts.targets` forces `EnableCompileTimeStunts`
 to false for VB and warns (`ST011`) unless Stunts.DynamicProxy is installed, when the project

@@ -15,7 +15,8 @@ namespace Stunts.CodeAnalysis
     /// The generated code does not compile in those cases.
     /// </summary>
     /// <remarks>
-    /// It analyzes the stunts the generator creates: those of the calls to generator methods
+    /// It analyzes the stunts the generator creates: those of the calls to generator methods,
+    /// object creations whose constructor or generic type carries the generator attribute,
     /// and those of the registration attributes of the assembly.
     /// </remarks>
     [DiagnosticAnalyzer(LanguageNames.CSharp, LanguageNames.VisualBasic)]
@@ -41,7 +42,7 @@ namespace Stunts.CodeAnalysis
         /// <summary>
         /// Customizes the analyzer by specifying custom generator and registration attributes.
         /// </summary>
-        /// <param name="generatorAttribute">The attribute that flags generator methods.</param>
+        /// <param name="generatorAttribute">The attribute that flags generator methods, constructors, or generic types.</param>
         /// <param name="registrationAttribute">The generic assembly attribute whose type arguments
         /// request stunts, or <see langword="null"/> for none, as configured on the generator.</param>
         protected UnsafeSignatureAnalyzer(Type generatorAttribute, Type? registrationAttribute)
@@ -74,6 +75,7 @@ namespace Stunts.CodeAnalysis
                     return;
 
                 start.RegisterOperationAction(operation => AnalyzeInvocation(operation, closure), OperationKind.Invocation);
+                start.RegisterOperationAction(operation => AnalyzeObjectCreation(operation, closure), OperationKind.ObjectCreation);
 
                 if (registrationAttribute == null)
                     return;
@@ -114,6 +116,19 @@ namespace Stunts.CodeAnalysis
                 Analyze(
                     closure.Close(invocation.TargetMethod, context.CancellationToken).SelectMany(stuntDefinition => stuntDefinition.Types),
                     invocation.Syntax, context.Compilation, context.Options, context.ReportDiagnostic);
+        }
+
+        void AnalyzeObjectCreation(OperationAnalysisContext context, StuntClosure closure)
+        {
+            var creation = (IObjectCreationOperation)context.Operation;
+            if (creation.Constructor is { ContainingType.TypeArguments.IsEmpty: false } constructor &&
+                (closure.IsGenerator(constructor) || closure.IsGenerator(constructor.ContainingType)) &&
+                !StuntClosure.ContainsTypeParameter(constructor.ContainingType))
+            {
+                Analyze(
+                    constructor.ContainingType.TypeArguments,
+                    creation.Syntax, context.Compilation, context.Options, context.ReportDiagnostic);
+            }
         }
 
         // Reports at the source that asks for a stunt of the given types.

@@ -314,6 +314,269 @@ namespace Stunts.UnitTests
                 diagnostics.Select(diagnostic => diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)).Order());
         }
 
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        public void ReportsObjectCreationWithConstructorGeneratorAttributeWhenUnsafeFlagIsOff(bool compileTimeStunts, bool allowUnsafe)
+        {
+            var diagnostic = Assert.Single(Analyze(
+                ConstructorGeneratorObjectCreation,
+                new MockSignatureAnalyzer(),
+                compileTimeStunts,
+                allowUnsafe));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new Mock<Buffer>()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsObjectCreationWithConstructorGeneratorAttributeWithoutTheHolders()
+        {
+            var diagnostic = Assert.Single(Analyze(
+                ConstructorGeneratorObjectCreation,
+                new MockSignatureAnalyzer(),
+                LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new Mock<Buffer>()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsTargetTypedObjectCreationWithConstructorGeneratorAttributeWhenUnsafeBlocksAreOff()
+        {
+            var source = ConstructorGeneratorObjectCreation.Replace(
+                "public void Run() => new Mock<Buffer>();",
+                "public void Run() { Mock<Buffer> mock = new(); }");
+
+            var diagnostic = Assert.Single(Analyze(source, new MockSignatureAnalyzer(), compileTimeStunts: true, allowUnsafe: false));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsTargetTypedObjectCreationWithConstructorGeneratorAttributeWithoutTheHolders()
+        {
+            var source = ConstructorGeneratorObjectCreation.Replace(
+                "public void Run() => new Mock<Buffer>();",
+                "public void Run() { Mock<Buffer> mock = new(); }");
+
+            var diagnostic = Assert.Single(Analyze(source, new MockSignatureAnalyzer(), LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        public void ReportsObjectCreationWithTypeGeneratorAttributeWhenUnsafeFlagIsOff(bool compileTimeStunts, bool allowUnsafe)
+        {
+            var diagnostic = Assert.Single(Analyze(
+                TypeGeneratorObjectCreation,
+                new MockSignatureAnalyzer(),
+                compileTimeStunts,
+                allowUnsafe));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new Mock<Buffer>()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsObjectCreationWithTypeGeneratorAttributeWithoutTheHolders()
+        {
+            var diagnostic = Assert.Single(Analyze(
+                TypeGeneratorObjectCreation,
+                new MockSignatureAnalyzer(),
+                LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new Mock<Buffer>()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsTargetTypedObjectCreationWithTypeGeneratorAttributeWhenUnsafeBlocksAreOff()
+        {
+            var source = TypeGeneratorObjectCreation.Replace(
+                "public void Run() => new Mock<Buffer>();",
+                "public void Run() { Mock<Buffer> mock = new(); }");
+
+            var diagnostic = Assert.Single(Analyze(source, new MockSignatureAnalyzer(), compileTimeStunts: true, allowUnsafe: false));
+
+            Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsTargetTypedObjectCreationWithTypeGeneratorAttributeWithoutTheHolders()
+        {
+            var source = TypeGeneratorObjectCreation.Replace(
+                "public void Run() => new Mock<Buffer>();",
+                "public void Run() { Mock<Buffer> mock = new(); }");
+
+            var diagnostic = Assert.Single(Analyze(source, new MockSignatureAnalyzer(), LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+            Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            Assert.Equal("new()", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+        }
+
+        [Fact]
+        public void ReportsObjectCreationWithMultipleTypeArguments()
+        {
+            const string source = """
+                using System;
+                using Stunts.UnitTests.CustomGenerator;
+
+                public class Buffer
+                {
+                    public virtual int Sum(Span<int> data) => 0;
+                }
+
+                public class Mock<T1, T2>
+                {
+                    [MockGenerator]
+                    public Mock() { }
+                }
+
+                [MockGenerator]
+                public class TypeMock<T1, T2> { }
+
+                public class Test
+                {
+                    public void Run()
+                    {
+                        _ = new Mock<Buffer, IDisposable>();
+                        _ = new TypeMock<IDisposable, Buffer>();
+                    }
+                }
+                """;
+
+            var unsafeDiagnostics = Analyze(source, new MockSignatureAnalyzer(), compileTimeStunts: true, allowUnsafe: false);
+            Assert.Equal(2, unsafeDiagnostics.Length);
+            Assert.All(unsafeDiagnostics, diagnostic =>
+            {
+                Assert.Equal(StuntDiagnostics.UnsafeSignature.Id, diagnostic.Id);
+                Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            });
+            Assert.Equal(
+                ["new Mock<Buffer, IDisposable>()", "new TypeMock<IDisposable, Buffer>()"],
+                unsafeDiagnostics.Select(d => d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)).Order());
+
+            var holderDiagnostics = Analyze(source, new MockSignatureAnalyzer(), LanguageVersion.CSharp12);
+            Assert.Equal(2, holderDiagnostics.Length);
+            Assert.All(holderDiagnostics, diagnostic =>
+            {
+                Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+                Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
+            });
+        }
+
+        [Fact]
+        public void DoesNotReportOpenGenericTypeParametersInObjectCreation()
+        {
+            const string source = """
+                using System;
+                using Stunts.UnitTests.CustomGenerator;
+
+                public class Buffer
+                {
+                    public virtual int Sum(Span<int> data) => 0;
+                }
+
+                public class Box<T>
+                {
+                    public virtual int Sum(Span<int> data) => 0;
+                }
+
+                [MockGenerator]
+                public class Mock<T>
+                {
+                    [MockGenerator]
+                    public Mock() { }
+                }
+
+                [MockGenerator]
+                public class Mock<T1, T2> { }
+
+                public class Wrapper<T>
+                {
+                    public Mock<T> FromType() => new Mock<T>();
+                    public Mock<T> TargetTyped() { Mock<T> mock = new(); return mock; }
+                    public Mock<Box<T>> FromNested() => new Mock<Box<T>>();
+                    public Mock<Buffer, T> FromPartial() => new Mock<Buffer, T>();
+                }
+
+                public static class Helpers
+                {
+                    public static Mock<T> Create<T>() => new Mock<T>();
+                    public static Mock<T> CreateTargetTyped<T>() { Mock<T> mock = new(); return mock; }
+                    public static Mock<Box<T>> CreateNested<T>() => new Mock<Box<T>>();
+                    public static Mock<Buffer, T> CreatePartial<T>() => new Mock<Buffer, T>();
+                }
+                """;
+
+            Assert.Empty(Analyze(source, new MockSignatureAnalyzer(), compileTimeStunts: false, allowUnsafe: false, LanguageVersion.CSharp12));
+        }
+
+        [Fact]
+        public void DoesNotReportObjectCreationWithoutGeneratorAttribute()
+        {
+            const string source = """
+                using System;
+
+                public class Buffer
+                {
+                    public virtual int Sum(Span<int> data) => 0;
+                }
+
+                public class Plain<T> { }
+
+                public class Test
+                {
+                    public void Run() => new Plain<Buffer>();
+                }
+                """;
+
+            Assert.Empty(Analyze(source, new MockSignatureAnalyzer(), compileTimeStunts: false, allowUnsafe: false, LanguageVersion.CSharp12));
+        }
+
+        [Fact]
+        public void ReportsObjectCreationOnceWhenGeneratorAttributeIsOnTypeAndConstructor()
+        {
+            const string source = """
+                using System;
+                using Stunts.UnitTests.CustomGenerator;
+
+                public class Buffer
+                {
+                    public virtual int Sum(Span<int> data) => 0;
+                }
+
+                [MockGenerator]
+                public class Mock<T>
+                {
+                    [MockGenerator]
+                    public Mock() { }
+                }
+
+                public class Test
+                {
+                    public void Run() => new Mock<Buffer>();
+                }
+                """;
+
+            var diagnostic = Assert.Single(Analyze(source, new MockSignatureAnalyzer(), LanguageVersion.CSharp12));
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
+        }
+
         [Fact]
         public void ReportsADelegateParameterWhenUnsafeBlocksAreOff()
         {
@@ -459,6 +722,45 @@ namespace Stunts.UnitTests
             }
             """;
 
+        const string ConstructorGeneratorObjectCreation = """
+            using System;
+            using Stunts.UnitTests.CustomGenerator;
+
+            public class Buffer
+            {
+                public virtual int Sum(Span<int> data) => 0;
+            }
+
+            public class Mock<T>
+            {
+                [MockGenerator]
+                public Mock() { }
+            }
+
+            public class Test
+            {
+                public void Run() => new Mock<Buffer>();
+            }
+            """;
+
+        const string TypeGeneratorObjectCreation = """
+            using System;
+            using Stunts.UnitTests.CustomGenerator;
+
+            public class Buffer
+            {
+                public virtual int Sum(Span<int> data) => 0;
+            }
+
+            [MockGenerator]
+            public class Mock<T> { }
+
+            public class Test
+            {
+                public void Run() => new Mock<Buffer>();
+            }
+            """;
+
         sealed class MockSignatureAnalyzer : UnsafeSignatureAnalyzer
         {
             public MockSignatureAnalyzer() : base(typeof(MockGeneratorAttribute)) { }
@@ -509,6 +811,10 @@ namespace Stunts.UnitTests
 
         static Diagnostic[] Analyze(string source, DiagnosticAnalyzer analyzer, LanguageVersion languageVersion)
             => Analyze(source, Options(compileTimeStunts: true, allowUnsafe: true), languageVersion, analyzer);
+
+        static Diagnostic[] Analyze(string source, DiagnosticAnalyzer analyzer, bool compileTimeStunts, bool allowUnsafe,
+            LanguageVersion languageVersion = LanguageVersion.Latest)
+            => Analyze(source, Options(compileTimeStunts, allowUnsafe), languageVersion, analyzer);
 
         static Diagnostic[] Analyze(string source, AnalyzerConfigOptionsProvider? options,
             LanguageVersion languageVersion = LanguageVersion.Latest, DiagnosticAnalyzer? analyzer = null)
@@ -595,7 +901,7 @@ namespace Stunts.UnitTests
 
 namespace Stunts.UnitTests.CustomGenerator
 {
-    [AttributeUsage(AttributeTargets.Method)]
+    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Constructor | AttributeTargets.Class)]
     public class MockGeneratorAttribute : Attribute { }
 
     [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
