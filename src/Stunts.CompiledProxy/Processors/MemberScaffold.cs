@@ -57,10 +57,13 @@ namespace Stunts.Processors
             var members = new List<MemberDeclarationSyntax>();
             members.AddRange(Constructors(symbol, languageVersion));
 
+            var refStructHolders = RefStructHolders.Supported(context.Compilation, context.ParseOptions ?? syntax.SyntaxTree.Options);
             var generated = new Dictionary<string, ISymbol>();
             SeedBaseMembers(generated, symbol.BaseType, symbol.ContainingAssembly);
             foreach (var member in symbol.GetOverridableMembers(context.CancellationToken))
             {
+                if (!refStructHolders && RefStructHolders.IsSkippableVirtual(member))
+                    continue;
                 var key = ParameterSignature(member);
                 if (generated.ContainsKey(key))
                     continue;

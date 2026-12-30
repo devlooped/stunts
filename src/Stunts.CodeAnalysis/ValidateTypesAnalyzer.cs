@@ -59,8 +59,11 @@ namespace Stunts.CodeAnalysis
                 if (StuntClosure.Create(start.Compilation, generatorAttribute) is StuntClosure closure)
                 {
                     var compileTimeDisabled = BuildProperties.CompileTimeStuntsDisabled(start.Options.AnalyzerConfigOptionsProvider.GlobalOptions);
+                    var parseOptions = start.Compilation.SyntaxTrees.FirstOrDefault()?.Options;
+                    var refStructHolders = parseOptions != null &&
+                        (start.Compilation.Language != LanguageNames.CSharp || RefStructHolders.Supported(start.Compilation, parseOptions));
                     var cache = new ConcurrentDictionary<INamedTypeSymbol, TypeIssues>(SymbolEqualityComparer.Default);
-                    start.RegisterOperationAction(operation => AnalyzeOperation(operation, closure, compileTimeDisabled, cache), OperationKind.Invocation);
+                    start.RegisterOperationAction(operation => AnalyzeOperation(operation, closure, compileTimeDisabled, refStructHolders, cache), OperationKind.Invocation);
                 }
             });
         }
@@ -73,7 +76,7 @@ namespace Stunts.CodeAnalysis
             public (string Member, string Reason)? UnsupportedSignature;
         }
 
-        void AnalyzeOperation(OperationAnalysisContext context, StuntClosure closure, bool compileTimeDisabled, ConcurrentDictionary<INamedTypeSymbol, TypeIssues> cache)
+        void AnalyzeOperation(OperationAnalysisContext context, StuntClosure closure, bool compileTimeDisabled, bool refStructHolders, ConcurrentDictionary<INamedTypeSymbol, TypeIssues> cache)
         {
             var invocation = (IInvocationOperation)context.Operation;
             if (!closure.IsGenerator(invocation.TargetMethod))
@@ -81,10 +84,10 @@ namespace Stunts.CodeAnalysis
 
             // Generic wrappers are validated with the stunt types they create, not their type arguments.
             foreach (var (types, _) in closure.Close(invocation.TargetMethod, context.CancellationToken))
-                Validate(context, invocation, types, compileTimeDisabled, cache);
+                Validate(context, invocation, types, compileTimeDisabled, refStructHolders, cache);
         }
 
-        static void Validate(OperationAnalysisContext context, IInvocationOperation invocation, ImmutableArray<ITypeSymbol> types, bool compileTimeDisabled, ConcurrentDictionary<INamedTypeSymbol, TypeIssues> cache)
+        static void Validate(OperationAnalysisContext context, IInvocationOperation invocation, ImmutableArray<ITypeSymbol> types, bool compileTimeDisabled, bool refStructHolders, ConcurrentDictionary<INamedTypeSymbol, TypeIssues> cache)
         {
             foreach (var type in types.OfType<INamedTypeSymbol>())
             {
@@ -98,7 +101,7 @@ namespace Stunts.CodeAnalysis
                         result.FileLocal = InterfaceImplementation.FileLocalType(symbol);
                     }
 
-                    result.UnsupportedSignature = RuntimeSignature.UnsupportedInfo(symbol, context.Compilation, constructors: !compileTimeDisabled);
+                    result.UnsupportedSignature = RuntimeSignature.UnsupportedInfo(symbol, context.Compilation, constructors: !compileTimeDisabled, refStructHolders: refStructHolders);
                     return result;
                 });
 

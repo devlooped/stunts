@@ -76,6 +76,7 @@ namespace Stunts
             INamedTypeSymbol? fileLocal,
             ISymbol? inaccessible,
             (string Member, string Reason)? unsupported,
+            bool unsupportedRefStruct,
             bool isSealedClass,
             bool isMetadata)
         {
@@ -83,6 +84,7 @@ namespace Stunts
             FileLocal = fileLocal;
             Inaccessible = inaccessible;
             Unsupported = unsupported;
+            UnsupportedRefStruct = unsupportedRefStruct;
             IsSealedClass = isSealedClass;
             IsMetadata = isMetadata;
         }
@@ -91,6 +93,7 @@ namespace Stunts
         public INamedTypeSymbol? FileLocal { get; }
         public ISymbol? Inaccessible { get; }
         public (string Member, string Reason)? Unsupported { get; }
+        public bool UnsupportedRefStruct { get; }
         public bool IsSealedClass { get; }
         public bool IsMetadata { get; }
     }
@@ -164,16 +167,17 @@ namespace Stunts
                 }
             }
 
+            var refStructHolders = RefStructHolders.Supported(context.Compilation, context.ParseOptions);
             var validations = new TypeValidation[uniqueTypes.Count];
             if (uniqueTypes.Count >= 32)
             {
                 Parallel.For(0, uniqueTypes.Count, parallel, i =>
-                    validations[i] = ValidateType(uniqueTypes[i], context.Compilation));
+                    validations[i] = ValidateType(uniqueTypes[i], context.Compilation, refStructHolders));
             }
             else
             {
                 for (var i = 0; i < uniqueTypes.Count; i++)
-                    validations[i] = ValidateType(uniqueTypes[i], context.Compilation);
+                    validations[i] = ValidateType(uniqueTypes[i], context.Compilation, refStructHolders);
             }
 
             var pending = new List<PendingStunt>(candidates.Count);
@@ -282,6 +286,21 @@ namespace Stunts
                     }
                 }
                 if (hasDelegate && !candidate.TryValidateGeneratorTypes(out _))
+                    continue;
+
+                // Required ref-struct members (abstract class members, interface members, delegates,
+                // or accessible constructors) are reported as ST023 by UnsafeSignatureAnalyzer.
+                // Skip emitting the stunt here so missing holder types do not flood the build with CS0246.
+                var hasUnsupportedRefStruct = false;
+                for (var t = 0; t < candidate.Length; t++)
+                {
+                    if (validations[typeIndices[candidate[t]]].UnsupportedRefStruct)
+                    {
+                        hasUnsupportedRefStruct = true;
+                        break;
+                    }
+                }
+                if (hasUnsupportedRefStruct)
                     continue;
 
                 var ns = naming.GetNamespace(candidate);
@@ -745,15 +764,16 @@ namespace Stunts
             return emitted;
         }
 
-        static TypeValidation ValidateType(INamedTypeSymbol type, Compilation compilation)
+        static TypeValidation ValidateType(INamedTypeSymbol type, Compilation compilation, bool refStructHolders)
         {
             var staticAbstract = InterfaceImplementation.StaticAbstractMember(type);
             var fileLocal = InterfaceImplementation.FileLocalType(type);
             var inaccessible = InterfaceImplementation.InaccessibleMember(type, compilation);
-            var unsupported = RuntimeSignature.UnsupportedInfo(type, compilation);
+            var unsupported = RuntimeSignature.UnsupportedInfo(type, compilation, constructors: true, refStructHolders: refStructHolders);
+            var unsupportedRefStruct = !refStructHolders && RefStructHolders.RequiresHolders(type, compilation.Assembly, constructors: true);
             var isSealedClass = type.TypeKind == TypeKind.Class && type.IsSealed;
             var isMetadata = MetadataType(type, compilation);
-            return new TypeValidation(staticAbstract, fileLocal, inaccessible, unsupported, isSealedClass, isMetadata);
+            return new TypeValidation(staticAbstract, fileLocal, inaccessible, unsupported, unsupportedRefStruct, isSealedClass, isMetadata);
         }
 
         static string[] DefaultNames(HashSet<INamedTypeSymbol> defaults)

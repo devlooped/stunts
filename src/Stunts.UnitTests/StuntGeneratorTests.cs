@@ -1087,6 +1087,175 @@ public static class Test
         }
 
         [Fact]
+        public async Task SkipsNonAbstractVirtualRefStructOverridesWhenHoldersAreUnavailable()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System;
+                using System.IO;
+                using Stunts;
+
+                public class VirtualSpanMembers
+                {
+                    public virtual int Read(Span<byte> buffer) => Read(new byte[buffer.Length], 0, buffer.Length);
+                    public virtual int Read(byte[] buffer, int offset, int count) => 0;
+                    public virtual void Write(ReadOnlySpan<byte> buffer) { }
+                    public virtual ReadOnlySpan<char> Text => default;
+                    public virtual int this[ReadOnlySpan<char> key] => key.Length;
+                }
+
+                public static class Test
+                {
+                    public static Stream CreateStream() => Stunt.Of<Stream>();
+                    public static Stream CreateStreamWithInterface() => Stunt.Of<Stream, IDisposable>();
+                    public static VirtualSpanMembers CreateCustom() => Stunt.Of<VirtualSpanMembers>();
+                }
+                """, languageVersion: LanguageVersion.CSharp12);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            var analyzerDiagnostics = await compilation
+                .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new UnsafeSignatureAnalyzer()))
+                .GetAnalyzerDiagnosticsAsync();
+            Assert.Empty(analyzerDiagnostics.Where(d => d.Id == StuntDiagnostics.RefStructSignature.Id));
+
+            // Both DirectStuntEmitter (StreamStunt, VirtualSpanMembersStunt) and MemberScaffold fallback
+            // (StreamIDisposableStunt) omit virtual ref-struct overrides and never reference SpanRef/ReadOnlySpanRef.
+            var streamStunt = compilation.SyntaxTrees.Single(t => t.ToString().Contains("class StreamStunt")).ToString();
+            Assert.DoesNotContain("SpanRef", streamStunt);
+            Assert.DoesNotContain("ReadOnlySpanRef", streamStunt);
+
+            var streamWithInterface = compilation.SyntaxTrees.Single(t => t.ToString().Contains("class StreamIDisposableStunt")).ToString();
+            Assert.DoesNotContain("SpanRef", streamWithInterface);
+            Assert.DoesNotContain("ReadOnlySpanRef", streamWithInterface);
+
+            var customStunt = compilation.SyntaxTrees.Single(t => t.ToString().Contains("class VirtualSpanMembersStunt")).ToString();
+            Assert.DoesNotContain("SpanRef", customStunt);
+            Assert.DoesNotContain("ReadOnlySpanRef", customStunt);
+            Assert.DoesNotContain("StructRef", customStunt);
+
+            // Runtime check: Stream.Read(Span<byte>) and Stream.Write(ReadOnlySpan<byte>) inherit the
+            // base implementation, which delegates to the overridden array-based Read/Write methods.
+            var assembly = compilation.Emit(false);
+            var stream = (Stream)assembly.GetType("Test")!.GetMethod("CreateStream")!.Invoke(null, null)!;
+            byte[]? written = null;
+            Stunt.Get(stream)
+                .AddBehavior((invocation, next) =>
+                {
+                    if (invocation.MethodBase.Name == nameof(Stream.Read))
+                    {
+                        var buffer = invocation.Arguments.Get<byte[]>(0);
+                        var offset = invocation.Arguments.Get<int>(1);
+                        buffer[offset] = 42;
+                        buffer[offset + 1] = 43;
+                        return invocation.CreateValueReturn(2);
+                    }
+                    if (invocation.MethodBase.Name == nameof(Stream.Write))
+                    {
+                        var buffer = invocation.Arguments.Get<byte[]>(0);
+                        var offset = invocation.Arguments.Get<int>(1);
+                        var count = invocation.Arguments.Get<int>(2);
+                        written = buffer.AsSpan(offset, count).ToArray();
+                        return invocation.CreateReturn();
+                    }
+
+                    return next(invocation);
+                });
+
+            Span<byte> readBuf = stackalloc byte[4];
+            Assert.Equal(2, stream.Read(readBuf));
+            Assert.Equal(42, readBuf[0]);
+            Assert.Equal(43, readBuf[1]);
+
+            stream.Write(new byte[] { 7, 8, 9 }.AsSpan());
+            Assert.Equal(new byte[] { 7, 8, 9 }, written);
+        }
+
+        [Fact]
+        public void OverridesVirtualRefStructMembersWhenHoldersAreAvailable()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System.IO;
+                using Stunts;
+
+                public static class Test
+                {
+                    public static Stream CreateStream() => Stunt.Of<Stream>();
+                }
+                """, languageVersion: LanguageVersion.CSharp13);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            var streamStunt = compilation.SyntaxTrees.Single(t => t.ToString().Contains("class StreamStunt")).ToString();
+            Assert.Contains("SpanRef<byte>", streamStunt);
+            Assert.Contains("ReadOnlySpanRef<byte>", streamStunt);
+        }
+
+        [Fact]
+        public async Task SkipsEmittingStuntsWithRequiredRefStructMembersWhenHoldersAreUnavailable()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System;
+                using System.IO;
+                using Stunts;
+
+                public abstract class AbstractSpanReader
+                {
+                    public abstract int Read(Span<byte> buffer);
+                }
+
+                public interface ISpanReader
+                {
+                    int Read(Span<byte> buffer);
+                }
+
+                public delegate int SpanCallback(Span<byte> buffer);
+
+                public class SpanCtor
+                {
+                    public SpanCtor(Span<byte> buffer) { }
+                }
+
+                public static class Test
+                {
+                    public static AbstractSpanReader Abstract() => Stunt.Of<AbstractSpanReader>();
+                    public static ISpanReader Interface() => Stunt.Of<ISpanReader>();
+                    public static SpanCallback Delegate() => Stunt.Of<SpanCallback>();
+                    public static SpanCtor Ctor() => Stunt.Of<SpanCtor>();
+                    public static Stream ValidStream() => Stunt.Of<Stream>();
+                    public static IDisposable ValidInterface() => Stunt.Of<IDisposable>();
+                }
+                """, languageVersion: LanguageVersion.CSharp12);
+
+            Assert.Empty(diagnostics);
+            // Skipping the 4 unemittable stunts prevents CS0246 errors from flooding the compilation.
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+            Assert.DoesNotContain(compilation.SyntaxTrees, t => t.ToString().Contains("class AbstractSpanReaderStunt"));
+            Assert.DoesNotContain(compilation.SyntaxTrees, t => t.ToString().Contains("class ISpanReaderStunt"));
+            Assert.DoesNotContain(compilation.SyntaxTrees, t => t.ToString().Contains("class SpanCallbackStunt"));
+            Assert.DoesNotContain(compilation.SyntaxTrees, t => t.ToString().Contains("class SpanCtorStunt"));
+
+            // Valid stunts in the same compilation are still generated cleanly.
+            Assert.Contains(compilation.SyntaxTrees, t => t.ToString().Contains("class StreamStunt"));
+            Assert.Contains(compilation.SyntaxTrees, t => t.ToString().Contains("class IDisposableStunt"));
+
+            var analyzerDiagnostics = (await compilation
+                .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new UnsafeSignatureAnalyzer()))
+                .GetAnalyzerDiagnosticsAsync())
+                .Where(d => d.Id == StuntDiagnostics.RefStructSignature.Id)
+                .Select(d => d.GetMessage())
+                .ToArray();
+
+            Assert.Equal(4, analyzerDiagnostics.Length);
+            Assert.Contains(analyzerDiagnostics, m => m.Contains("'AbstractSpanReader.Read'"));
+            Assert.Contains(analyzerDiagnostics, m => m.Contains("'ISpanReader.Read'"));
+            Assert.Contains(analyzerDiagnostics, m => m.Contains("'SpanCallback.Invoke'"));
+            Assert.Contains(analyzerDiagnostics, m => m.Contains("'SpanCtor.SpanCtor'"));
+        }
+
+        [Fact]
         public void FailIfNoAvailableConstructor()
         {
             var code = @"

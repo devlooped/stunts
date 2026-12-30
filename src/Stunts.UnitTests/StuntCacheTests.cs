@@ -674,6 +674,108 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public void SeparatesCacheEntriesByRefStructHolderAvailability()
+        {
+            const string source = """
+                using System.IO;
+                using Stunts;
+
+                public static class Test
+                {
+                    public static Stream Create() => Stunt.Of<Stream>();
+                }
+                """;
+
+            var (diag13, comp13) = Generate(source, "Stream13", languageVersion: LanguageVersion.CSharp13);
+            Assert.Empty(diag13);
+            Assert.Empty(comp13.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Contains("SpanRef<byte>", Stunt(comp13, "StreamStunt"));
+            Assert.NotEqual(0, MarkEntries());
+
+            // C# 12 (holders unavailable) misses the C# 13 cache entry and omits virtual ref-struct overrides.
+            var (diag12, comp12) = Generate(source, "Stream12", languageVersion: LanguageVersion.CSharp12);
+            Assert.Empty(diag12);
+            Assert.Empty(comp12.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            var stunt12 = Stunt(comp12, "StreamStunt");
+            Assert.DoesNotContain(Marker, stunt12);
+            Assert.DoesNotContain("SpanRef<byte>", stunt12);
+
+            Assert.NotEqual(0, MarkEntries());
+
+            // Subsequent C# 13 and C# 12 runs each hit their own distinct cache entries.
+            var hit13 = Stunt(Generate(source, "Stream13Hit", languageVersion: LanguageVersion.CSharp13).Compilation, "StreamStunt");
+            Assert.Contains(Marker, hit13);
+            Assert.Contains("SpanRef<byte>", hit13);
+
+            var hit12 = Stunt(Generate(source, "Stream12Hit", languageVersion: LanguageVersion.CSharp12).Compilation, "StreamStunt");
+            Assert.Contains(Marker, hit12);
+            Assert.DoesNotContain("SpanRef<byte>", hit12);
+
+            // Same C# 13 language version and identical Stunts assembly identity, differing only in
+            // whether Stunts.StructRef<T> is defined (net8.0 vs net9.0+ Stunts.dll), must produce
+            // distinct fingerprint keys so net8.0 and net9.0+ builds never collide in the cache.
+            var parseOptions = ParseOptions().WithLanguageVersion(LanguageVersion.CSharp13);
+            var generator = new StuntGenerator();
+            var baseRefs = References()
+                .Where(r => !string.Equals(Path.GetFileName(r.Display), "Stunts.dll", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+            MetadataReference CompileStunts(string code)
+            {
+                var stub = CSharpCompilation.Create("Stunts",
+                    new[] { CSharpSyntaxTree.ParseText(code, parseOptions) },
+                    baseRefs,
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+                using var stream = new MemoryStream();
+                var result = stub.Emit(stream);
+                Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+                return MetadataReference.CreateFromImage(stream.ToArray());
+            }
+
+            var stuntsWithoutHolders = CompileStunts("""
+                namespace Stunts
+                {
+                    public interface IStunt { }
+                    public static class StuntDispatch { }
+                }
+                """);
+            var stuntsWithHolders = CompileStunts("""
+                namespace Stunts
+                {
+                    public interface IStunt { }
+                    public static class StuntDispatch { }
+                    public class StructRef<T> where T : allows ref struct { }
+                    public sealed class SpanRef<T> { }
+                    public sealed class ReadOnlySpanRef<T> { }
+                }
+                """);
+            var compOptions = CompilerArguments().CompilationOptions
+                .WithCryptoKeyFile(null)
+                .WithOutputKind(OutputKind.DynamicallyLinkedLibrary);
+            var withHolders = CSharpCompilation.Create(
+                "Holders",
+                new[] { CSharpSyntaxTree.ParseText("using System.IO;", parseOptions) },
+                baseRefs.Append(stuntsWithHolders),
+                compOptions);
+            var withoutHolders = CSharpCompilation.Create(
+                "Holders",
+                new[] { CSharpSyntaxTree.ParseText("using System.IO;", parseOptions) },
+                baseRefs.Append(stuntsWithoutHolders),
+                compOptions);
+
+            Assert.True(RefStructHolders.Supported(withHolders, parseOptions));
+            Assert.False(RefStructHolders.Supported(withoutHolders, parseOptions));
+
+            var fpWith = new StuntFingerprint(new ProcessorContext(withHolders, parseOptions), generator, generator.Processors, generator.NamingConvention, false);
+            var fpWithout = new StuntFingerprint(new ProcessorContext(withoutHolders, parseOptions), generator, generator.Processors, generator.NamingConvention, false);
+            var streamWith = withHolders.GetTypeByMetadataName("System.IO.Stream")!;
+            var streamWithout = withoutHolders.GetTypeByMetadataName("System.IO.Stream")!;
+
+            Assert.NotEqual(
+                fpWith.Stunt(new[] { streamWith }, true, "Stunts.StreamStunt"),
+                fpWithout.Stunt(new[] { streamWithout }, true, "Stunts.StreamStunt"));
+        }
+
+        [Fact]
         public void PrunesStaleEntriesTemporaryFilesAndOldVersionFolders()
         {
             var currentVersion = "v-current";

@@ -878,10 +878,19 @@ which does not compile for `netstandard2.0` or `net8.0` (`CS9240`), so `Stunts.c
 with a ref struct in a signature therefore needs a project on .NET 9 or later (which gets that build)
 and C# 13 or later (to pass a ref struct as their type argument). `RefStructHolders` is that
 condition: the compilation supports `RuntimeCapability.ByRefLikeGenerics`, sees `Stunts.StructRef`1`,
-`Stunts.SpanRef`1` and `Stunts.ReadOnlySpanRef`1`, and uses C# 13 or later. `UnsafeSignatureAnalyzer`
-reports `ST023` when it does not hold. It reads the version from the `ParseOptions` by reflection, since
-`Stunts.CodeAnalysis` cannot reference the C# compiler assembly (`RS1038`). No generator adds the
-holders to the consuming assembly any more.
+`Stunts.SpanRef`1` and `Stunts.ReadOnlySpanRef`1`, and uses C# 13 or later. When it does not hold,
+`InterceptedMembers.Overridable` (and therefore `DirectStuntEmitter`, `MemberScaffold`, `RuntimeSignature`,
+and `UnsafeSignatureAnalyzer`) skips non-abstract virtual/override class members whose signature uses a
+ref struct (such as `Stream.Read(Span<byte>)` and `Stream.Write(ReadOnlySpan<byte>)`), so the stunt
+inherits the base implementation instead of failing to compile. Required ref-struct members (abstract
+class members including partial property overrides with an inherited abstract accessor, interface members,
+delegate `Invoke`, and accessible constructors on compile-time stunts) are still reported as `ST023` by
+`UnsafeSignatureAnalyzer` and skipped by `StuntPipeline` so broken holder code does not flood the build
+with `CS0246`. `StuntFingerprint` tracks `WellKnownTypes.StructRef`/`SpanRef`/`ReadOnlySpanRef`,
+`RuntimeCapability.ByRefLikeGenerics`, and `RefStructHolders.SupportedByLanguage` so cache entries never
+collide across holder-supported and holder-unsupported compilations. `RefStructHolders` reads the version
+from the `ParseOptions` by reflection, since `Stunts.CodeAnalysis` cannot reference the C# compiler
+assembly (`RS1038`). No generator adds the holders to the consuming assembly any more.
 Native AOT coverage includes .NET 8 and .NET 10.
 Keep the netstandard2.0 runtime for analyzer hosts and legacy consumers, ship the net8.0
 runtime for Native AOT consumers, and the net9.0 one for the ref-struct holders. `net9.0` is out of

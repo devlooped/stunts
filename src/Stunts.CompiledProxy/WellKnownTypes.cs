@@ -9,6 +9,9 @@ namespace Stunts
         public const string UnconditionalSuppressMessageAttribute = "System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessageAttribute";
         public const string IStunt = "Stunts.IStunt";
         public const string StuntDispatch = "Stunts.StuntDispatch";
+        public const string StructRef = "Stunts.StructRef`1";
+        public const string SpanRef = "Stunts.SpanRef`1";
+        public const string ReadOnlySpanRef = "Stunts.ReadOnlySpanRef`1";
         public const string ModuleInitializerAttribute = "System.Runtime.CompilerServices.ModuleInitializerAttribute";
 
         /// <summary>
@@ -20,6 +23,9 @@ namespace Stunts
             UnconditionalSuppressMessageAttribute,
             IStunt,
             StuntDispatch,
+            StructRef,
+            SpanRef,
+            ReadOnlySpanRef,
         };
     }
 }

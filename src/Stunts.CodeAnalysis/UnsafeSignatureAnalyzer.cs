@@ -149,15 +149,17 @@ namespace Stunts.CodeAnalysis
                 .ToList();
             // Run-time stunts do not intercept constructors.
             var constructors = !BuildProperties.CompileTimeStuntsDisabled(global);
+            // Non-abstract virtual ref-struct members are skipped when holders are unavailable.
+            var refStructHolders = holders == null;
 
-            if (unsafeOff && Find(types, compilation.Assembly, constructors, IsUnsafe) is ISymbol member)
+            if (unsafeOff && Find(types, compilation.Assembly, constructors, refStructHolders, IsUnsafe) is ISymbol member)
                 report(Diagnostic.Create(
                     StuntDiagnostics.UnsafeSignature,
                     source.GetLocation(),
                     member.ContainingType.Name,
                     Name(member)));
 
-            if (holders != null && Find(types, compilation.Assembly, constructors, IsRefLike) is ISymbol held)
+            if (holders != null && Find(types, compilation.Assembly, constructors, refStructHolders, RefStructHolders.IsRefLike) is ISymbol held)
                 report(Diagnostic.Create(
                     StuntDiagnostics.RefStructSignature,
                     source.GetLocation(),
@@ -165,9 +167,6 @@ namespace Stunts.CodeAnalysis
                     Name(held),
                     holders));
         }
-
-        static bool IsRefLike(ITypeSymbol type)
-            => type.IsRefLikeType || type is ITypeParameterSymbol { AllowsRefLikeType: true };
 
         // A constructor has the name of its type, as it is written.
         static string Name(ISymbol member)
@@ -184,14 +183,14 @@ namespace Stunts.CodeAnalysis
             };
 
         // The first intercepted member with a type in its signature that matches.
-        static ISymbol? Find(IEnumerable<INamedTypeSymbol> types, IAssemblySymbol assembly, bool constructors, Func<ITypeSymbol, bool> matches)
+        static ISymbol? Find(IEnumerable<INamedTypeSymbol> types, IAssemblySymbol assembly, bool constructors, bool refStructHolders, Func<ITypeSymbol, bool> matches)
             => types
-                .SelectMany(type => InterceptedMembers.Of(type, assembly, constructors))
+                .SelectMany(type => InterceptedMembers.Of(type, assembly, constructors, refStructHolders))
                 .FirstOrDefault(member => InterceptedMembers.Uses(member, matches));
 
         static bool IsUnsafe(ITypeSymbol type)
         {
-            if (IsRefLike(type) || type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
+            if (RefStructHolders.IsRefLike(type) || type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer)
                 return true;
 
             if (type is IArrayTypeSymbol array)

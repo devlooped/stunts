@@ -131,7 +131,7 @@ namespace Stunts.UnitTests
         [InlineData(LanguageVersion.CSharp12)]
         public void ReportsARefStructWhenTheLanguageVersionLacksTheHolders(LanguageVersion languageVersion)
         {
-            var diagnostic = Assert.Single(Analyze(SpanStunt, languageVersion: languageVersion));
+            var diagnostic = Assert.Single(Analyze(AbstractSpanStunt, languageVersion: languageVersion));
 
             Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
             Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
@@ -145,6 +145,105 @@ namespace Stunts.UnitTests
         public void DoesNotReportARefStructWithTheFirstLanguageVersionThatHasTheHolders()
         {
             Assert.Empty(Analyze(SpanStunt, languageVersion: LanguageVersion.CSharp13));
+            Assert.Empty(Analyze(AbstractSpanStunt, languageVersion: LanguageVersion.CSharp13));
+        }
+
+        [Theory]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(false, false)]
+        public void DoesNotReportNonAbstractVirtualRefStructWithoutHolders(bool compileTimeStunts, bool allowUnsafe)
+        {
+            Assert.Empty(Analyze(SpanStunt, compileTimeStunts, allowUnsafe, LanguageVersion.CSharp12));
+            Assert.Empty(Analyze("""
+                using System;
+                using System.IO;
+                using Stunts;
+
+                public class VirtualRefStructs
+                {
+                    public virtual int Read(Span<byte> buffer) => 0;
+                    public virtual void Write(ReadOnlySpan<byte> buffer) { }
+                    public virtual ReadOnlySpan<char> Text => default;
+                    public virtual int this[ReadOnlySpan<char> key] => 0;
+                }
+
+                public class Test
+                {
+                    public void Run()
+                    {
+                        Stunt.Of<Stream>();
+                        Stunt.Of<VirtualRefStructs>();
+                    }
+                }
+                """, compileTimeStunts, allowUnsafe, LanguageVersion.CSharp12));
+        }
+
+        [Fact]
+        public void DoesNotReportNonAbstractVirtualRefStructWhenTheRuntimeLacksTheHolders()
+        {
+            Assert.Empty(AnalyzeWithoutByRefLikeGenerics(LanguageVersion.CSharp13, abstractMember: false));
+            Assert.Empty(AnalyzeWithoutByRefLikeGenerics(LanguageVersion.CSharp12, abstractMember: false));
+        }
+
+        [Fact]
+        public void ReportsAbstractOverrideAndPartialAbstractRefStructPropertyWithoutHolders()
+        {
+            var abstractOverride = Assert.Single(Analyze("""
+                using System;
+                using Stunts;
+
+                public class BaseBuffer
+                {
+                    public virtual int Sum(Span<int> data) => 0;
+                }
+
+                public abstract class AbstractOverrideBuffer : BaseBuffer
+                {
+                    public abstract override int Sum(Span<int> data);
+                }
+
+                public class Test
+                {
+                    public void Run() => Stunt.Of<AbstractOverrideBuffer>();
+                }
+                """, languageVersion: LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, abstractOverride.Id);
+            Assert.Contains("'AbstractOverrideBuffer.Sum'", abstractOverride.GetMessage());
+
+            var partialAbstract = Assert.Single(Analyze("""
+                using System;
+                using Stunts;
+
+                public abstract class BaseIndexer
+                {
+                    public abstract int this[ReadOnlySpan<char> key] { get; set; }
+                }
+
+                public abstract class PartialOverrideIndexer : BaseIndexer
+                {
+                    public override int this[ReadOnlySpan<char> key] { get => 0; }
+                }
+
+                public class FullOverrideIndexer : BaseIndexer
+                {
+                    public override int this[ReadOnlySpan<char> key] { get => 0; set { } }
+                }
+
+                public class Test
+                {
+                    public void Run()
+                    {
+                        Stunt.Of<PartialOverrideIndexer>();
+                        Stunt.Of<FullOverrideIndexer>();
+                    }
+                }
+                """, languageVersion: LanguageVersion.CSharp12));
+
+            Assert.Equal(StuntDiagnostics.RefStructSignature.Id, partialAbstract.Id);
+            Assert.Contains("'PartialOverrideIndexer.this[]'", partialAbstract.GetMessage());
         }
 
         [Fact]
@@ -211,7 +310,7 @@ namespace Stunts.UnitTests
         [Fact]
         public void ReportsBothDiagnosticsWhenUnsafeBlocksAreOffWithoutTheHolders()
         {
-            var diagnostics = Analyze(SpanStunt, compileTimeStunts: true, allowUnsafe: false, LanguageVersion.CSharp12);
+            var diagnostics = Analyze(AbstractSpanStunt, compileTimeStunts: true, allowUnsafe: false, LanguageVersion.CSharp12);
 
             Assert.Equal(
                 new[] { StuntDiagnostics.UnsafeSignature.Id, StuntDiagnostics.RefStructSignature.Id },
@@ -269,7 +368,7 @@ namespace Stunts.UnitTests
         [Fact]
         public void ReportsARegistrationWithoutTheHolders()
         {
-            var diagnostic = Assert.Single(Analyze(SpanRegistration, languageVersion: LanguageVersion.CSharp12));
+            var diagnostic = Assert.Single(Analyze(AbstractSpanRegistration, languageVersion: LanguageVersion.CSharp12));
 
             Assert.Equal(StuntDiagnostics.RefStructSignature.Id, diagnostic.Id);
             Assert.Contains("'Buffer.Sum'", diagnostic.GetMessage());
@@ -435,9 +534,9 @@ namespace Stunts.UnitTests
                 using System;
                 using Stunts.UnitTests.CustomGenerator;
 
-                public class Buffer
+                public abstract class Buffer
                 {
-                    public virtual int Sum(Span<int> data) => 0;
+                    public abstract int Sum(Span<int> data);
                 }
 
                 public class Mock<T1, T2>
@@ -555,9 +654,9 @@ namespace Stunts.UnitTests
                 using System;
                 using Stunts.UnitTests.CustomGenerator;
 
-                public class Buffer
+                public abstract class Buffer
                 {
-                    public virtual int Sum(Span<int> data) => 0;
+                    public abstract int Sum(Span<int> data);
                 }
 
                 [MockGenerator]
@@ -657,6 +756,21 @@ namespace Stunts.UnitTests
             }
             """;
 
+        const string AbstractSpanStunt = """
+            using System;
+            using Stunts;
+
+            public abstract class Buffer
+            {
+                public abstract int Sum(Span<int> data);
+            }
+
+            public class Test
+            {
+                public void Run() => Stunt.Of<Buffer>();
+            }
+            """;
+
         const string SpanConstructor = """
             using System;
             using Stunts;
@@ -696,6 +810,18 @@ namespace Stunts.UnitTests
             }
             """;
 
+        const string AbstractSpanRegistration = """
+            using System;
+            using Stunts;
+
+            [assembly: Stunt<Buffer>]
+
+            public abstract class Buffer
+            {
+                public abstract int Sum(Span<int> data);
+            }
+            """;
+
         // The attributes of a custom generator are those of the test assembly, which the compilation references.
         const string CustomGenerator = """
             using System;
@@ -705,9 +831,9 @@ namespace Stunts.UnitTests
             [assembly: Stunt<Buffer>]
             [assembly: Mock<Buffer>]
 
-            public class Buffer
+            public abstract class Buffer
             {
-                public virtual int Sum(Span<int> data) => 0;
+                public abstract int Sum(Span<int> data);
             }
 
             public static class Mocks
@@ -726,9 +852,9 @@ namespace Stunts.UnitTests
             using System;
             using Stunts.UnitTests.CustomGenerator;
 
-            public class Buffer
+            public abstract class Buffer
             {
-                public virtual int Sum(Span<int> data) => 0;
+                public abstract int Sum(Span<int> data);
             }
 
             public class Mock<T>
@@ -747,9 +873,9 @@ namespace Stunts.UnitTests
             using System;
             using Stunts.UnitTests.CustomGenerator;
 
-            public class Buffer
+            public abstract class Buffer
             {
-                public virtual int Sum(Span<int> data) => 0;
+                public abstract int Sum(Span<int> data);
             }
 
             [MockGenerator]
@@ -794,9 +920,9 @@ namespace Stunts.UnitTests
                 }
             }
 
-            public class Buffer
+            public abstract class Buffer
             {
-                public virtual int Sum(System.Span<int> data) => 0;
+                public abstract int Sum(System.Span<int> data);
             }
 
             public class Test
@@ -835,11 +961,17 @@ namespace Stunts.UnitTests
                 options, analyzer);
         }
 
-        static Diagnostic[] AnalyzeWithoutByRefLikeGenerics(LanguageVersion languageVersion)
+        static Diagnostic[] AnalyzeWithoutByRefLikeGenerics(LanguageVersion languageVersion, bool abstractMember = true)
         {
+            var source = abstractMember
+                ? SpanStuntWithoutByRefLikeGenerics
+                : SpanStuntWithoutByRefLikeGenerics
+                    .Replace("public abstract class Buffer", "public class Buffer")
+                    .Replace("public abstract int Sum(System.Span<int> data);", "public virtual int Sum(System.Span<int> data) => 0;");
+
             var compilation = CSharpCompilation.Create(
                 "UnsafeSignature",
-                new[] { CSharpSyntaxTree.ParseText(SpanStuntWithoutByRefLikeGenerics, new CSharpParseOptions(languageVersion), path: "Test.cs") },
+                new[] { CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(languageVersion), path: "Test.cs") },
                 options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
 
             Assert.False(compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics));

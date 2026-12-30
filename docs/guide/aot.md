@@ -50,9 +50,11 @@ for `MakeGenericMethod` after custom processors run. The built-in fallback uses 
 methods with by-reference, pointer or ref-struct signatures, type parameters that allow ref
 structs, and signatures that exceed the 16 inputs of a required `Action` or `Func` delegate.
 
-Ref-struct signatures need .NET 9 and C# 13 or later (`ST023`). Ref-struct and pointer signatures
-also need unsafe blocks, which the `Stunts` package enables: `ST009` reports them in a project that
-sets `AllowUnsafeBlocks` to `false`.
+Ref-struct signatures need .NET 9 and C# 13 or later (`ST023`); on earlier frameworks or language
+versions, non-abstract virtual ref-struct overrides (such as `Stream.Read(Span<byte>)`) are skipped so
+the stunt inherits the base implementation. Ref-struct and pointer signatures also need unsafe blocks,
+which the `Stunts` package enables: `ST009` reports them in a project that sets `AllowUnsafeBlocks`
+to `false`.
 
 ## Stunts the generator can't see
 
