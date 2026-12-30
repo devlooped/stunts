@@ -99,7 +99,7 @@ Target framework: `net10.0` (Native AOT compatible). Recommended outer-to-inner 
 ## Compile-Time Generation, Generic Wrappers & Native AOT
 
 - **Custom factories & wrappers:** Annotate any factory method calling `Stunt` with `[StuntGenerator]`. Generic methods forwarding their own type parameters to a stunt factory are *wrappers* and must be annotated (`ST016`, code fix available). Wrappers cannot use containing-type parameters (`ST017`), be virtual/interface members (`ST018`), or recurse/exceed depth 8 (`ST019`).
-- **Runtime-discovered types:** Register closed combinations explicitly with `[assembly: Stunt<T, T1..T8>]`. Unregistered requests throw `NotSupportedException` containing the exact attribute to add.
+- **Runtime-discovered types:** Register closed combinations explicitly with `[assembly: Stunt<T, T1..T8>]`. Unregistered requests fall back to `Stunts.DynamicProxy` when the application has it and the runtime supports dynamic code; otherwise they throw `NotSupportedException` containing the exact attribute to add.
 - **Native AOT (`.NET 8+`):**
   - Compiled stunts register typed constructors via `[ModuleInitializer]` without reflection.
   - Use `Ref.Create<T>()` instead of `Ref.Create(Type, object?)`.

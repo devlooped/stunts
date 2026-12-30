@@ -22,6 +22,29 @@ public class CompiledStuntFactoryTests
     }
 
     [Fact]
+    public void FallsBackToTheDynamicFactoryWithoutARegistration()
+    {
+        var assembly = typeof(CompiledStuntFactoryTests).Assembly;
+        var factory = new CompiledStuntFactory();
+        Assert.False(factory.TryCreateStunt(assembly, typeof(IUnregistered), [typeof(IDisposable)], [], out _));
+
+        var stunt = factory.CreateStunt(assembly, typeof(IUnregistered), [typeof(IDisposable)], []);
+
+        Assert.True(stunt.GetType().Assembly.IsDynamic);
+        Assert.IsAssignableFrom<IUnregistered>(stunt);
+        Assert.IsAssignableFrom<IDisposable>(stunt);
+        Assert.IsAssignableFrom<IStunt>(stunt);
+
+        var handler = Assert.IsType<UnregisteredHandler>(factory.CreateStunt(assembly, typeof(UnregisteredHandler), [], []));
+        Assert.IsAssignableFrom<IStunt>(handler.Target);
+    }
+
+    [Fact]
+    public void AGeneratorWithItsOwnAttributeDoesNotFallBack()
+        => Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory(typeof(TestGenerator)).CreateStunt(
+            typeof(CompiledStuntFactoryTests).Assembly, typeof(IUnregistered), [], []));
+
+    [Fact]
     public void RegisterResolver_ValidatesArguments()
     {
         var assembly = typeof(CompiledStuntFactoryTests).Assembly;
@@ -143,6 +166,8 @@ public class CompiledStuntFactoryTests
     sealed class OtherGenerator : Attribute { }
     sealed class CollisionGenerator : Attribute { }
     sealed class MultiResolverGenerator : Attribute { }
+    public interface IUnregistered { }
+    public delegate int UnregisteredHandler(int value);
     interface IMissing { }
     interface IAlpha { }
     interface IBeta { }

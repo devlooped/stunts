@@ -206,7 +206,8 @@ public static class Test { public static IDisposable Create() => Stunt.Of<IDispo
 
             Assert.Empty(diagnostics);
             var assembly = compilation.Emit(false);
-            var error = Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory().CreateStunt(
+            // Without its own generator attribute, the factory would fall back to Stunts.DynamicProxy.
+            var error = Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory(typeof(FakeGeneratorAttribute)).CreateStunt(
                 assembly, typeof(IDictionary<DateTime, decimal>), new[] { typeof(IDisposable) }, Array.Empty<object>()));
 
             Assert.Contains("[assembly: Stunt<System.Collections.Generic.IDictionary<System.DateTime, decimal>, System.IDisposable>]", error.Message);
@@ -360,8 +361,8 @@ public static class Test { }");
                 Assert.IsAssignableFrom<IList<Guid>>(test.GetMethod("FakedList")!.Invoke(null, null));
 
                 // The fakes requested by the library are not stunts of the consumer.
-                Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory().CreateStunt(
-                    libraryAssembly, typeof(IDisposable), Array.Empty<Type>(), Array.Empty<object>()));
+                Assert.False(new CompiledStuntFactory().TryCreateStunt(
+                    libraryAssembly, typeof(IDisposable), Array.Empty<Type>(), Array.Empty<object>(), out _));
             }
             finally
             {
@@ -1325,9 +1326,8 @@ namespace UnitTests
             Assert.IsAssignableFrom<IStunt>(second);
             Assert.False(first.GetType().IsGenericType);
 
-            var error = Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory().CreateStunt(assembly,
-                typeof(IDictionary<DateTime, decimal>), Array.Empty<Type>(), Array.Empty<object>()));
-            Assert.Contains("[assembly: Stunt<System.Collections.Generic.IDictionary<System.DateTime, decimal>>]", error.Message);
+            Assert.False(new CompiledStuntFactory().TryCreateStunt(assembly,
+                typeof(IDictionary<DateTime, decimal>), Array.Empty<Type>(), Array.Empty<object>(), out _));
 
             Stunt.Get(first).AddBehavior(new DefaultValueBehavior());
             Stunt.Get(second).AddBehavior(new DefaultValueBehavior());

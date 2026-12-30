@@ -182,14 +182,24 @@ namespace Stunts
         /// <paramref name="implementedInterfaces"/> by the generated code for 
         /// <paramref name="assembly"/>.
         /// </summary>
+        /// <remarks>
+        /// When no stunt is registered, <see cref="StuntFactory.Dynamic"/> creates it, if available: a project
+        /// with run-time stunts generates none for the generic methods it calls in a library with compile-time
+        /// stunts. The factory of a generator with its own generator attribute does not fall back, since a
+        /// run-time stunt lacks what that generator adds.
+        /// </remarks>
         /// <param name="assembly">The assembly requesting the stunt.</param>
         /// <param name="baseType">Base type of the stunt.</param>
         /// <param name="implementedInterfaces">Additional interfaces the stunt implements.</param>
         /// <param name="constructorArguments">Optional additional constructor arguments for the stunt.</param>
+        /// <exception cref="NotSupportedException">No stunt is registered and none can be created at run time.</exception>
         public object CreateStunt(Assembly assembly, Type baseType, Type[] implementedInterfaces, object?[] constructorArguments)
         {
             if (TryCreateStunt(assembly, baseType, implementedInterfaces, constructorArguments, out var stunt))
                 return stunt!;
+
+            if (generator == defaultGenerator && StuntFactory.Dynamic is { } fallback)
+                return fallback.CreateStunt(assembly, baseType, implementedInterfaces ?? Type.EmptyTypes, constructorArguments ?? Array.Empty<object?>());
 
             var type = StuntTypeName(baseType, implementedInterfaces);
             throw new NotSupportedException(ThisAssembly.Strings.StuntNotRegistered(type, GetAssemblyName(assembly)));

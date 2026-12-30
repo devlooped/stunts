@@ -160,6 +160,12 @@ same process: each assembly registers its own `IStuntFactory` via `StuntFactory.
 `StuntFactory.GetFactory` resolves the factory per requesting assembly (with `StuntFactory.Default`
 and `StuntFactory.UseAmbient` available as process-wide and async-local overrides).
 
+A library with compile-time stunts can have generic methods that create stunts of their type arguments
+(`[StuntGenerator]` wrappers). The source generator of the calling project generates the stunts those
+calls need, and a project with run-time stunts has none. The library then creates the missing stunts
+with `Stunts.DynamicProxy`, when the application has it and the runtime supports dynamic code.
+Otherwise the call throws `NotSupportedException`, which says what to add.
+
 ## Projects that get Stunts from another one
 
 A project that references a library built on Stunts, or a package that depends on it, has the `Stunt` class
@@ -171,6 +177,8 @@ project, as it does in the library.
 - The implicit `using Stunts` is only for the projects that reference `Stunts` or `Stunts.DynamicProxy`
   themselves and enable `ImplicitUsings` (in Visual Basic, implicit imports). `<Using Remove="Stunts" />`
   removes it, for example when another namespace you use has a type of the same name (`CS0104`).
+- `Stunts.DynamicProxy` turns off compile-time stunts in the C# projects that get it from another one too. Set
+  `EnableCompileTimeStunts` to `true` in such a project to keep them.
 - Set `IncludeStuntApi` to `false` to leave the class out of any project.
 
 ## Proxies by hand
