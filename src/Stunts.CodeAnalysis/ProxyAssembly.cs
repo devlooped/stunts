@@ -13,23 +13,32 @@ public sealed class ProxyAssembly
 {
     // Null for DynamicProxy, whose assembly only exists at run time.
     readonly IAssemblySymbol? assembly;
+    readonly bool refStructHolders;
 
-    ProxyAssembly(IAssemblySymbol? assembly) => this.assembly = assembly;
+    ProxyAssembly(IAssemblySymbol? assembly, bool refStructHolders)
+        => (this.assembly, this.refStructHolders) = (assembly, refStructHolders);
 
     /// <summary>
     /// The assembly that Castle DynamicProxy emits at run time. It can access the internal members of the
     /// assemblies that declare <c>[InternalsVisibleTo("DynamicProxyGenAssembly2")]</c>, with or without a
     /// public key, which includes the assembly being compiled.
     /// </summary>
-    public static ProxyAssembly DynamicProxy { get; } = new(null);
+    public static ProxyAssembly DynamicProxy { get; } = new(null, refStructHolders: true);
 
     /// <summary>
     /// The assembly that compile-time proxies are generated into. It can access its own internal members and
     /// those of the assemblies that give it friend access.
     /// </summary>
-    /// <param name="assembly">The assembly being compiled, from <see cref="Compilation.Assembly"/>.</param>
-    public static ProxyAssembly Compiled(IAssemblySymbol assembly)
-        => new(assembly ?? throw new ArgumentNullException(nameof(assembly)));
+    /// <remarks>
+    /// The proxies override the virtual members with a ref struct in their signature, such as a
+    /// <see cref="Span{T}"/>, only when the compilation targets .NET 9 or later with C# 13 or later.
+    /// Otherwise they inherit them from the contract, so the queries leave those members out.
+    /// </remarks>
+    /// <param name="compilation">The compilation that contains the proxies.</param>
+    public static ProxyAssembly Compiled(Compilation compilation)
+        => compilation is null
+            ? throw new ArgumentNullException(nameof(compilation))
+            : new(compilation.Assembly, RefStructHolders.Supported(compilation));
 
     /// <summary>
     /// The methods, properties, indexers and events that a proxy of <paramref name="contract"/> can override:
@@ -50,7 +59,7 @@ public sealed class ProxyAssembly
     /// <returns>The members, or an empty array when the contract is not a class or is sealed.</returns>
     public ImmutableArray<ISymbol> GetOverridableMembers(INamedTypeSymbol contract, CancellationToken cancellationToken = default)
         => contract is { TypeKind: TypeKind.Class, IsSealed: false, IsStatic: false }
-            ? InterceptedMembers.OfClass(contract, assembly, cancellationToken).ToImmutableArray()
+            ? InterceptedMembers.OfClass(contract, assembly, cancellationToken, refStructHolders).ToImmutableArray()
             : ImmutableArray<ISymbol>.Empty;
 
     /// <summary>
@@ -65,10 +74,11 @@ public sealed class ProxyAssembly
     /// <param name="property">The property or indexer, such as one of <see cref="GetOverridableMembers"/>.</param>
     /// <returns>
     /// The getter, or null when there is none or the proxy can't override it: the property or its class is
-    /// sealed, the property is not virtual or belongs to an interface, or the getter is not accessible.
+    /// sealed, the property is not virtual or belongs to an interface, the getter is not accessible, or the
+    /// proxy inherits the property because of a ref struct (see <see cref="Compiled"/>).
     /// </returns>
     public IMethodSymbol? GetOverridableGetter(IPropertySymbol property)
-        => IsInheritable(property.ContainingType) ? InterceptedMembers.OverridableGetter(property, assembly) : null;
+        => IsOverridden(property) ? InterceptedMembers.OverridableGetter(property, assembly) : null;
 
     /// <summary>
     /// The setter or init accessor that a proxy overrides when it overrides a property or indexer, found as
@@ -77,26 +87,32 @@ public sealed class ProxyAssembly
     /// <param name="property">The property or indexer, such as one of <see cref="GetOverridableMembers"/>.</param>
     /// <returns>The accessor, or null when there is none or the proxy can't override it.</returns>
     public IMethodSymbol? GetOverridableSetter(IPropertySymbol property)
-        => IsInheritable(property.ContainingType) ? InterceptedMembers.OverridableSetter(property, assembly) : null;
+        => IsOverridden(property) ? InterceptedMembers.OverridableSetter(property, assembly) : null;
 
     /// <summary>
     /// Whether a proxy can override a class member: a method, a property or an event, or a single property or
     /// event accessor.
     /// </summary>
     /// <remarks>
-    /// Reads the declaration of the member only, with the accessors that a property inherits. <see cref="GetOverridableMembers"/> also leaves out what a
-    /// class derived from the declaring one overrides, seals or hides.
+    /// Reads the declaration of the member only, with the accessors that a property inherits.
+    /// <see cref="GetOverridableMembers"/> also leaves out what a class derived from the declaring one
+    /// overrides, seals or hides.
     /// </remarks>
     /// <param name="member">The member or accessor.</param>
     /// <returns>
     /// Whether the member is abstract, virtual or a non-sealed override of a non-sealed class, and accessible to
-    /// a derived class in this assembly. False for the members of an interface.
+    /// a derived class in this assembly. False for the members of an interface, and for those the proxy
+    /// inherits because of a ref struct (see <see cref="Compiled"/>).
     /// </returns>
     public bool CanOverride(ISymbol member)
-        => IsInheritable(member.ContainingType) &&
+        => IsOverridden(member) &&
            (member is IMethodSymbol { AssociatedSymbol: not null }
                ? InterceptedMembers.IsOverridableSlot(member, assembly)
                : InterceptedMembers.IsOverridable(member, assembly));
 
-    static bool IsInheritable(INamedTypeSymbol? type) => type is { TypeKind: TypeKind.Class, IsSealed: false };
+    // Whether proxies override members like this one. An accessor follows its property, which a proxy
+    // overrides or inherits as a whole.
+    bool IsOverridden(ISymbol member)
+        => member.ContainingType is { TypeKind: TypeKind.Class, IsSealed: false } &&
+           (refStructHolders || !RefStructHolders.IsSkippableVirtual((member as IMethodSymbol)?.AssociatedSymbol ?? member));
 }

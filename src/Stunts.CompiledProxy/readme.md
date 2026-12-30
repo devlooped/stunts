@@ -302,8 +302,8 @@ class RecursiveMocksProvider : IStuntCandidatesProvider
 A generator that emits code *about* the proxies, such as a typed setup for each member, needs to know
 what a proxy of a class can override, in projects that use run-time proxies too, where no proxy
 exists at compile time. `ProxyAssembly`, in `Stunts.CodeAnalysis`, answers it with the rules the
-generator itself follows. Create it for the assembly that will contain the proxies, since that
-decides the internal members they can override:
+generator itself follows. Create it for the compilation that will contain the proxies, since that
+decides the internal members and the ref structs they can override:
 
 ```csharp
 using System.Collections.Generic;
@@ -314,7 +314,7 @@ static class SetupMembers
 {
     public static IEnumerable<IMethodSymbol> Of(INamedTypeSymbol contract, Compilation compilation, bool dynamicProxy)
     {
-        var proxy = dynamicProxy ? ProxyAssembly.DynamicProxy : ProxyAssembly.Compiled(compilation.Assembly);
+        var proxy = dynamicProxy ? ProxyAssembly.DynamicProxy : ProxyAssembly.Compiled(compilation);
         foreach (var member in proxy.GetOverridableMembers(contract))
         {
             if (member is IMethodSymbol method)
@@ -331,6 +331,9 @@ static class SetupMembers
   friend access. `ProxyAssembly.DynamicProxy` can access those of the assemblies that declare
   `[InternalsVisibleTo("DynamicProxyGenAssembly2")]`, even when the contract is in the project
   being compiled.
+- Compile-time proxies override the virtual members with a ref struct in their signature, such as
+  `Stream.Read(Span<byte>)`, only on .NET 9 or later with C# 13 or later. They inherit those members
+  otherwise, so `ProxyAssembly.Compiled` leaves them out.
 - `GetOverridableMembers` starts at the contract and goes toward its furthest base. It leaves out the
   members that a more derived class overrides, seals or hides, those of `object`, and those the
   compiler overrides in every record. It returns none for interfaces and sealed classes.

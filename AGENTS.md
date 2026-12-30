@@ -732,8 +732,10 @@ and implements, see `src/Stunts.CompiledProxy/readme.md`:
 - `ProxyAssembly` (`Stunts.CodeAnalysis`) starts from the contract, before a proxy exists:
   `GetOverridableMembers(contract)` for the members of a class, `GetOverridableGetter(property)` and
   `GetOverridableSetter(property)` for the accessors of a property, and `CanOverride(member)` for one
-  member or accessor. `Compiled(assembly)` and `DynamicProxy` decide the friend access to internals; the latter
-  looks for the name `DynamicProxyGenAssembly2` in `InternalsVisibleTo`, as Castle does.
+  member or accessor. `Compiled(compilation)` and `DynamicProxy` decide the friend access to internals; the latter
+  looks for the name `DynamicProxyGenAssembly2` in `InternalsVisibleTo`, as Castle does. `Compiled` also reads
+  `RefStructHolders.Supported(compilation)`, to leave out the virtual ref-struct members a stunt inherits
+  without the holders. Castle overrides them.
 - `InterceptedMembers.Overridable` is the only walk over the overridable members of a class: both
   emitters, `INamedTypeSymbolExtensions`, the analyzers and `ProxyAssembly` use it, so the query and the
   generated code cannot disagree. `ProxyAssemblyTests` compares the query with the overrides of both
