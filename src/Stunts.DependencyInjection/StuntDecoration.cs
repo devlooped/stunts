@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Stunts;
@@ -80,7 +79,7 @@ public sealed class StuntDecoration : IStunt
             Assembly.GetEntryAssembly() is { } entry && compiled.TryCreateStunt(entry, type, Type.EmptyTypes, Array.Empty<object>(), out stunt))
             return stunt!;
 
-        if ((provider.GetService<IStuntFactory>() ?? DynamicFactory()) is { } factory)
+        if ((provider.GetService<IStuntFactory>() ?? StuntFactory.Dynamic) is { } factory)
             return factory.CreateStunt(assembly, type, Type.EmptyTypes, Array.Empty<object>());
 
         throw new NotSupportedException(
@@ -88,24 +87,6 @@ public sealed class StuntDecoration : IStunt
             $"{nameof(StuntServiceCollectionExtensions)} with that type from a C# project with compile-time stunts, or add " +
             $"[assembly: Stunt<{CSharpTypeName.Format(type)}>] to it; otherwise install Stunts.DynamicProxy, " +
             "on a runtime that supports dynamic code, or register an IStuntFactory in the container.");
-    }
-
-    static IStuntFactory? DynamicFactory()
-    {
-#if NET8_0_OR_GREATER
-        // Native AOT removes the branch, so the probe neither runs there nor roots anything.
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-            return null;
-#endif
-        return Dynamic.Factory;
-    }
-
-    static class Dynamic
-    {
-        internal static readonly IStuntFactory? Factory =
-            Type.GetType("Stunts.DynamicStuntFactory, Stunts.DynamicProxy", throwOnError: false) is { } type
-                ? (IStuntFactory?)Activator.CreateInstance(type)
-                : null;
     }
 
     sealed class ServiceBehavior(Func<IServiceProvider, IStuntBehavior> factory) : IStuntBehavior

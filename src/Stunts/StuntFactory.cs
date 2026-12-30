@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 namespace Stunts
@@ -37,6 +39,24 @@ namespace Stunts
         /// A factory that throws <see cref="NotImplementedException"/>.
         /// </summary>
         public static IStuntFactory NotImplemented => nullFactory;
+
+        /// <summary>
+        /// Gets the factory of the <c>Stunts.DynamicProxy</c> package, or <see langword="null"/> when the
+        /// application does not have it or the runtime does not support dynamic code.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public static IStuntFactory? Dynamic
+        {
+            get
+            {
+#if NET8_0_OR_GREATER
+                // Native AOT removes the branch, so the probe neither runs there nor roots anything.
+                if (!RuntimeFeature.IsDynamicCodeSupported)
+                    return null;
+#endif
+                return DynamicProbe.Factory;
+            }
+        }
 
         /// <summary>
         /// Sets an ambient <see cref="IStuntFactory"/> for the current execution context, which
@@ -105,6 +125,14 @@ namespace Stunts
                 return registered;
 
             return defaultFactory;
+        }
+
+        static class DynamicProbe
+        {
+            internal static readonly IStuntFactory? Factory =
+                Type.GetType("Stunts.DynamicStuntFactory, Stunts.DynamicProxy", throwOnError: false) is { } type
+                    ? (IStuntFactory?)Activator.CreateInstance(type)
+                    : null;
         }
 
         sealed class AmbientDisposable : IDisposable

@@ -196,3 +196,4 @@ Stunts.StuntReference<T>.StuntReference(System.Lazy<T>! value) -> void
 Stunts.StuntReference<T>.StuntReference(System.Lazy<T>! value, System.Type![]! interfaces) -> void
 Stunts.StuntReference<T>.StuntReference(T value) -> void
 Stunts.StuntReference<T>.ToObject() -> T
+static Stunts.StuntFactory.Dynamic.get -> Stunts.IStuntFactory?

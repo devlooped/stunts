@@ -13,6 +13,7 @@
   <Project Path="Internals/Internals.csproj" />
   <Project Path="Library/Library.csproj" />
   <Project Path="Library.Tests/Library.Tests.csproj" />
+  <Project Path="Mixed/Mixed.csproj" />
   <Project Path="Static/Static.csproj" />
   <Project Path="Transitive.Basic/Transitive.Basic.vbproj" />
   <Project Path="Transitive.FSharp/Transitive.FSharp.fsproj" />

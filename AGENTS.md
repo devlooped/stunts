@@ -305,9 +305,7 @@ only when no registration exists (after a miss it runs the module constructor of
 assembly and looks again, as `CreateStunt` does) and lets construction failures propagate. It tries the
 `Stunts.DependencyInjection` name, then the assembly of `TService` and the entry assembly (for
 `[assembly: Stunt<T>]`), then an `IStuntFactory` registered in the container, then
-`Stunts.DynamicStuntFactory, Stunts.DynamicProxy`, probed once and cached behind
-`RuntimeFeature.IsDynamicCodeSupported` (a constant false in Native AOT, which removes the probe; the
-netstandard2.0 build always probes). It never reads `StuntFactory.Default`, whose registration
+`StuntFactory.Dynamic` (see "Native AOT"). It never reads `StuntFactory.Default`, whose registration
 depends on the `Stunt` class having run.
 
 `Decorate` and `DecorateKeyed` take interface and delegate services only, since a class stunt runs
@@ -678,7 +676,8 @@ wrapper the C# project closes) with `ST011` as an error, `Transitive.OptOut` set
 false, and `DynamicOnly` and `Dynamic.Basic` reference `Stunts.DynamicProxy` alone. `Transitive` has its own
 `Stunt` class, and Visual Basic and F# have none. `Library.Tests` references both `Library` and Stunts, with
 warnings as errors, for the conflicts described in "Embedded types", the implicit using, and the
-`StuntBuilder` and `StuntReference<T>` it shares with the library.
+`StuntBuilder` and `StuntReference<T>` it shares with the library. `Mixed` references both `Library` and
+`Stunts.DynamicProxy`, and calls the wrapper with a type the library does not close.
 
 ### Embedded types
 
@@ -849,9 +848,16 @@ per requesting assembly (and lock-free by assembly name for cross-assembly regis
 assembly names cached per `Assembly`), partitioned by generator (see "Several generators"), and
 allocates `Registration`'s overload cache lazily so parameterless stunts avoid a per-stunt
 `ConcurrentDictionary`. On a miss it invokes any registered resolvers for the generator, and if
-still missing runs the requester's module constructor once and retries, then throws
-`NotSupportedException` with the exact `[assembly: Stunt<...>]` line to add (formatted by
-`CSharpTypeName`). No matching or multiple matching constructors throw
+still missing runs the requester's module constructor once and retries. `TryCreateStunt` then returns
+false, while `CreateStunt` falls back to `StuntFactory.Dynamic`, or throws `NotSupportedException` with the
+exact `[assembly: Stunt<...>]` line to add (formatted by `CSharpTypeName`). The fallback serves the
+wrappers of a library with compile-time stunts called from a project with run-time ones, where no
+generator closes them (`src/Acceptance/Mixed`). Only the default generator has it: a run-time stunt lacks
+what another generator adds, such as the members of a mock. `StuntFactory.Dynamic` is
+`Stunts.DynamicStuntFactory, Stunts.DynamicProxy`, probed once and cached behind
+`RuntimeFeature.IsDynamicCodeSupported` (a constant false in Native AOT, which removes the probe; the
+netstandard2.0 build always probes). Since the unit tests reference `Stunts.DynamicProxy`, they check that a
+stunt is not registered with `TryCreateStunt`. No matching or multiple matching constructors throw
 `MissingMethodException`/`AmbiguousMatchException`. `IStuntFactory.CreateStunt` intentionally stays
 `Type`-based: downstream libraries (e.g. Moq-like recursive mocks) create stunts from runtime `Type`s.
 

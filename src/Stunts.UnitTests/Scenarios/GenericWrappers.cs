@@ -103,9 +103,8 @@ namespace Stunts.Scenarios.GenericWrappers
             Assert.False(second.GetType().IsGenericType);
             Assert.Same(typeof(Test).Assembly, first.GetType().Assembly);
 
-            var error = Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory().CreateStunt(
-                typeof(Test).Assembly, typeof(IDictionary<DateTime, decimal>), Array.Empty<Type>(), Array.Empty<object>()));
-            Assert.Contains("[assembly: Stunt<System.Collections.Generic.IDictionary<System.DateTime, decimal>>]", error.Message);
+            Assert.False(new CompiledStuntFactory().TryCreateStunt(
+                typeof(Test).Assembly, typeof(IDictionary<DateTime, decimal>), Array.Empty<Type>(), Array.Empty<object>(), out _));
         }
 
         [StuntGenerator]
@@ -134,8 +133,8 @@ namespace Stunts.Scenarios.GenericWrappers
         void RepeatedArguments()
         {
             Assert.IsAssignableFrom<IStunt>(Repeated<int>());
-            Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory().CreateStunt(
-                typeof(Test).Assembly, typeof(IRepeated<Tuple<int, string>>), Array.Empty<Type>(), Array.Empty<object>()));
+            Assert.False(new CompiledStuntFactory().TryCreateStunt(
+                typeof(Test).Assembly, typeof(IRepeated<Tuple<int, string>>), Array.Empty<Type>(), Array.Empty<object>(), out _));
         }
 
         [StuntGenerator]
@@ -269,8 +268,8 @@ namespace Stunts.Scenarios.GenericWrappers
             Assert.IsAssignableFrom<IStunt>(Vector<int>());
             var nonVector = typeof(IArrayBox<>).MakeGenericType(typeof(int).MakeArrayType(1));
 
-            Assert.Throws<NotSupportedException>(() => new CompiledStuntFactory().CreateStunt(
-                typeof(Test).Assembly, nonVector, Array.Empty<Type>(), Array.Empty<object>()));
+            Assert.False(new CompiledStuntFactory().TryCreateStunt(
+                typeof(Test).Assembly, nonVector, Array.Empty<Type>(), Array.Empty<object>(), out _));
         }
 
         [StuntGenerator]
