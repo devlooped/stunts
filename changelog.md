@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.0.0-rc.10](https://github.com/devlooped/stunts/tree/v1.0.0-rc.10) (2026-12-30)
+
+[Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.9...v1.0.0-rc.10)
+
+:twisted_rightwards_arrows: Merged:
+
+- Fix stunts of class indexers with a ref struct or pointer index [\#488](https://github.com/devlooped/stunts/pull/488) (@kzu)
+- Make ProxyAssembly leave out the ref-struct members a stunt inherits [\#487](https://github.com/devlooped/stunts/pull/487) (@kzu)
+- Skip non-abstract virtual ref-struct overrides when holders are unavailable [\#486](https://github.com/devlooped/stunts/pull/486) (@kzu)
+- Support object creation in UnsafeSignatureAnalyzer and strengthen RefStructHolders [\#485](https://github.com/devlooped/stunts/pull/485) (@kzu)
+- Test object virtual overrides on class stunts [\#484](https://github.com/devlooped/stunts/pull/484) (@kzu)
+
 ## [v1.0.0-rc.9](https://github.com/devlooped/stunts/tree/v1.0.0-rc.9) (2026-12-29)
 
 [Full Changelog](https://github.com/devlooped/stunts/compare/v1.0.0-rc.8...v1.0.0-rc.9)
