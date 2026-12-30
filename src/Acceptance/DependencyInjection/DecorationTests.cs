@@ -66,6 +66,19 @@ public class DecorationTests
     }
 
     [Fact]
+    public void DecoratesAServiceTheLibraryStuntsToo()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<ICalculator>(_ => Calculators.Create());
+        services.Decorate<ICalculator>(stunt => stunt.AddBehavior(new RecordingBehavior()));
+
+        using var provider = services.BuildServiceProvider();
+        var calculator = provider.GetRequiredService<ICalculator>();
+        Assert.Equal(0, calculator.Add(1, 2));
+        Assert.Same(typeof(DecorationTests).Assembly, calculator.GetType().Assembly);
+    }
+
+    [Fact]
     public void ResolvesAndScopesExtensionBehaviors()
     {
         using var meter = new Meter("DependencyInjection.Acceptance");

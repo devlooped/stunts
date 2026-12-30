@@ -409,6 +409,10 @@ direct project references without changing the referenced projects. This applies
 code too and works with Native AOT. Set `StuntsProjectInternals` to `false` to opt out or select
 assemblies with [`StuntsAccessInternals`](docs/guide/generation.md#internal-types-and-members).
 
+A library and its tests can both use Stunts and stunt the same types: the generated stunts and the
+`Stunt` class are hidden from other projects. Set `EmbeddedStunts` to `false` in a project to
+[use its generated stunts from another one](docs/guide/compatibility.md#generated-names).
+
 Generated stunts are cached in `.vs/stunts-cache` at the repository root, a folder the standard
 .NET `.gitignore` already excludes. A later build reuses a stunt as long as the types it implements
 keep the same declarations and member signatures, so changing method bodies, tests or unrelated

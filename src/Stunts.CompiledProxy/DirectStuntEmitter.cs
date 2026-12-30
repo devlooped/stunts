@@ -93,6 +93,7 @@ namespace Stunts
 
         static readonly HashSet<string> SkipAttributes = new HashSet<string>(StringComparer.Ordinal)
         {
+            EmbeddedAttribute.MetadataName,
             "System.ParamArrayAttribute",
             "System.Reflection.DefaultMemberAttribute",
             "System.Runtime.CompilerServices.AsyncStateMachineAttribute",
@@ -457,6 +458,8 @@ namespace Stunts
                 sb.Append(PragmasText);
                 sb.Append("using System.Runtime.CompilerServices;\n");
                 sb.Append("namespace ").Append(ns).Append("\n{\n");
+                if (context.EmbedStunts)
+                    sb.Append("    ").Append(EmbeddedAttribute.Text).Append('\n');
                 sb.Append("    [CompilerGenerated]\n    ");
                 sb.Append(IsPublicType(iface) ? "public" : "internal");
                 sb.Append(" class ").Append(name).Append(" : ").Append(ifaceType).Append("\n    {\n");
@@ -1698,6 +1701,9 @@ namespace Stunts
                         indent += "    ";
                     }
                 }
+
+                if (context.EmbedStunts && !mustNest)
+                    sb.Append(indent).Append(EmbeddedAttribute.Text).Append('\n');
 
                 // Class attributes (from primary proxied type, not for delegate stunts whose base is object).
                 if (!delegateStunt)

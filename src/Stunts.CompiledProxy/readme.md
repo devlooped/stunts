@@ -448,6 +448,11 @@ calls to its own `[StuntGenerator]` methods, and your generator for calls to you
 `NamingConvention` with its own root namespace or suffix, so the proxies both generate for the same
 type have different names.
 
+Your proxies are marked `[Microsoft.CodeAnalysis.Embedded]` too, so a library and its tests can both
+generate them for the same type, unless the project sets the `EmbeddedStunts` property to `false`.
+The generator declares the attribute in projects that don't. If your package declares it as well,
+make it `sealed partial class EmbeddedAttribute : System.Attribute`, which merges with the others.
+
 <!-- include https://github.com/devlooped/.github/raw/main/osmf.md -->
 
 <!-- include https://github.com/devlooped/sponsors/raw/main/footer.md -->

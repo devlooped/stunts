@@ -61,6 +61,8 @@ namespace Stunts
                 .WithModifiers(TokenList(Token(IsPublic(iface) ? SyntaxKind.PublicKeyword : SyntaxKind.InternalKeyword)))
                 .WithBaseList(BaseList(SingletonSeparatedList<BaseTypeSyntax>(
                     SimpleBaseType(MemberScaffold.TypeName(iface)))));
+            if (context.EmbedStunts)
+                declaration = declaration.AddAttributeLists(EmbeddedAttribute.Syntax);
 
             return CompilationUnit()
                 .WithMembers(

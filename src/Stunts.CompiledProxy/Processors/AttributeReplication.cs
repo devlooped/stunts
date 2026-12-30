@@ -36,9 +36,11 @@ namespace Stunts.Processors
             genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
             miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 
-        // Written by the compiler from keywords and annotations we already emit.
+        // Written by the compiler from keywords and annotations we already emit, or decided for
+        // the stunt itself (Embedded).
         static readonly HashSet<string> Skip = new HashSet<string>(StringComparer.Ordinal)
         {
+            EmbeddedAttribute.MetadataName,
             "System.ParamArrayAttribute",
             "System.Reflection.DefaultMemberAttribute",
             "System.Runtime.CompilerServices.AsyncStateMachineAttribute",

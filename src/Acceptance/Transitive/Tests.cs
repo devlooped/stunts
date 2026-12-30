@@ -32,5 +32,13 @@ namespace Transitive
             Assert.Null(counter);
             Assert.Same(typeof(Tests).Assembly, lookup.GetType().Assembly);
         }
+
+        [Fact]
+        public void LibraryAndTestsCloseTheSameStunt()
+        {
+            // Both register it under the assembly of the library, and either one works.
+            Calculators.Lookup<int>().Add("count", 1);
+            Calculators.CreateLookup(1).Add("count", 1);
+        }
     }
 }

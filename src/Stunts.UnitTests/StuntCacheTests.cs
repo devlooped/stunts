@@ -624,6 +624,40 @@ namespace Stunts.UnitTests
             Assert.DoesNotContain("using CustomSdk.One;", diffImportsStunt);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void DistinguishesEmbeddedStunts(bool syntaxPipeline)
+        {
+            const string source = """
+                using Stunts;
+                public interface IGreeter { string Name { get; } string Greet() => "Hello " + Name; }
+                public static class Test { public static IGreeter Create() => Stunt.Of<IGreeter>(); }
+                """;
+            var generator = syntaxPipeline ? new StuntGenerator().WithProcessor(new PrepareProcessor()) : new StuntGenerator();
+
+            void Check(bool embedded, bool cached)
+            {
+                var (diagnostics, compilation) = Generate(source, generator: generator, embedded: embedded);
+
+                Assert.Empty(diagnostics);
+                Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+                foreach (var name in new[] { "IGreeterStunt", "DefaultIGreeter" })
+                {
+                    var code = Stunt(compilation, name);
+                    Assert.Equal(cached, code.Contains(Marker));
+                    Assert.Equal(embedded, code.Contains(EmbeddedAttribute.Text));
+                }
+            }
+
+            Check(embedded: true, cached: false);
+            MarkEntries();
+            Check(embedded: false, cached: false);
+            MarkEntries();
+            Check(embedded: true, cached: true);
+            Check(embedded: false, cached: true);
+        }
+
         [Fact]
         public void DoesNotCacheWithoutDirectory()
         {
@@ -1124,7 +1158,7 @@ namespace Stunts.UnitTests
         (ImmutableArray<Diagnostic> Diagnostics, Compilation Compilation) Generate(string source, string? assemblyName = null,
             MetadataReference? reference = null, bool aot = false, bool cache = true, StuntGenerator? generator = null,
             LanguageVersion? languageVersion = null, NullableContextOptions? nullable = null, bool? allowUnsafe = null,
-            bool? emitCompilerGeneratedFiles = null,
+            bool? emitCompilerGeneratedFiles = null, bool embedded = true,
             [CallerMemberName] string? test = null)
         {
             var parseOptions = ParseOptions();
@@ -1157,6 +1191,8 @@ namespace Stunts.UnitTests
                 properties[BuildProperties.Name.PublishAot] = "true";
             if (emitCompilerGeneratedFiles.HasValue)
                 properties[BuildProperties.Name.EmitCompilerGeneratedFiles] = emitCompilerGeneratedFiles.Value ? "true" : "false";
+            if (!embedded)
+                properties[BuildProperties.Name.EmbeddedStunts] = "false";
 
             var optionsProvider = new PropertiesProvider(EditorConfigOptionsProvider.Create(Directory.EnumerateFiles(
                 Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, ThisAssembly.Project.IntermediateOutputPath),
@@ -1174,12 +1210,12 @@ namespace Stunts.UnitTests
         static CSharpCommandLineArguments CompilerArguments()
             => CSharpCommandLineParser.Default.Parse(File.ReadAllLines("csc.txt"), ThisAssembly.Project.MSBuildProjectDirectory, sdkDirectory: null);
 
-        static CSharpParseOptions ParseOptions()
+        internal static CSharpParseOptions ParseOptions()
             => ((CSharpParseOptions)CompilerArguments().ParseOptions)
                 .WithLanguageVersion(LanguageVersion.Latest)
                 .WithFeatures(Enumerable.Empty<KeyValuePair<string, string>>());
 
-        static IEnumerable<MetadataReference> References()
+        internal static IEnumerable<MetadataReference> References()
         {
             var libs = new HashSet<string>(File.ReadAllLines("lib.txt"), StringComparer.OrdinalIgnoreCase)
                 .Distinct(FileNameEqualityComparer.Default)
@@ -1276,31 +1312,6 @@ namespace Stunts.UnitTests
                             SyntaxFactory.LiteralExpression(SyntaxKind.StringLiteralExpression, SyntaxFactory.Literal(tag))))
                         .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken)));
                 }
-            }
-        }
-
-        sealed class PropertiesProvider : AnalyzerConfigOptionsProvider
-        {
-            readonly AnalyzerConfigOptionsProvider original;
-            readonly AnalyzerConfigOptions options;
-
-            public PropertiesProvider(AnalyzerConfigOptionsProvider original, Dictionary<string, string> properties)
-                => (this.original, options) = (original, new Options(original.GlobalOptions, properties));
-
-            public override AnalyzerConfigOptions GlobalOptions => options;
-            public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => original.GetOptions(tree);
-            public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => original.GetOptions(textFile);
-
-            sealed class Options : AnalyzerConfigOptions
-            {
-                readonly AnalyzerConfigOptions original;
-                readonly Dictionary<string, string> properties;
-
-                public Options(AnalyzerConfigOptions original, Dictionary<string, string> properties)
-                    => (this.original, this.properties) = (original, properties);
-
-                public override bool TryGetValue(string key, out string value)
-                    => properties.TryGetValue(key, out value!) || original.TryGetValue(key, out value!);
             }
         }
     }

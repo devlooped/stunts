@@ -66,6 +66,12 @@ Each assembly has its own `Stunts.Generated.StuntRegistrations` helper so friend
 can use the same generator. The helper is file-local on C# 11 and later. On C# 9 and 10 its
 name includes a stable hash of the assembly name.
 
+The generated stunts and the `Stunt`, `StuntReference<T>` and `StuntBuilder` classes are marked
+`[Microsoft.CodeAnalysis.Embedded]`, so C# code in another project cannot name them, not even with
+access to internals. Set [`EmbeddedStunts`](generation.md#the-generation-cache) to `false` in the
+project that generates them to use them from another one, such as a stunt you made public with
+`public partial class ICalculatorStunt { }`. `StuntDefinitions` is not marked, since other projects read it.
+
 ## The base of StuntGeneratorAttribute
 
 `StuntGeneratorAttribute` derives from `System.ComponentModel.DataAnnotations.ValidationAttribute`
@@ -113,16 +119,17 @@ every release, so the compiler tells the releases apart.
 ## A library and its tests
 
 When a library and its tests both reference Stunts, each compiles its own internal `Stunt` class
-and stunts. The test project can see both sets through [project internals](generation.md#internal-types-and-members)
-or an explicit `InternalsVisibleTo`. If this triggers `CS0436`, the compiler uses the local types.
-Set `StuntsProjectInternals` to `false` if the tests do not need automatic access, or silence the
-warning in the test project:
+and stunts. They don't conflict when the test project can see the internals of the library, through
+[project internals](generation.md#internal-types-and-members) or `InternalsVisibleTo`: the compiler
+ignores the [embedded types](#generated-names) of another assembly.
 
-```xml
-<PropertyGroup>
-  <NoWarn>$(NoWarn);CS0436</NoWarn>
-</PropertyGroup>
-```
+- A test project that uses the `Stunt` class needs its own reference to Stunts, since it cannot use
+  the class of the library.
+- `Stunts` and `Stunts.DynamicProxy` declare `Microsoft.CodeAnalysis.EmbeddedAttribute` in the projects
+  that reference them. If yours has a declaration already, make it `partial` (`CS0260`).
+- `CS0436` still appears if the library sets `EmbeddedStunts` to `false`, or if it is built with a compiler
+  that doesn't let a project declare the attribute, before .NET SDK 9.0.200 or Visual Studio 17.13. The
+  compiler then uses the types of the test project, and the warning can be silenced.
 
 ## Migrating from 1.0.0-rc
 
@@ -246,6 +253,12 @@ Create arguments with `Argument.Create<T>`, `new Argument<T>(...)` or `new Objec
 The constructors, `Invalidate` and `Value` of `StructRef<T>`, `SpanRef<T>` and `ReadOnlySpanRef<T>`
 are hidden from the editor and outside the source promise: see
 [Infrastructure for generated code](#infrastructure-for-generated-code).
+
+### Generated stunts are hidden from other projects
+
+The generated stunts and the `Stunt` classes are [embedded](#generated-names). C# code that uses the
+ones of a referenced project no longer compiles: reference Stunts in the project that uses them, or
+set `EmbeddedStunts` to `false` in the project that has them.
 
 ### Observability captures arguments on request
 

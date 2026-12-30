@@ -105,7 +105,8 @@ Target framework: `net10.0` (Native AOT compatible). Recommended outer-to-inner 
   - Ref-struct signatures require `.NET 9+`, `C# 13+` (`ST023`), and `AllowUnsafeBlocks=true` (`ST009`, enabled by `Stunts`).
   - Set `<PublishAot>true</PublishAot>` or `<IsAotCompatible>true</IsAotCompatible>` to surface `ST014` (runtime proxy fallback) and `ST015` (remaining `MakeGenericMethod` calls or `IQueryable` defaults).
 - C# compile-time stunts and handwritten code can access internals of direct project references by default, including under Native AOT. Set `StuntsProjectInternals=false` to opt out. Use `<StuntsAccessInternals Include="AssemblyName" />` to select specific assemblies independently.
-- **Useful MSBuild properties:** `EnableCompileTimeStunts` (`true` on C# unless `Stunts.DynamicProxy` is installed), `StuntsCacheDir`, `EnableStuntsCache`, `EmitCompilerGeneratedFiles`, `SkipCompilerExecution`, `DebugStuntGenerator`. Set `STUNTS_PROFILE=<path>` to log generator timings and cache hits/misses.
+- Generated stunts and the `Stunt`, `StuntReference<T>` and `StuntBuilder` classes are `[Embedded]`: C# code in other projects cannot name them, so a library and its tests can both stunt the same types without `CS0436`. The tests need their own `Stunts` reference. Set `EmbeddedStunts=false` in the project that generates them to share them.
+- **Useful MSBuild properties:** `EnableCompileTimeStunts` (`true` on C# unless `Stunts.DynamicProxy` is installed), `EmbeddedStunts`, `StuntsCacheDir`, `EnableStuntsCache`, `EmitCompilerGeneratedFiles`, `SkipCompilerExecution`, `DebugStuntGenerator`. Set `STUNTS_PROFILE=<path>` to log generator timings and cache hits/misses.
 
 ## Reference Guides
 

@@ -138,6 +138,7 @@ namespace Stunts
 
             var options = context.AnalyzerConfigOptions.GlobalOptions;
             var pretty = BuildProperties.EmitCompilerGeneratedFiles(options);
+            context = context with { EmbedStunts = BuildProperties.EmbeddedStunts(options) };
             var canDirectEmit = DirectStuntEmitter.CanEmit(processors, out var defaultImports, out var postFixups);
             var cache = StuntFingerprint.Cacheable(processors) ? StuntCache.Create(options, StuntFingerprint.Version(generator, processors)) : null;
             // DirectStuntEmitter always emits cleanly indented code regardless of EmitCompilerGeneratedFiles,
@@ -504,7 +505,7 @@ namespace Stunts
                         EnsureFallback(item.IsMetadata, out var fallbackDriver, out var fallbackFactory, out var fallbackScaffold);
 
                         var createStarted = profile.IsEnabled ? Stopwatch.GetTimestamp() : 0;
-                        var syntax = fallbackFactory.CreateSyntax(naming, item.Candidate, item.ShortName);
+                        var syntax = fallbackFactory.CreateSyntax(naming, item.Candidate, item.ShortName, context.EmbedStunts);
                         if (profile.IsEnabled)
                             profile.Step("CreateSyntax", Stopwatch.GetTimestamp() - createStarted);
 
@@ -675,6 +676,9 @@ namespace Stunts
 
             for (var index = 0; index < generated.Count; index++)
                 AddSource(context, generated[index].Name, emitted[index], hintNames);
+
+            if (context.EmbedStunts && generated.Count > 0)
+                EmbeddedAttribute.Declare(context);
 
             if (cache != null)
             {

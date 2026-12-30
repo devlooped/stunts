@@ -20,13 +20,13 @@ namespace Stunts
         }
 
         public SyntaxNode CreateSyntax(NamingConvention naming, INamedTypeSymbol[] symbols)
-            => CreateSyntax(naming, symbols, naming.GetName(symbols));
+            => CreateSyntax(naming, symbols, naming.GetName(symbols), embedded: false);
 
-        public abstract SyntaxNode CreateSyntax(NamingConvention naming, INamedTypeSymbol[] symbols, string name);
+        public abstract SyntaxNode CreateSyntax(NamingConvention naming, INamedTypeSymbol[] symbols, string name, bool embedded);
 
         class CSharpStuntSyntaxFactory : StuntSyntaxFactory
         {
-            public override SyntaxNode CreateSyntax(NamingConvention naming, INamedTypeSymbol[] symbols, string name)
+            public override SyntaxNode CreateSyntax(NamingConvention naming, INamedTypeSymbol[] symbols, string name, bool embedded)
             {
                 var imports = new HashSet<string>();
                 var (baseType, implementedInterfaces) = symbols.ValidateGeneratorTypes();
@@ -58,11 +58,13 @@ namespace Stunts
 
                 // A private, protected, or private protected nested type can only be
                 // inherited from inside its containing type. The stunt is nested in
-                // partial copies of those types, which must already be partial.
-                MemberDeclarationSyntax member = stunt;
+                // partial copies of those types, which must already be partial. Its container
+                // already belongs to the project, so only a top-level stunt can conflict with another.
                 var nest = baseType != null && MustNest(baseType);
-                if (nest)
-                    member = Nest(baseType!.ContainingType!, stunt);
+                if (embedded && !nest)
+                    stunt = stunt.AddAttributeLists(EmbeddedAttribute.Syntax);
+
+                MemberDeclarationSyntax member = nest ? Nest(baseType!.ContainingType!, stunt) : stunt;
 
                 var unit = CompilationUnit()
                     .WithUsings(List(imports.Select(ns => UsingDirective(ParseName(ns)))));

@@ -97,8 +97,8 @@ The build adds `InternalsVisibleTo` to a compiler-only copy under `obj/` and gen
 `IgnoresAccessChecksTo` in the consumer. Execution and Native AOT publishing use the original
 library. Build the referenced project once if your editor cannot yet resolve its internal
 types. For a package, the compile asset must contain the internal metadata you need.
-See [name conflicts between a library and its tests](compatibility.md#a-library-and-its-tests)
-if both projects use Stunts.
+The generated stunts and the `Stunt` class of the referenced project stay hidden, so
+[a library and its tests](compatibility.md#a-library-and-its-tests) can both use Stunts.
 
 ### Preserving references
 
@@ -126,6 +126,7 @@ used by several test projects is generated once.
 | `EnableCompileTimeStunts` | `true` by default on C#; `false` on Visual Basic or when `Stunts.DynamicProxy` is installed. |
 | `StuntsDynamicProxy` | Set to `true` by `Stunts.DynamicProxy` so run-time proxy projects do not trigger `ST011`. |
 | `StuntsProjectInternals` | `true` by default. Gives the whole compilation access to [internals of direct project references](#internal-types-and-members). |
+| `EmbeddedStunts` | `true` by default on C#. `false` lets other projects use the [generated stunts and the `Stunt` class](compatibility.md#generated-names) of this one. |
 | `StuntsCacheDir` | Another folder for the generation cache. |
 | `EnableStuntsCache` | `false` generates every stunt on every build. |
 | `EmitCompilerGeneratedFiles` | `true` writes generated `.cs` files to `obj/` (pretty-printed). |

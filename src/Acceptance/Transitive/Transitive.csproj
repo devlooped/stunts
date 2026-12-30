@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <StuntsProjectInternals>false</StuntsProjectInternals>
     <MSBuildWarningsAsErrors>ST011</MSBuildWarningsAsErrors>
+    <!-- The library stunts the same types and gives this project access to its internals. -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS0436</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>

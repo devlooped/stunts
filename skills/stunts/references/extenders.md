@@ -39,6 +39,7 @@ public class MyGenerator : IIncrementalGenerator
 ```
 
 - **`NamingConvention`**: Override `RootNamespace` / `NameSuffix` so generated types do not collide with `Stunts` or other generators.
+- **`[Embedded]`**: Generated proxies are marked `[Microsoft.CodeAnalysis.Embedded]` unless the project sets `EmbeddedStunts=false`; no processor is needed. If your package also declares the attribute, make it `sealed partial`, so it merges with the one Stunts declares.
 - **`WithRegistrationAttribute`**: Registers closed combinations via `[assembly: MyRegistrationAttribute<T, ...>]` (if omitted, custom generators read none; only the default `[StuntGenerator]` reads `[assembly: Stunt<...>]`).
 - **`ISyntaxProcessor`**: Phases run in order: `Prepare` -> `Scaffold` -> `Rewrite` -> `Fixup`. Adding a `Scaffold` processor replaces the built-in `MemberScaffold`. Mark syntax-only processors with `[SyntaxOnlyProcessor]` (`ST022` forbids semantic inputs) and implement `IConfiguredSyntaxProcessor` when instance settings affect output so `StuntCache` stays active.
 - **`IStuntCandidatesProvider`**: Implement `IsCandidate(SyntaxNode)` and `GetCandidates(SyntaxNode, ProcessorContext)` to nominate proxies implied by syntax other than generator attribute calls.
