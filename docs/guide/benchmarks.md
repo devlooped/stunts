@@ -66,11 +66,13 @@ assembly.
 
 ## Real-world 6k+ corpus (`CorpusInterfaces`)
 
-The `corpus-6k` benchmark compiles the full `src/Acceptance/Static` package snapshot (~50 NuGet
-packages plus `Microsoft.AspNetCore.App`: 6,293 closed types and 864 generic wrappers) alongside
-70 scenario types (**6,363** proxy types total). At runtime, `CorpusInterfaces` creates a
-configured proxy and intercepts `ToString()` across all **1,356** real-world interfaces supported
-by both Stunts and Castle.DynamicProxy.
+The published `corpus-6k` results use the December 22, 2026
+[`src/Acceptance/Static` snapshot](https://github.com/devlooped/stunts/tree/561b67dd1d4bc4fe486dc482dcbc4381bb175b34/src/Acceptance/Static).
+That snapshot has 7,157 proxy call sites for 6,293 closed types and 864 generic wrappers from
+about 50 NuGet packages plus `Microsoft.AspNetCore.App`. The 70 scenario types bring the total
+to **6,363** proxy types. At runtime, `CorpusInterfaces` created configured proxies and
+intercepted `ToString()` across all **1,356** real-world interfaces supported by both Stunts and
+Castle.DynamicProxy.
 
 <div id="chart-corpus-6k"></div>
 

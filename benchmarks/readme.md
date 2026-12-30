@@ -18,7 +18,7 @@ pwsh -File benchmarks/run.ps1 -Mode Scenarios -TypeCounts 14 -InstancesPerType 2
 # Synthetic large-scale interception scenarios at 100, 1,000, and 6,000 distinct types
 pwsh -File benchmarks/run.ps1 -Mode Scenarios -TypeCounts 100,1000,6000 -Samples 3
 
-# Full 6k+ real-world corpus (6,293 closed types + 864 generic wrappers from Acceptance/Static)
+# Full real-world corpus (6,417 closed types + 876 generic wrappers from Acceptance/Static)
 pwsh -File benchmarks/run.ps1 -Mode Corpus -Samples 3
 
 # Direct two-way comparison: Stunts (compiled) vs raw Castle.DynamicProxy on selected scenarios
@@ -41,10 +41,10 @@ Each synthetic scale distributes `-TypeCounts` distinct proxy types across the s
 
 ## Real-World 6k+ Corpus (`-Mode Corpus`)
 
-Uses the full `src/Acceptance/Static/Stunts.cs` and `src/Acceptance/Static/Stunts.props` package snapshot (~50 NuGet packages plus `Microsoft.AspNetCore.App`, 6,293 closed non-generic types and 864 generic wrappers).
+The current runner input is the package snapshot in `src/Acceptance/Static/Stunts.cs` and `src/Acceptance/Static/Stunts.props`. It covers about 50 NuGet packages plus `Microsoft.AspNetCore.App` and contains 6,417 closed types and 876 generic wrappers. The [published benchmark results](../docs/guide/benchmarks.md#real-world-6k-corpus-corpusinterfaces) use an earlier snapshot.
 
-- **Build**: Compiles all 7,157 proxy call sites with `Stunts` (cold and warm `StuntCache` rebuilds), `Stunts.DynamicProxy`, and an equivalent raw `Castle.DynamicProxy` catalog referencing the same types.
-- **Runtime**: Inside the compiled 6k+ assembly, creates configured proxies and intercepts `ToString()` across every proxyable real-world interface (`CorpusInterfaces`), and runs all 7 interception scenarios (`-CorpusScenarioTypes`, default 70) alongside the 6,293 registrations.
+- **Build**: Compiles all 7,293 corpus proxy call sites with `Stunts` (cold and warm `StuntCache` rebuilds), `Stunts.DynamicProxy`, and an equivalent raw `Castle.DynamicProxy` catalog referencing the same types.
+- **Runtime**: `CorpusInterfaces` selects proxyable interfaces from the catalog of 6,417 closed types, creates configured proxies, and intercepts `ToString()`. The same assembly runs all 7 interception scenarios (`-CorpusScenarioTypes`, default 70).
 
 ## Measurements
 
