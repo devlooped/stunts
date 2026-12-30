@@ -372,7 +372,8 @@ namespace Stunts
                     return new DirectEmitResult(null, StuntCacheFlags.NoConstructor, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default));
 
                 // Discover overridable members and virtual events from effectiveBase.
-                var overridables = InterceptedMembers.Overridable(effectiveBase, assembly);
+                var refStructHolders = RefStructHolders.Supported(context.Compilation, context.ParseOptions);
+                var overridables = InterceptedMembers.Overridable(effectiveBase, assembly, refStructHolders: refStructHolders);
                 var virtualEvents = VirtualEvents(effectiveBase);
 
                 // Discover unimplemented interface members and default interface implementations.

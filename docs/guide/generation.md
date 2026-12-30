@@ -32,7 +32,10 @@ Ref-struct and pointer signatures need unsafe blocks, which the `Stunts` package
 gets `ST009` for them.
 Ref-struct signatures also need .NET 9 and C# 13 or later (`ST023`): the holders that carry them
 through the pipeline (`StructRef<T>`, `SpanRef<T>`, `ReadOnlySpanRef<T>`) are in the .NET 9 build of
-`Stunts.dll`.
+`Stunts.dll`. When targeting an earlier framework or language version, non-abstract virtual ref-struct
+members on base classes (such as `Stream.Read(Span<byte>)` and `Stream.Write(ReadOnlySpan<byte>)`) are
+not overridden so the stunt inherits the base implementation cleanly, while required ref-struct members
+(abstract members, interface members, delegates, and constructors) report `ST023`.
 
 What can't be proxied is reported at the call or the `[assembly: Stunt<T>]` attribute that asks
 for it: see [Diagnostics](diagnostics.md).

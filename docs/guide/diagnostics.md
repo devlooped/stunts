@@ -32,7 +32,7 @@ the stunt, at build time.
 | <a id="st020"></a>`ST020` | Error | Compile-time stunts require C# 9 or later | Set `LangVersion` to 9 or later, or use Stunts.DynamicProxy, which needs C# 8 or later. |
 | <a id="st021"></a>`ST021` | Error | Stunts cannot be nested in generic types | Make the nested type internal or public. |
 | <a id="st022"></a>`ST022` | Error | Syntax-only processor reads untracked inputs | For custom generator processors marked `[SyntaxOnlyProcessor]`: stop reading semantic inputs, or remove the attribute. |
-| <a id="st023"></a>`ST023` | Error | Ref structs require .NET 9 and C# 13 | Target .NET 9 or later, set `LangVersion` to 13 or later, or both: the message says which. |
+| <a id="st023"></a>`ST023` | Error | Ref structs require .NET 9 and C# 13 | Target .NET 9 or later, set `LangVersion` to 13 or later, or both: the message says which. Non-abstract virtual ref-struct members on base classes are skipped automatically instead of reporting `ST023`. |
 | <a id="st024"></a>`ST024` | Error | Stunts.CompiledProxy generator not found | The `Stunts` package's `tools/5.0/Stunts.CompiledProxy.dll` is missing. Restore packages, or install `Stunts.DynamicProxy` for run-time stunts. |
 | <a id="st025"></a>`ST025` | Error | Interface has static abstract members | `static abstract` interface members cannot be implemented through an instance behavior pipeline. Proxy a non-static-abstract interface instead. |
 | <a id="st026"></a>`ST026` | Error | File-local type cannot be proxied | Types declared with the `file` modifier are inaccessible from generated source files. Make the type `internal` or `public`. |

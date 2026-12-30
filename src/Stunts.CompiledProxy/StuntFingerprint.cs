@@ -75,7 +75,7 @@ namespace Stunts
         /// <summary>Folder name for the generator version, shared by every compilation it runs on.</summary>
         public static string Version(StuntGenerator generator, IEnumerable<ISyntaxProcessor> processors)
         {
-            var builder = new StringBuilder("4");
+            var builder = new StringBuilder("5");
             var assemblies = new HashSet<Assembly>
             {
                 typeof(StuntGenerator).Assembly,
@@ -113,6 +113,8 @@ namespace Stunts
                 .Append(context.Language).Append('|')
                 .Append(((CSharpParseOptions)context.ParseOptions).LanguageVersion).Append('|')
                 .Append((compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions)?.LanguageVersion).Append('|')
+                .Append(RefStructHolders.SupportedByLanguage(context.ParseOptions)).Append('|')
+                .Append(compilation.SupportsRuntimeCapability(RuntimeCapability.ByRefLikeGenerics)).Append('|')
                 .Append(compilation.Options.NullableContextOptions).Append('|')
                 .Append(compilation.Options.MetadataImportOptions).Append('|')
                 .Append((compilation.Options as CSharpCompilationOptions)?.AllowUnsafe).Append('|')

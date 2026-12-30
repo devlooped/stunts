@@ -22,7 +22,8 @@ static class InterceptedMembers
     /// <param name="type">The type the stunt inherits or implements.</param>
     /// <param name="assembly">The assembly that contains the stunt.</param>
     /// <param name="constructors">Whether the stunt intercepts the constructors.</param>
-    public static IEnumerable<ISymbol> Of(INamedTypeSymbol type, IAssemblySymbol assembly, bool constructors)
+    /// <param name="refStructHolders">Whether ref-struct holders are available; when false, non-abstract virtual class members using ref structs are skipped.</param>
+    public static IEnumerable<ISymbol> Of(INamedTypeSymbol type, IAssemblySymbol assembly, bool constructors, bool refStructHolders = true)
     {
         if (type.TypeKind == TypeKind.Delegate)
         {
@@ -46,7 +47,7 @@ static class InterceptedMembers
             yield break;
         }
 
-        foreach (var member in OfClass(type, assembly))
+        foreach (var member in OfClass(type, assembly, refStructHolders: refStructHolders))
             yield return member;
 
         if (constructors)
@@ -76,8 +77,8 @@ static class InterceptedMembers
     /// The members of <see cref="Overridable"/> that a class or its base classes other than
     /// <see cref="object"/> declare, from the class toward its furthest base.
     /// </summary>
-    public static IEnumerable<ISymbol> OfClass(INamedTypeSymbol type, IAssemblySymbol? assembly, CancellationToken cancellationToken = default)
-        => Overridable(type, assembly, cancellationToken: cancellationToken)
+    public static IEnumerable<ISymbol> OfClass(INamedTypeSymbol type, IAssemblySymbol? assembly, CancellationToken cancellationToken = default, bool refStructHolders = true)
+        => Overridable(type, assembly, cancellationToken: cancellationToken, refStructHolders: refStructHolders)
             .Where(member => member.ContainingType.SpecialType != SpecialType.System_Object)
             .GroupBy(member => member.ContainingType, (IEqualityComparer<INamedTypeSymbol>)SymbolEqualityComparer.Default)
             .Reverse()
@@ -92,7 +93,8 @@ static class InterceptedMembers
     /// <param name="derived">The class derived from the type, when it exists: the members it overrides or
     /// hides are left out. Otherwise, those the compiler synthesizes in a derived record are.</param>
     /// <param name="cancellationToken">Cancels the search.</param>
-    public static List<ISymbol> Overridable(INamedTypeSymbol? type, IAssemblySymbol? assembly, INamedTypeSymbol? derived = null, CancellationToken cancellationToken = default)
+    /// <param name="refStructHolders">Whether ref-struct holders are available; when false, non-abstract virtual members using ref structs are skipped.</param>
+    public static List<ISymbol> Overridable(INamedTypeSymbol? type, IAssemblySymbol? assembly, INamedTypeSymbol? derived = null, CancellationToken cancellationToken = default, bool refStructHolders = true)
     {
         var bases = new List<INamedTypeSymbol>();
         for (var current = type; current != null; current = current.BaseType)
@@ -128,7 +130,9 @@ static class InterceptedMembers
         var result = new List<ISymbol>(active.Count);
         foreach (var member in ordered)
         {
-            if (active.Contains(member) && (!synthesized || !IsRecordSynthesized(member, bases)))
+            if (active.Contains(member) &&
+                (!synthesized || !IsRecordSynthesized(member, bases)) &&
+                (refStructHolders || !RefStructHolders.IsSkippableVirtual(member)))
                 result.Add(member);
         }
 

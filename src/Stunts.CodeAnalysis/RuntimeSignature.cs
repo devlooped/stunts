@@ -12,14 +12,14 @@ static class RuntimeSignature
     /// The <see cref="StuntDiagnostics.UnsupportedRuntimeSignature"/> of the first member the
     /// stunt of the type intercepts with such a signature, or null when it has none.
     /// </summary>
-    public static Diagnostic? Unsupported(INamedTypeSymbol type, Compilation compilation, Location location, bool constructors = true)
-        => UnsupportedInfo(type, compilation, constructors) is (string member, string reason)
+    public static Diagnostic? Unsupported(INamedTypeSymbol type, Compilation compilation, Location location, bool constructors = true, bool refStructHolders = true)
+        => UnsupportedInfo(type, compilation, constructors, refStructHolders) is (string member, string reason)
             ? Diagnostic.Create(StuntDiagnostics.UnsupportedRuntimeSignature, location, type.Name, member, reason)
             : null;
 
-    public static (string Member, string Reason)? UnsupportedInfo(INamedTypeSymbol type, Compilation compilation, bool constructors = true)
+    public static (string Member, string Reason)? UnsupportedInfo(INamedTypeSymbol type, Compilation compilation, bool constructors = true, bool refStructHolders = true)
     {
-        foreach (var member in InterceptedMembers.Of(type, compilation.Assembly, constructors))
+        foreach (var member in InterceptedMembers.Of(type, compilation.Assembly, constructors, refStructHolders))
         {
             var reason =
                 InterceptedMembers.Uses(member, IsSpecial) ? "uses TypedReference, ArgIterator, or RuntimeArgumentHandle" :
