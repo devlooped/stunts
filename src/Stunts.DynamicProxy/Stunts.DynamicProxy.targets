@@ -4,10 +4,17 @@
        Stunts package, which this package depends on). -->
   <Target Name="_StuntsCompileDynamicFactory" BeforeTargets="CoreCompile" DependsOnTargets="_StuntsCompileStuntApi"
           Condition="'$(EnableCompileTimeStunts)' != 'true'">
+    <PropertyGroup>
+      <!-- The version folder of the package: StuntsVersion is the one of Stunts, which can be later. -->
+      <_StuntsDynamicProxyVersion>$([System.IO.Path]::GetFileName($([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))))</_StuntsDynamicProxyVersion>
+    </PropertyGroup>
     <ItemGroup Condition="'$(_StuntsUsesStuntApi)' == 'true'">
+      <!-- The metadata NuGet gives to contentFiles, as in Stunts.targets. -->
       <Compile Include="$(MSBuildThisFileDirectory)Stunt.DynamicFactory$(DefaultLanguageSourceExtension)"
                Condition="Exists('$(MSBuildThisFileDirectory)Stunt.DynamicFactory$(DefaultLanguageSourceExtension)')"
-               Visible="false" />
+               Visible="false"
+               NuGetPackageId="Stunts.DynamicProxy" NuGetPackageVersion="$(_StuntsDynamicProxyVersion)" NuGetItemType="Compile"
+               Pack="false" Private="False" Link="Stunt.DynamicFactory$(DefaultLanguageSourceExtension)" />
     </ItemGroup>
   </Target>
 
