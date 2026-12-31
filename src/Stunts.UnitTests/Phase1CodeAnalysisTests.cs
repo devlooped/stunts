@@ -291,6 +291,291 @@ namespace Stunts.UnitTests
         }
 
         [Fact]
+        public async Task StaticAbstractInterfaceMember_HonorsInheritedDerivedInterfaceImplementations()
+        {
+            var source = """
+                using System;
+                using Stunts;
+
+                public interface IBase
+                {
+                    static abstract string CreateConfig();
+                    static abstract int Value { get; set; }
+                    static abstract event EventHandler? Changed;
+                    int InstanceDefault() => 7;
+                    string Call(string input);
+                }
+
+                public interface IDerived : IBase
+                {
+                    static string IBase.CreateConfig() => "default";
+                    static int IBase.Value { get => 1; set { } }
+                    static event EventHandler? IBase.Changed { add { } remove { } }
+                }
+
+                public interface IGrandChild : IDerived
+                {
+                    int Extra();
+                }
+
+                public interface IGenericBase<TSelf> where TSelf : IGenericBase<TSelf>
+                {
+                    static abstract TSelf Create();
+                    static abstract TSelf operator +(TSelf left, TSelf right);
+                    TSelf Echo(TSelf value);
+                }
+
+                public interface IGenericDerived<TSelf> : IGenericBase<TSelf> where TSelf : IGenericDerived<TSelf>
+                {
+                    static TSelf IGenericBase<TSelf>.Create() => default!;
+                    static TSelf IGenericBase<TSelf>.operator +(TSelf left, TSelf right) => left;
+                }
+
+                public interface IClosedDerived : IGenericDerived<IClosedDerived>
+                {
+                }
+
+                public interface IDiamondBase
+                {
+                    static abstract int Make();
+                }
+
+                public interface IDiamondLeft : IDiamondBase
+                {
+                    static int IDiamondBase.Make() => 1;
+                }
+
+                public interface IDiamondRight : IDiamondBase
+                {
+                    static int IDiamondBase.Make() => 2;
+                }
+
+                public interface IDiamondResolved : IDiamondLeft, IDiamondRight
+                {
+                    static int IDiamondBase.Make() => 3;
+                }
+
+                public interface IReabstracted : IDiamondLeft
+                {
+                    static abstract int IDiamondBase.Make();
+                }
+
+                public interface IReimplemented : IReabstracted
+                {
+                    static int IDiamondBase.Make() => 4;
+                }
+
+                public interface IVirtualBase
+                {
+                    static virtual int Compute() => 0;
+                }
+
+                public interface IVirtualDerived : IVirtualBase
+                {
+                    static int IVirtualBase.Compute() => 1;
+                }
+
+                public class PlainBase
+                {
+                    public virtual int BaseValue() => 10;
+                }
+
+                public abstract class AbstractViaDerived : IDerived
+                {
+                    public abstract string Call(string input);
+                }
+
+                public class ConcreteDiamond : IDiamondLeft, IDiamondRight
+                {
+                    public static int Make() => 99;
+                }
+
+                public static class Caller
+                {
+                    public static object Create() => (
+                        Stunt.Of<IDerived>(),
+                        Stunt.Of<IGrandChild>(),
+                        Stunt.Of<PlainBase, IDerived>(),
+                        Stunt.Of<IVirtualBase, IVirtualDerived>(),
+                        Stunt.Of<IClosedDerived>(),
+                        Stunt.Of<IDiamondResolved>(),
+                        Stunt.Of<IReimplemented>(),
+                        Stunt.Of<AbstractViaDerived>(),
+                        Stunt.Of<ConcreteDiamond>());
+                }
+                """;
+
+            var analyzerDiagnostics = await RunAnalyzerAsync(source, new ValidateTypesAnalyzer());
+            Assert.DoesNotContain(analyzerDiagnostics, d => d.Id == StuntDiagnostics.StaticAbstractInterfaceMember.Id);
+
+            // Direct emitter path
+            var (diagnostics, compilation) = RunGenerator(source);
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            var emit = compilation.Emit(new MemoryStream());
+            Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+            Assert.Contains(compilation.SyntaxTrees, t => t.ToString().Contains("class IDerivedStunt"));
+            Assert.Contains(compilation.SyntaxTrees, t => t.ToString().Contains("class DefaultIDerived"));
+
+            // Syntax fallback path (MemberScaffold)
+            var fallbackProcessors = StuntGenerator.DefaultProcessors.Append(new NoOpProcessor()).ToArray();
+            var fallbackGenerator = new StuntGenerator(StuntGenerator.DefaultNamingConvention, StuntGenerator.DefaultGeneratorAttribute, fallbackProcessors);
+            var (fallbackDiagnostics, fallbackCompilation) = RunGenerator(source, fallbackGenerator);
+            Assert.Empty(fallbackDiagnostics);
+            Assert.Empty(fallbackCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            var fallbackEmit = fallbackCompilation.Emit(new MemoryStream());
+            Assert.True(fallbackEmit.Success, string.Join(Environment.NewLine, fallbackEmit.Diagnostics));
+        }
+
+        [Fact]
+        public async Task StaticAbstractInterfaceMember_HonorsMetadataReferencedDerivedInterfaceImplementations()
+        {
+            var baseLib = CreateLibraryReference("AwsCoreStub", """
+                public class ClientConfig { }
+                public interface IAmazonService
+                {
+                    static abstract ClientConfig CreateDefaultClientConfig();
+                    static abstract IAmazonService CreateDefaultServiceClient(ClientConfig config);
+                    string ServiceName { get; }
+                }
+                """);
+
+            var derivedLib = CreateLibraryReference("AwsBedrockStub", """
+                public interface IAmazonBedrockRuntime : IAmazonService
+                {
+                    static ClientConfig IAmazonService.CreateDefaultClientConfig() => new();
+                    static IAmazonService IAmazonService.CreateDefaultServiceClient(ClientConfig config) => null!;
+                    string InvokeModel(string prompt);
+                }
+                """, baseLib);
+
+            var consumerSource = """
+                using Stunts;
+
+                public static class Caller
+                {
+                    public static IAmazonBedrockRuntime Create() => Stunt.Of<IAmazonBedrockRuntime>();
+                }
+                """;
+
+            var analyzerDiagnostics = await RunAnalyzerAsync(consumerSource, new ValidateTypesAnalyzer(), extraReferences: new[] { baseLib, derivedLib });
+            Assert.DoesNotContain(analyzerDiagnostics, d => d.Id == StuntDiagnostics.StaticAbstractInterfaceMember.Id);
+
+            var (diagnostics, compilation) = RunGenerator(consumerSource, extraReferences: new[] { baseLib, derivedLib });
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+            var emit = compilation.Emit(new MemoryStream());
+            Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+            Assert.Contains(compilation.SyntaxTrees, t => t.ToString().Contains("class IAmazonBedrockRuntimeStunt"));
+        }
+
+        [Fact]
+        public async Task StaticAbstractInterfaceMember_ReportsST025ForMissingAmbiguousAndReabstractedMembers()
+        {
+            var source = """
+                using Stunts;
+
+                public interface IBase
+                {
+                    static abstract int Create();
+                }
+
+                public interface IShadowed : IBase
+                {
+                    new static int Create() => 1;
+                }
+
+                public interface ILeft : IBase
+                {
+                    static int IBase.Create() => 1;
+                }
+
+                public interface IRight : IBase
+                {
+                    static int IBase.Create() => 2;
+                }
+
+                public interface IAmbiguous : ILeft, IRight { }
+
+                public interface IReabstracted : ILeft
+                {
+                    static abstract int IBase.Create();
+                }
+
+                public interface IVirtualBase
+                {
+                    static virtual int Compute() => 0;
+                }
+
+                public interface IVirtualLeft : IVirtualBase
+                {
+                    static int IVirtualBase.Compute() => 1;
+                }
+
+                public interface IVirtualRight : IVirtualBase
+                {
+                    static int IVirtualBase.Compute() => 2;
+                }
+
+                public interface IVirtualAmbiguous : IVirtualLeft, IVirtualRight { }
+
+                public interface IVirtualReabstracted : IVirtualBase
+                {
+                    static abstract int IVirtualBase.Compute();
+                }
+
+                public abstract class AbstractMissing : IBase { }
+                public abstract class AbstractShadowed : IShadowed { }
+                public abstract class AbstractAmbiguous : IAmbiguous { }
+                public abstract class AbstractReabstracted : IReabstracted { }
+                public abstract class AbstractVirtualAmbiguous : IVirtualAmbiguous { }
+                public abstract class AbstractVirtualReabstracted : IVirtualReabstracted { }
+                public abstract class AbstractDiamond : ILeft, IRight { }
+
+                public interface IValid { void Run(); }
+
+                public static class Caller
+                {
+                    public static object Create() => (
+                        Stunt.Of<AbstractMissing>(),
+                        Stunt.Of<AbstractShadowed>(),
+                        Stunt.Of<AbstractAmbiguous>(),
+                        Stunt.Of<ILeft, IRight>(),
+                        Stunt.Of<AbstractReabstracted>(),
+                        Stunt.Of<AbstractVirtualAmbiguous>(),
+                        Stunt.Of<IVirtualLeft, IVirtualRight>(),
+                        Stunt.Of<AbstractVirtualReabstracted>(),
+                        Stunt.Of<AbstractDiamond>(),
+                        Stunt.Of<IValid>());
+                }
+                """;
+
+            // Verify direct InterfaceImplementation helper on the interface symbols themselves
+            // (interfaces with unresolved static abstract/virtual members cannot be type arguments in C# due to CS8920).
+            var directCompilation = CreateCompilation(source);
+            Assert.NotNull(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IBase")!));
+            Assert.NotNull(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IShadowed")!));
+            Assert.NotNull(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IAmbiguous")!));
+            Assert.NotNull(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IReabstracted")!));
+            Assert.NotNull(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IVirtualAmbiguous")!));
+            Assert.NotNull(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IVirtualReabstracted")!));
+            Assert.Null(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("ILeft")!));
+            Assert.Null(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IVirtualBase")!));
+            Assert.Null(InterfaceImplementation.StaticAbstractMember(directCompilation.GetTypeByMetadataName("IVirtualLeft")!));
+
+            var analyzerDiagnostics = await RunAnalyzerAsync(source, new ValidateTypesAnalyzer());
+            var analyzerSt025 = analyzerDiagnostics.Where(d => d.Id == StuntDiagnostics.StaticAbstractInterfaceMember.Id).ToArray();
+            Assert.Equal(9, analyzerSt025.Length);
+
+            var (generatorDiagnostics, compilation) = RunGenerator(source);
+            var generatorSt025 = generatorDiagnostics.Where(d => d.Id == StuntDiagnostics.StaticAbstractInterfaceMember.Id).ToArray();
+            Assert.Equal(9, generatorSt025.Length);
+            Assert.Contains(compilation.SyntaxTrees, t => t.ToString().Contains("class IValidStunt"));
+            Assert.Empty(compilation.GetDiagnostics().Where(d =>
+                d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree?.FilePath != "Test.cs"));
+        }
+
+        [Fact]
         public void StuntCache_PruneFailureDoesNotDisableCaching()
         {
             var cacheDir = Path.Combine(Path.GetTempPath(), "stunts-cache-prune-test", Guid.NewGuid().ToString("N"));
@@ -320,7 +605,10 @@ namespace Stunts.UnitTests
             }
         }
 
-        static CSharpCompilation CreateCompilation(string source, LanguageVersion languageVersion = LanguageVersion.Latest)
+        static CSharpCompilation CreateCompilation(
+            string source,
+            LanguageVersion languageVersion = LanguageVersion.Latest,
+            IEnumerable<MetadataReference>? extraReferences = null)
         {
             var args = CSharpCommandLineParser.Default.Parse(
                 File.ReadAllLines("csc.txt"), ThisAssembly.Project.MSBuildProjectDirectory, sdkDirectory: null);
@@ -337,6 +625,7 @@ namespace Stunts.UnitTests
                 .Select(x => libs.TryGetValue(Path.GetFileName(x.Reference), out var lib) ?
                     MetadataReference.CreateFromFile(lib) :
                     MetadataReference.CreateFromFile(x.Reference))
+                .Concat(extraReferences ?? Enumerable.Empty<MetadataReference>())
                 .ToArray();
 
             var sources = new[]
@@ -353,13 +642,46 @@ namespace Stunts.UnitTests
                 args.CompilationOptions.WithCryptoKeyFile(null).WithOutputKind(OutputKind.DynamicallyLinkedLibrary));
         }
 
+        static MetadataReference CreateLibraryReference(string assemblyName, string source, params MetadataReference[] extraReferences)
+        {
+            var args = CSharpCommandLineParser.Default.Parse(
+                File.ReadAllLines("csc.txt"), ThisAssembly.Project.MSBuildProjectDirectory, sdkDirectory: null);
+
+            var parseOptions = args.ParseOptions
+                .WithLanguageVersion(LanguageVersion.Latest)
+                .WithFeatures(Enumerable.Empty<KeyValuePair<string, string>>());
+
+            var libs = new HashSet<string>(File.ReadAllLines("lib.txt"), StringComparer.OrdinalIgnoreCase)
+                .Distinct(FileNameEqualityComparer.Default)
+                .ToDictionary(x => Path.GetFileName(x));
+
+            var metadata = args.MetadataReferences
+                .Select(x => libs.TryGetValue(Path.GetFileName(x.Reference), out var lib) ?
+                    MetadataReference.CreateFromFile(lib) :
+                    MetadataReference.CreateFromFile(x.Reference))
+                .Concat(extraReferences)
+                .ToArray();
+
+            var compilation = CSharpCompilation.Create(
+                assemblyName,
+                new[] { CSharpSyntaxTree.ParseText(source, parseOptions, assemblyName + ".cs", Encoding.UTF8) },
+                metadata,
+                args.CompilationOptions.WithCryptoKeyFile(null).WithOutputKind(OutputKind.DynamicallyLinkedLibrary));
+
+            using var pe = new MemoryStream();
+            var emit = compilation.Emit(pe);
+            Assert.True(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
+            return MetadataReference.CreateFromImage(pe.ToArray());
+        }
+
         static (ImmutableArray<Diagnostic> Diagnostics, Compilation Compilation) RunGenerator(
             string source,
             IIncrementalGenerator? generator = null,
             Dictionary<string, string>? properties = null,
-            LanguageVersion languageVersion = LanguageVersion.Latest)
+            LanguageVersion languageVersion = LanguageVersion.Latest,
+            IEnumerable<MetadataReference>? extraReferences = null)
         {
-            var compilation = CreateCompilation(source, languageVersion);
+            var compilation = CreateCompilation(source, languageVersion, extraReferences);
             var parseOptions = (CSharpParseOptions)compilation.SyntaxTrees.First().Options;
             AnalyzerConfigOptionsProvider optionsProvider = EditorConfigOptionsProvider.Create(Directory.EnumerateFiles(
                 Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, ThisAssembly.Project.IntermediateOutputPath),
@@ -379,9 +701,10 @@ namespace Stunts.UnitTests
         static async Task<ImmutableArray<Diagnostic>> RunAnalyzerAsync(
             string source,
             DiagnosticAnalyzer analyzer,
-            Dictionary<string, string>? properties = null)
+            Dictionary<string, string>? properties = null,
+            IEnumerable<MetadataReference>? extraReferences = null)
         {
-            var compilation = CreateCompilation(source);
+            var compilation = CreateCompilation(source, extraReferences: extraReferences);
             AnalyzerConfigOptionsProvider optionsProvider = EditorConfigOptionsProvider.Create(Directory.EnumerateFiles(
                 Path.Combine(ThisAssembly.Project.MSBuildProjectDirectory, ThisAssembly.Project.IntermediateOutputPath),
                 "*.editorconfig", SearchOption.TopDirectoryOnly));
@@ -392,6 +715,12 @@ namespace Stunts.UnitTests
                 ImmutableArray.Create(analyzer),
                 new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, optionsProvider));
             return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
+        }
+
+        sealed class NoOpProcessor : ISyntaxProcessor
+        {
+            public ProcessorPhase Phase => ProcessorPhase.Fixup;
+            public SyntaxNode Process(SyntaxNode syntax, ProcessorContext context) => syntax;
         }
 
         sealed class ThrowingProcessor : ISyntaxProcessor

@@ -54,6 +54,31 @@ namespace Stunts
         public static string FullName(ProcessorContext context, INamedTypeSymbol iface)
             => context.NamingConvention.GetNamespace(new[] { iface }) + "." + Name(context, iface);
 
+        /// <summary>
+        /// Returns <paramref name="provider"/> when a <c>Default*</c> helper class can implement it
+        /// directly, or the shallowest interface in <paramref name="candidates"/> deriving from it
+        /// that satisfies all <c>static abstract</c> members unambiguously.
+        /// </summary>
+        public static INamedTypeSymbol ConcreteProvider(INamedTypeSymbol provider, IReadOnlyList<INamedTypeSymbol> candidates)
+        {
+            if (InterfaceImplementation.StaticAbstractMember(provider) == null)
+                return provider;
+
+            INamedTypeSymbol? best = null;
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var candidate = candidates[i];
+                if (candidate.AllInterfaces.Contains(provider, SymbolEqualityComparer.Default) &&
+                    InterfaceImplementation.StaticAbstractMember(candidate) == null &&
+                    (best == null || candidate.AllInterfaces.Length < best.AllInterfaces.Length))
+                {
+                    best = candidate;
+                }
+            }
+
+            return best ?? provider;
+        }
+
         public static SyntaxNode CreateSyntax(ProcessorContext context, INamedTypeSymbol iface)
         {
             var naming = context.NamingConvention;

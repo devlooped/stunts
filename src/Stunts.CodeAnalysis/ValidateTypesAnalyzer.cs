@@ -89,7 +89,9 @@ namespace Stunts.CodeAnalysis
 
         static void Validate(OperationAnalysisContext context, IInvocationOperation invocation, ImmutableArray<ITypeSymbol> types, bool compileTimeDisabled, bool refStructHolders, ConcurrentDictionary<INamedTypeSymbol, TypeIssues> cache)
         {
-            foreach (var type in types.OfType<INamedTypeSymbol>())
+            var namedTypes = types.OfType<INamedTypeSymbol>().ToArray();
+            var multiType = namedTypes.Length > 1;
+            foreach (var type in namedTypes)
             {
                 var issues = cache.GetOrAdd(type, symbol =>
                 {
@@ -111,7 +113,7 @@ namespace Stunts.CodeAnalysis
                         invocation.Syntax.GetLocation(),
                         type.Name,
                         issues.Inaccessible.ToDisplayString()));
-                if (issues.StaticAbstract != null)
+                if (!multiType && issues.StaticAbstract != null)
                     context.ReportDiagnostic(Diagnostic.Create(
                         StuntDiagnostics.StaticAbstractInterfaceMember,
                         invocation.Syntax.GetLocation(),
@@ -129,6 +131,16 @@ namespace Stunts.CodeAnalysis
                         type.Name,
                         member,
                         reason));
+            }
+
+            if (!compileTimeDisabled && multiType &&
+                InterfaceImplementation.StaticAbstractMember(namedTypes) is (INamedTypeSymbol staticAbstractType, ISymbol staticAbstractMember))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    StuntDiagnostics.StaticAbstractInterfaceMember,
+                    invocation.Syntax.GetLocation(),
+                    staticAbstractType.Name,
+                    staticAbstractMember.ToDisplayString()));
             }
 
             foreach (var enumType in types.Where(x => x.TypeKind == TypeKind.Enum))
