@@ -201,6 +201,45 @@ namespace Stunts.UnitTests
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
+        public void GeneratedCalls_InheritSubstitutedClassConstraints(bool syntaxPipeline)
+        {
+            Assert.True(RunConsumer<bool>(syntaxPipeline, """
+                using Xunit;
+
+                public class Entity { }
+                public sealed class Derived : Entity { }
+                public interface ISet<TEntity> where TEntity : class
+                {
+                    TDerived Create<TDerived>() where TDerived : class, TEntity;
+                    TDerived Find<TDerived>() where TDerived : TEntity;
+                }
+
+                public static class Runner
+                {
+                    public static bool Run()
+                    {
+                        var expected = new Derived();
+                        var stunt = Stunt.For<ISet<Entity>>();
+                        ISet<Entity> set = stunt.ToObject();
+                        stunt.AddBehavior((call, next) => call.ContractType == typeof(ISet<Entity>)
+                            ? call.CreateValueReturn(expected)
+                            : next(call));
+                        Assert.Same(expected, set.Create<Derived>());
+                        Assert.Null(set.GetType().GetMethod("Create"));
+                        Assert.NotNull(set.GetType().GetMethod("Find"));
+
+                        // A sealed class cannot even appear on its own as a constraint.
+                        Assert.Null(Stunt.Of<ISet<Derived>>().GetType().GetMethod("Find"));
+                        Assert.NotNull(Stunt.Of<ISet<IDisposable>>().GetType().GetMethod("Create"));
+                        return true;
+                    }
+                }
+                """));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
         public void GeneratedCalls_PreserveManagedReferences(bool syntaxPipeline)
         {
             var result = RunConsumer<(int, int, int, int)>(syntaxPipeline, """

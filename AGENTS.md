@@ -1127,6 +1127,12 @@ implemented explicitly on both emission paths (`Collides` in `DirectStuntEmitter
 members of the base chain, so the consumer does not get `CS0102`; method overloads stay implicit.
 `Scenarios/CrossKindMemberCollisions.cs` covers both interface orders.
 
+Both emitters use `MemberScaffold.ExplicitInterface` before claiming a public signature.
+When closing an interface makes a method constraint illegal in C# (such as `class, TEntity`
+becoming `class, Entity`), an explicit implementation inherits the constraints just as an
+override does. Dropping `class` from an implicit implementation would cause `CS0425`.
+`Phase3ArchitectureTests.GeneratedCalls_InheritSubstitutedClassConstraints` checks both paths.
+
 An added interface that the base class does not implement gets explicit implementations for the
 members C# would map to a non-overridable base member (non-virtual, sealed, inaccessible, or with
 only some accessors overridable), which would otherwise skip the pipeline silently. The internal
