@@ -120,22 +120,57 @@ namespace Stunts.Processors
                 yield return Stub(member, isOverride: false, explicitInterface: Collides(member, generated), assembly: assembly, languageVersion: languageVersion);
         }
 
-        // Same parameters, different return type: IEnumerable.GetEnumerator vs IEnumerable<T>.GetEnumerator.
-        // The first one stays public, the rest are implemented explicitly.
         static INamedTypeSymbol? Collides(ISymbol member, Dictionary<string, ISymbol> generated)
+            => ExplicitInterface(member, ParameterSignature(member), generated);
+
+        internal static INamedTypeSymbol? ExplicitInterface(ISymbol member, string key, Dictionary<string, ISymbol> generated)
         {
             if (member is IPropertySymbol property &&
                 (property.GetMethod is { IsAbstract: true } getter && getter.DeclaredAccessibility != Accessibility.Public ||
                  property.SetMethod is { IsAbstract: true } setter && setter.DeclaredAccessibility != Accessibility.Public))
                 return member.ContainingType;
 
-            var key = ParameterSignature(member);
+            if (member is IMethodSymbol { IsGenericMethod: true } method && NeedsInheritedConstraints(method))
+                return member.ContainingType;
+
             if (generated.ContainsKey(key) || CollidesByName(generated, member))
                 return member.ContainingType;
 
             generated.Add(key, member);
             ClaimName(generated, member);
             return null;
+        }
+
+        // Closing ISet<TEntity> can turn "class, TEntity" into "class, Entity" (CS0450).
+        // Dropping "class" changes the contract (CS0425). Inherit it instead, also when
+        // substitution introduces a sealed type or a base class after another constraint.
+        static bool NeedsInheritedConstraints(IMethodSymbol method)
+        {
+            foreach (var parameter in method.TypeParameters)
+            {
+                var types = parameter.ConstraintTypes;
+                for (var i = 0; i < types.Length; i++)
+                {
+                    var type = types[i];
+                    if (type.TypeKind is TypeKind.Interface or TypeKind.TypeParameter)
+                        continue;
+
+                    if (i != 0 || type.TypeKind != TypeKind.Class || type.IsSealed)
+                        return true;
+
+                    var allowed = type.SpecialType switch
+                    {
+                        SpecialType.System_Object or SpecialType.System_Array or SpecialType.System_ValueType => false,
+                        SpecialType.System_Enum => true,
+                        SpecialType.System_Delegate or SpecialType.System_MulticastDelegate => !parameter.HasValueTypeConstraint,
+                        _ => !parameter.HasReferenceTypeConstraint && !parameter.HasValueTypeConstraint,
+                    };
+                    if (!allowed)
+                        return true;
+                }
+            }
+
+            return false;
         }
 
         // Names claimed by implicit members are tracked in the same dictionary under reserved keys, since
@@ -170,7 +205,7 @@ namespace Stunts.Processors
         }
 
         /// <summary>Whether an implicit <paramref name="member"/> would share its name with a member of another kind.</summary>
-        internal static bool CollidesByName(Dictionary<string, ISymbol> generated, ISymbol member)
+        static bool CollidesByName(Dictionary<string, ISymbol> generated, ISymbol member)
         {
             if (NameKind(member) is not char kind)
                 return false;

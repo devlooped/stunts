@@ -937,20 +937,7 @@ namespace Stunts
         }
 
         static INamedTypeSymbol? Collides(ISymbol member, Dictionary<string, ISymbol> generated)
-        {
-            if (member is IPropertySymbol property &&
-                (property.GetMethod is { IsAbstract: true } getter && getter.DeclaredAccessibility != Accessibility.Public ||
-                 property.SetMethod is { IsAbstract: true } setter && setter.DeclaredAccessibility != Accessibility.Public))
-                return member.ContainingType;
-
-            var key = ParameterSignature(member);
-            if (generated.ContainsKey(key) || MemberScaffold.CollidesByName(generated, member))
-                return member.ContainingType;
-
-            generated.Add(key, member);
-            MemberScaffold.ClaimName(generated, member);
-            return null;
-        }
+            => MemberScaffold.ExplicitInterface(member, ParameterSignature(member), generated);
 
         static string ParameterSignature(ISymbol member)
         {
