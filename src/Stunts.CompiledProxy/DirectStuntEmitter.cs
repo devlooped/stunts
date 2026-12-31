@@ -1107,7 +1107,7 @@ namespace Stunts
 
         static void EmitMemberAttributes(StringBuilder sb, string indent, ISymbol symbol, AttributeTargets target, IAssemblySymbol assembly, bool includeInherited)
         {
-            foreach (var attr in AttributeReplication.MemberAttributes(symbol))
+            foreach (var attr in AttributeReplication.MemberAttributes(symbol, assembly))
             {
                 if (TryFormatAttribute(attr, symbol, target, assembly, includeInherited, targetPrefix: null, out var text))
                     sb.Append(indent).Append(text).Append('\n');
