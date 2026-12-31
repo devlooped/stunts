@@ -34,6 +34,11 @@ namespace Stunts.UnitTests
         object Subject { get; internal set; }
     }
 
+    public interface IExternalInternalMethod
+    {
+        internal int Apply(int value);
+    }
+
     /// <summary>Generator attribute of a second generator, as a library built on the stunt generator has.</summary>
     [AttributeUsage(AttributeTargets.Method)]
     public class FakeGeneratorAttribute : Attribute { }
@@ -920,6 +925,32 @@ public static class Test
 
             Assert.Equal(StuntDiagnostics.InaccessibleInterfaceMember.Id, Assert.Single(diagnostics).Id);
             Assert.Contains("IExternalInternalSetter.Subject.set", diagnostics[0].GetMessage());
+            Assert.NotNull(compilation.GetTypeByMetadataName("Stunts.System.IDisposableStunt"));
+            Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        }
+
+        [Fact]
+        public void ReportsInaccessibleMethodWithoutDiscardingOtherStunts()
+        {
+            var (diagnostics, compilation) = GetGeneratedOutput("""
+                using System;
+                using Stunts;
+                using Stunts.UnitTests;
+                public class LocalBase { }
+                public static class Test
+                {
+                    public static IExternalInternalMethod InvalidSingle() => Stunt.Of<IExternalInternalMethod>();
+                    public static LocalBase InvalidAdditional() => Stunt.Of<LocalBase, IExternalInternalMethod>();
+                    public static IDisposable Valid() => Stunt.Of<IDisposable>();
+                }
+                """);
+
+            Assert.Equal(2, diagnostics.Length);
+            Assert.All(diagnostics, d =>
+            {
+                Assert.Equal(StuntDiagnostics.InaccessibleInterfaceMember.Id, d.Id);
+                Assert.Contains("IExternalInternalMethod.Apply(int)", d.GetMessage());
+            });
             Assert.NotNull(compilation.GetTypeByMetadataName("Stunts.System.IDisposableStunt"));
             Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         }

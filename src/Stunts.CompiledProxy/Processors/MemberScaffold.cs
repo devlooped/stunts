@@ -122,14 +122,30 @@ namespace Stunts.Processors
                 yield return Stub(member, isOverride: false, explicitInterface: Collides(member, generated), assembly: assembly, languageVersion: languageVersion);
         }
 
+        // Implicit interface implementations in C# must be public (CS0737). Any non-public
+        // abstract interface member (or property/event with a non-public abstract accessor)
+        // must therefore be implemented explicitly.
+        static bool RequiresExplicitImplementation(ISymbol member) => member switch
+        {
+            IMethodSymbol { IsStatic: false, IsAbstract: true, DeclaredAccessibility: not Accessibility.Public } => true,
+            IPropertySymbol property =>
+                property.GetMethod is { IsAbstract: true, DeclaredAccessibility: not Accessibility.Public } ||
+                property.SetMethod is { IsAbstract: true, DeclaredAccessibility: not Accessibility.Public },
+            IEventSymbol ev =>
+                ev.AddMethod is { IsAbstract: true, DeclaredAccessibility: not Accessibility.Public } ||
+                ev.RemoveMethod is { IsAbstract: true, DeclaredAccessibility: not Accessibility.Public } ||
+                (ev.IsAbstract && ev.DeclaredAccessibility != Accessibility.Public),
+            _ => false,
+        };
+
+        // Same parameters, different return type: IEnumerable.GetEnumerator vs IEnumerable<T>.GetEnumerator.
+        // The first one stays public, the rest are implemented explicitly.
         static INamedTypeSymbol? Collides(ISymbol member, Dictionary<string, ISymbol> generated)
             => ExplicitInterface(member, ParameterSignature(member), generated);
 
         internal static INamedTypeSymbol? ExplicitInterface(ISymbol member, string key, Dictionary<string, ISymbol> generated)
         {
-            if (member is IPropertySymbol property &&
-                (property.GetMethod is { IsAbstract: true } getter && getter.DeclaredAccessibility != Accessibility.Public ||
-                 property.SetMethod is { IsAbstract: true } setter && setter.DeclaredAccessibility != Accessibility.Public))
+            if (RequiresExplicitImplementation(member))
                 return member.ContainingType;
 
             if (member is IMethodSymbol { IsGenericMethod: true } method && NeedsInheritedConstraints(method))
