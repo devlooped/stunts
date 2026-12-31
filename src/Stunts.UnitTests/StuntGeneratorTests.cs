@@ -409,6 +409,65 @@ public static class Test { }");
             Assert.Same(second, factory.CreateStunt(second, typeof(IFormattable), [], []).GetType().Assembly);
         }
 
+        [Theory]
+        [InlineData("public", "public ModuleInitializerAttribute()", false, false, false)]
+        [InlineData("internal", "internal ModuleInitializerAttribute()", true, false, false)]
+        [InlineData("internal", "public ModuleInitializerAttribute()", false, false, true)]
+        [InlineData("internal", "public ModuleInitializerAttribute()", true, true, true)]
+        [InlineData("public", "internal ModuleInitializerAttribute()", false, false, true)]
+        [InlineData("public", "public ModuleInitializerAttribute(int value = 0)", false, false, true)]
+        public void ModuleInitializerUsesAccessibleReference(string visibility, string constructor, bool friend, bool embedded, bool polyfill)
+        {
+            // The SDK's netstandard reference predates ModuleInitializerAttribute.
+            var framework = MetadataReference.CreateFromFile(Path.Combine(ThisAssembly.Project.MSBuildBinPath, "ref", "netstandard.dll"));
+            var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, generalDiagnosticOption: ReportDiagnostic.Error);
+            MetadataReference Reference(string name, string source)
+            {
+                var library = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], [framework], options);
+                using var stream = new MemoryStream();
+                library.Emit(stream).AssertSuccess();
+                return MetadataReference.CreateFromImage(stream.ToArray());
+            }
+
+            var hidden = Reference("Hidden", StuntRegistrations.ModuleInitializerPolyfill);
+            var candidate = Reference("Utilities", $$"""
+                {{(friend ? "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Consumer\")]" : "")}}
+                {{(embedded ? EmbeddedAttribute.Declaration : "")}}
+                namespace System.Runtime.CompilerServices
+                {
+                    {{(embedded ? EmbeddedAttribute.Text : "")}}
+                    {{visibility}} sealed class ModuleInitializerAttribute : System.Attribute
+                    {
+                        {{constructor}} { }
+                    }
+                }
+                """);
+            var tree = CSharpSyntaxTree.ParseText("""
+                namespace Stunts
+                {
+                    class StuntGeneratorAttribute : System.Attribute { }
+                    static class CompiledStuntFactory
+                    {
+                        public static void RegisterResolver(System.Reflection.Assembly assembly, System.Action<ulong> resolve) { }
+                        public static void Register<T, TStunt>(System.Reflection.Assembly assembly, System.Func<TStunt> create) { }
+                    }
+                    interface IFoo { }
+                    class Foo : IFoo { }
+                }
+                """);
+            var compilation = CSharpCompilation.Create("Consumer", [tree], [framework, hidden, candidate], options);
+            if (!polyfill)
+                Assert.Null(compilation.GetTypeByMetadataName(WellKnownTypes.ModuleInitializerAttribute));
+
+            var stunt = new GeneratedStunt("Stunts.Foo", "Foo", [compilation.GetTypeByMetadataName("Stunts.IFoo")!], tree.GetRoot(), null);
+            stunt.Assemblies.Add("Consumer");
+            var code = StuntRegistrations.Register(new ProcessorContext(compilation, tree.Options), StuntClosure.Create(compilation)!, [stunt]);
+
+            var output = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(code!, path: "Registrations.cs"));
+            Assert.Empty(output.Emit(Stream.Null).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+            Assert.Equal(polyfill, output.Assembly.GetTypeByMetadataName(WellKnownTypes.ModuleInitializerAttribute) != null);
+        }
+
         [Fact]
         public void ModuleInitializerPolyfillsOfTwoGeneratorsMerge()
         {

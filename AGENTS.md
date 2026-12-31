@@ -1033,8 +1033,10 @@ attribute tells them apart: `StuntClosure.GeneratorName` is its full name.
 - A custom generator passes its name as the first argument of `CompiledStuntFactory.Register`. The registry key is
   the generator name and the set of types, so a stunt and a mock of the same types coexist in one
   assembly. Its runtime creates them with `new CompiledStuntFactory(typeof(MockGeneratorAttribute))`.
-- The `ModuleInitializerAttribute` polyfill is a partial class without attributes, so the
-  declarations of several generators merge.
+- `StuntRegistrations` binds the module initializer attribute with Roslyn. A metadata name
+  can be ambiguous even when C# sees one usable parameterless constructor. Friend access
+  counts and imported embedded types stay hidden. When binding fails, the polyfill is a
+  partial class without attributes so the declarations of several generators merge.
 
 Stunt names still come from each generator's `NamingConvention`: two generators that share the root
 namespace and the suffix collide on the types both generate. `StuntGeneratorTests`

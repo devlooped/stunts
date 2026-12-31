@@ -60,6 +60,9 @@ namespace Stunts
         internal const string ModuleInitializerPolyfill =
             "namespace System.Runtime.CompilerServices { sealed partial class ModuleInitializerAttribute : global::System.Attribute { } }";
 
+        const string ModuleInitializerName = "global::System.Runtime.CompilerServices.ModuleInitializer";
+        static readonly AttributeSyntax ModuleInitializer = SyntaxFactory.Attribute(SyntaxFactory.ParseName(ModuleInitializerName));
+
         static readonly SymbolDisplayFormat TypeFormat = SymbolDisplayFormat.FullyQualifiedFormat
             .WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions & ~SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
@@ -360,8 +363,15 @@ namespace Stunts
             if (hasSelf)
                 code.Append("        static readonly global::System.Reflection.Assembly Assembly = typeof(").Append(className).Append(").Assembly;\n\n");
 
-            code.Append("        [global::System.Runtime.CompilerServices.ModuleInitializer]\n")
-                .Append("        internal static void Initialize()\n")
+            // The fallback can shadow a public type whose constructor is inaccessible.
+            var polyfill = NeedsModuleInitializerPolyfill(context.Compilation);
+            if (polyfill)
+                code.Append("#pragma warning disable CS0436\n");
+            code.Append("        [").Append(ModuleInitializerName).Append("]\n");
+            if (polyfill)
+                code.Append("#pragma warning restore CS0436\n");
+
+            code.Append("        internal static void Initialize()\n")
                 .Append("        {\n");
 
             for (var g = 0; g < groups.Count; g++)
@@ -402,13 +412,23 @@ namespace Stunts
             code.Append("    }\n")
                 .Append("}\n");
 
-            if (context.Compilation.GetTypeByMetadataName(WellKnownTypes.ModuleInitializerAttribute) is not INamedTypeSymbol attribute ||
-                !context.Compilation.IsSymbolAccessibleWithin(attribute, context.Compilation.Assembly))
-            {
+            if (polyfill)
                 code.Append('\n').Append(ModuleInitializerPolyfill).Append('\n');
-            }
 
             return code.ToString();
+        }
+
+        static bool NeedsModuleInitializerPolyfill(Compilation compilation)
+        {
+            // A declaration in the project always wins. Adding a second one cannot repair it.
+            if (compilation.Assembly.GetTypeByMetadataName(WellKnownTypes.ModuleInitializerAttribute) != null)
+                return false;
+
+            // A metadata lookup can be ambiguous even when C# sees one usable constructor.
+            // Bind the generated attribute so Roslyn handles friend access and embedded types.
+            var tree = compilation.SyntaxTrees.FirstOrDefault();
+            return tree == null || compilation.GetSemanticModel(tree).GetSpeculativeSymbolInfo(0, ModuleInitializer).Symbol
+                is not IMethodSymbol { Parameters.Length: 0, ContainingType.IsFileLocal: false };
         }
 
         static void AppendDirectResolve(StringBuilder code, string resolveName, List<RegistrationEntry> entries, ref int helperIndex, ref int ctorIndex)
