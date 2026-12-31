@@ -1130,6 +1130,10 @@ members of the base chain, so the consumer does not get `CS0102`; method overloa
 `Scenarios/CrossKindMemberCollisions.cs` covers both interface orders.
 
 Both emitters use `MemberScaffold.ExplicitInterface` before claiming a public signature.
+Non-public abstract interface members (instance methods, property accessors, and events, such as
+`internal` or `protected internal` members from a friend assembly) take the explicit path since
+implicit interface implementations must be public (`CS0737`), covered on both paths by
+`DirectStuntEmitterTests.NonPublicAbstractInterfaceMembers_EmitExplicitlyAndDispatch_OnBothPaths`.
 When closing an interface makes a method constraint illegal in C# (such as `class, TEntity`
 becoming `class, Entity`), an explicit implementation inherits the constraints just as an
 override does. Dropping `class` from an implicit implementation would cause `CS0425`.

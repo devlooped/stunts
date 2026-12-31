@@ -960,6 +960,274 @@ namespace Stunts.UnitTests
             Assert.DoesNotContain("DefaultValueProvider.RegisterGenerated", stuntSource);
         }
 
+        [Fact]
+        public void NonPublicAbstractInterfaceMembers_EmitExplicitlyAndDispatch_OnBothPaths()
+        {
+            const string consumerName = "FriendConsumerAssembly";
+            var friendSource = $$"""
+                #nullable enable
+                using System;
+                using System.Runtime.CompilerServices;
+
+                [assembly: InternalsVisibleTo("{{consumerName}}")]
+
+                namespace FriendContracts
+                {
+                    internal sealed class SecretToken
+                    {
+                        public int Value { get; init; }
+                    }
+
+                    public interface ITransition
+                    {
+                        string Name { get; }
+                        internal int Apply(object target, object? oldValue, object? newValue);
+                        internal SecretToken Transform(SecretToken token);
+                        protected internal string Format(int count);
+                        internal event EventHandler? Completed;
+                    }
+
+                    public class Control
+                    {
+                        public virtual string Tag => "control";
+                    }
+
+                    public interface ILogicalRoot
+                    {
+                        bool IsAttached { get; }
+                    }
+
+                    public interface IHasTag
+                    {
+                        string Tag { get; }
+                    }
+
+                    public interface IPresentationSource
+                    {
+                        internal int PointToScreen(int point);
+                        internal int PointToClient(int point);
+                    }
+
+                    public interface IWithDefaultAndInternal
+                    {
+                        internal int Apply(int value);
+                        int Run(int value) => value + 1;
+                    }
+
+                    internal sealed class TransitionImpl : ITransition
+                    {
+                        public string Name => "real";
+                        int ITransition.Apply(object target, object? oldValue, object? newValue) => 100;
+                        SecretToken ITransition.Transform(SecretToken token) => new SecretToken { Value = token.Value + 5 };
+                        string ITransition.Format(int count) => "real:" + count;
+                        event EventHandler? ITransition.Completed { add { } remove { } }
+                    }
+
+                    internal sealed class PresentationImpl : Control, ILogicalRoot, IPresentationSource
+                    {
+                        public bool IsAttached => true;
+                        int IPresentationSource.PointToScreen(int point) => point + 50;
+                        int IPresentationSource.PointToClient(int point) => point - 50;
+                    }
+                }
+                """;
+
+            var consumerSource = """
+                #nullable enable
+                using System;
+                using System.Collections.Generic;
+                using FriendContracts;
+                using Stunts;
+
+                public static class Runner
+                {
+                    public static (int Applied, int Transformed, string Formatted, int EventCalls, string Name, int ForwardedApply, int ForwardedToken, string ForwardedFormat, int Screen, int Client, string BaseTag, bool Attached, int ForwardedScreen, int OverlapScreen, int DefaultRun, int DefaultApplied) Run()
+                    {
+                        var calls = new List<string>();
+                        var transitionRef = Stunt.For<ITransition>().AddBehavior(
+                            (invocation, next) =>
+                            {
+                                if (invocation.ContractType != typeof(ITransition))
+                                    throw new InvalidOperationException("Unexpected contract: " + invocation.ContractType);
+                                calls.Add($"{invocation.ContractType?.Name}.{invocation.MethodBase.Name}");
+                                return invocation.MethodBase.Name switch
+                                {
+                                    "get_Name" => invocation.CreateValueReturn("stunt"),
+                                    var n when n.EndsWith("Apply", StringComparison.Ordinal) => invocation.CreateValueReturn(42),
+                                    var n when n.EndsWith("Transform", StringComparison.Ordinal) =>
+                                        invocation.CreateValueReturn(new SecretToken { Value = invocation.Arguments.Get<SecretToken>(0).Value * 2 }),
+                                    var n when n.EndsWith("Format", StringComparison.Ordinal) =>
+                                        invocation.CreateValueReturn("fmt:" + invocation.Arguments.Get<int>(0)),
+                                    var n when n.EndsWith("add_Completed", StringComparison.Ordinal) || n.EndsWith("remove_Completed", StringComparison.Ordinal) =>
+                                        invocation.CreateReturn(),
+                                    _ => next(invocation),
+                                };
+                            },
+                            AppliesTo.ExcludingConstructors);
+                        ITransition transition = transitionRef.ToObject();
+                        var applied = transition.Apply(new object(), "a", "b");
+                        var transformed = transition.Transform(new SecretToken { Value = 7 }).Value;
+                        var formatted = transition.Format(3);
+                        EventHandler handler = (_, _) => { };
+                        transition.Completed += handler;
+                        transition.Completed -= handler;
+                        var name = transition.Name;
+
+                        var forwardedRef = Stunt.For<ITransition>().AddBehavior(new TargetBehavior(new TransitionImpl()));
+                        ITransition forwarded = forwardedRef.ToObject();
+                        var forwardedApply = forwarded.Apply(new object(), null, null);
+                        var forwardedToken = forwarded.Transform(new SecretToken { Value = 10 }).Value;
+                        var forwardedFormat = forwarded.Format(9);
+
+                        var controlRef = Stunt.For<Control, ILogicalRoot, IPresentationSource>().AddBehavior(
+                            (invocation, next) =>
+                            {
+                                if (invocation.MethodBase.Name.EndsWith("PointToScreen", StringComparison.Ordinal))
+                                {
+                                    if (invocation.ContractType != typeof(IPresentationSource))
+                                        throw new InvalidOperationException("Unexpected contract: " + invocation.ContractType);
+                                    return invocation.CreateValueReturn(invocation.Arguments.Get<int>(0) + 10);
+                                }
+                                if (invocation.MethodBase.Name.EndsWith("PointToClient", StringComparison.Ordinal))
+                                {
+                                    if (invocation.ContractType != typeof(IPresentationSource))
+                                        throw new InvalidOperationException("Unexpected contract: " + invocation.ContractType);
+                                    return invocation.CreateValueReturn(invocation.Arguments.Get<int>(0) - 10);
+                                }
+                                return invocation.MethodBase.Name == "get_IsAttached"
+                                    ? invocation.CreateValueReturn(true)
+                                    : next(invocation);
+                            },
+                            _ => true);
+                        var control = controlRef.ToObject();
+                        var presentation = (IPresentationSource)control;
+                        var logical = (ILogicalRoot)control;
+                        var screen = presentation.PointToScreen(5);
+                        var client = presentation.PointToClient(25);
+                        var baseTag = control.Tag;
+                        var attached = logical.IsAttached;
+
+                        var forwardedControl = Stunt.For<Control, ILogicalRoot, IPresentationSource>()
+                            .AddBehavior(new TargetBehavior(new PresentationImpl()))
+                            .ToObject();
+                        var forwardedScreen = ((IPresentationSource)forwardedControl).PointToScreen(7);
+
+                        var overlapRef = Stunt.For<Control, IHasTag, IPresentationSource>().AddBehavior(
+                            (invocation, next) => invocation.MethodBase.Name.EndsWith("PointToScreen", StringComparison.Ordinal)
+                                ? invocation.CreateValueReturn(invocation.Arguments.Get<int>(0) + 100)
+                                : next(invocation),
+                            _ => true);
+                        var overlapScreen = ((IPresentationSource)overlapRef.ToObject()).PointToScreen(1);
+
+                        var dimRef = Stunt.For<IWithDefaultAndInternal>().AddBehavior(
+                            (invocation, next) => invocation.MethodBase.Name.EndsWith("Apply", StringComparison.Ordinal)
+                                ? invocation.CreateValueReturn(invocation.Arguments.Get<int>(0) * 3)
+                                : next(invocation),
+                            _ => true);
+                        IWithDefaultAndInternal dim = dimRef.ToObject();
+                        var defaultRun = dim.Run(4);
+                        var defaultApplied = dim.Apply(4);
+
+                        return (applied, transformed, formatted, calls.Count, name,
+                            forwardedApply, forwardedToken, forwardedFormat,
+                            screen, client, baseTag, attached, forwardedScreen, overlapScreen, defaultRun, defaultApplied);
+                    }
+                }
+                """;
+
+            var parseOptions = ParseOptions();
+            var friendTree = CSharpSyntaxTree.ParseText(friendSource, parseOptions, path: "FriendContracts.cs", encoding: Encoding.UTF8);
+            var args = CompilerArguments();
+            var libs = new HashSet<string>(File.ReadAllLines("lib.txt"), StringComparer.OrdinalIgnoreCase)
+                .Distinct(FileNameEqualityComparer.Default)
+                .ToDictionary(x => Path.GetFileName(x));
+            var baseReferences = args.MetadataReferences
+                .Select(x => libs.TryGetValue(Path.GetFileName(x.Reference), out var lib)
+                    ? MetadataReference.CreateFromFile(lib)
+                    : MetadataReference.CreateFromFile(x.Reference))
+                .ToArray();
+
+            var friendCompilation = CSharpCompilation.Create(
+                "FriendContracts",
+                new[] { friendTree },
+                baseReferences,
+                args.CompilationOptions.WithCryptoKeyFile(null).WithOutputKind(OutputKind.DynamicallyLinkedLibrary));
+            using var friendStream = new MemoryStream();
+            var friendEmit = friendCompilation.Emit(friendStream);
+            Assert.True(friendEmit.Success, string.Join(Environment.NewLine, friendEmit.Diagnostics));
+            var friendBytes = friendStream.ToArray();
+            var friendRef = MetadataReference.CreateFromImage(friendBytes);
+
+            var consumerTree = CSharpSyntaxTree.ParseText(consumerSource, parseOptions, path: "Consumer.cs", encoding: Encoding.UTF8);
+            var consumerCompilation = CSharpCompilation.Create(
+                consumerName,
+                new[]
+                {
+                    CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.cs"), parseOptions, path: "Stunt.cs", encoding: Encoding.UTF8),
+                    CSharpSyntaxTree.ParseText(File.ReadAllText("Stunt/Stunt.StaticFactory.cs"), parseOptions, path: "Stunt.StaticFactory.cs", encoding: Encoding.UTF8),
+                    consumerTree,
+                },
+                baseReferences.Append(friendRef),
+                args.CompilationOptions.WithCryptoKeyFile(null).WithOutputKind(OutputKind.DynamicallyLinkedLibrary));
+
+            var expected = (42, 14, "fmt:3", 6, "stunt", 100, 15, "real:9", 15, 15, "control", true, 57, 101, 5, 12);
+
+            foreach (var generator in new[]
+            {
+                new StuntGenerator(),
+                new StuntGenerator().WithProcessor(new NonSyntaxOnlyFixup()),
+            })
+            {
+                GeneratorDriver driver = CSharpGeneratorDriver.Create(
+                    generators: new[] { generator.AsSourceGenerator() },
+                    parseOptions: parseOptions,
+                    optionsProvider: DefaultOptionsProvider());
+                driver = driver.RunGeneratorsAndUpdateCompilation(consumerCompilation, out var updated, out var diagnostics);
+
+                Assert.Empty(diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+                var errors = updated.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+                Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors.Select(e => e.ToString())));
+
+                var sources = driver.GetRunResult().Results.Single().GeneratedSources;
+                var transitionSource = sources.Single(s => s.HintName.Contains("ITransitionStunt")).SourceText.ToString();
+                Assert.Contains("global::FriendContracts.ITransition.Apply(", transitionSource);
+                Assert.Contains("global::FriendContracts.ITransition.Transform(", transitionSource);
+                Assert.Contains("global::FriendContracts.ITransition.Format(", transitionSource);
+                Assert.Contains("global::FriendContracts.ITransition.Completed", transitionSource);
+                Assert.DoesNotContain("internal int Apply(", transitionSource);
+                Assert.DoesNotContain("protected internal string Format(", transitionSource);
+
+                var controlSource = sources.Single(s => s.HintName.Contains("ControlILogicalRootIPresentationSourceStunt")).SourceText.ToString();
+                Assert.Contains("global::FriendContracts.IPresentationSource.PointToScreen(", controlSource);
+                Assert.Contains("global::FriendContracts.IPresentationSource.PointToClient(", controlSource);
+                Assert.DoesNotContain("internal int PointToScreen(", controlSource);
+                Assert.DoesNotContain("internal int PointToClient(", controlSource);
+
+                var defaultSource = sources.Single(s => s.HintName.Contains("DefaultIWithDefaultAndInternal")).SourceText.ToString();
+                Assert.Contains("global::FriendContracts.IWithDefaultAndInternal.Apply(", defaultSource);
+                Assert.DoesNotContain("internal int Apply(", defaultSource);
+
+                using var consumerStream = new MemoryStream();
+                var consumerEmit = updated.Emit(consumerStream);
+                Assert.True(consumerEmit.Success, string.Join(Environment.NewLine, consumerEmit.Diagnostics));
+
+                var alc = new System.Runtime.Loader.AssemblyLoadContext(null, isCollectible: true);
+                try
+                {
+                    using var fms = new MemoryStream(friendBytes);
+                    alc.LoadFromStream(fms);
+                    consumerStream.Position = 0;
+                    var asm = alc.LoadFromStream(consumerStream);
+                    var actual = asm.GetType("Runner")!.GetMethod("Run")!.Invoke(null, null);
+                    Assert.Equal(expected, actual);
+                }
+                finally
+                {
+                    alc.Unload();
+                }
+            }
+        }
+
         static ImmutableArray<DiscoveredTree> DiscoverNodes(Compilation compilation)
         {
             var builder = ImmutableArray.CreateBuilder<DiscoveredTree>();

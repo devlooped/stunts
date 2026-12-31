@@ -70,6 +70,84 @@ public class ST012_InaccessibleInterfaceMember
         Assert.Empty(Analyze(compilation));
     }
 
+    [Fact]
+    public void ReportsExternalInternalMethod()
+    {
+        const string methodContract = "public interface IContract { internal int Apply(int value); }";
+        var compilation = Consumer(Factory("IContract"), methodContract);
+        var diagnostic = Assert.Single(Analyze(compilation));
+
+        Assert.Equal("ST012", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Contains("IContract.Apply(int)", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void ReportsExternalInternalMethodOnAdditionalInterface()
+    {
+        const string methodContract = "public class BaseControl { } public interface IPresentation { internal int PointToScreen(int point); }";
+        var compilation = Consumer("""
+            public static class Factory
+            {
+                [Stunts.StuntGenerator]
+                public static T Create<T, T1>() => default;
+                public static object Run() => Create<BaseControl, IPresentation>();
+            }
+            """, methodContract);
+        var diagnostic = Assert.Single(Analyze(compilation));
+
+        Assert.Equal("ST012", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Contains("IPresentation.PointToScreen(int)", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void ReportsExternalProtectedInternalMethodWithoutFriendAccess()
+    {
+        const string methodContract = "public interface IContract { protected internal void Apply(); }";
+        var compilation = Consumer(Factory("IContract"), methodContract);
+        var diagnostic = Assert.Single(Analyze(compilation));
+
+        Assert.Equal("ST012", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Contains("IContract.Apply()", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void ReportsExternalInternalEvent()
+    {
+        const string eventContract = "public interface IContract { internal event System.EventHandler? Changed; }";
+        var compilation = Consumer(Factory("IContract"), eventContract);
+        var diagnostic = Assert.Single(Analyze(compilation));
+
+        Assert.Equal("ST012", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Contains("IContract.Changed", diagnostic.GetMessage());
+    }
+
+    [Fact]
+    public void AllowsFriendInternalMethodAndAdditionalInterface()
+    {
+        const string friendContract = """
+            [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Consumer")]
+            public class BaseControl { }
+            public interface ITransition { internal int Apply(int value); }
+            public interface IPresentation { internal int PointToScreen(int point); }
+            """;
+        var compilation = Consumer("""
+            public static class Factory
+            {
+                [Stunts.StuntGenerator]
+                public static T Create<T>() => default;
+                [Stunts.StuntGenerator]
+                public static T Create<T, T1>() => default;
+                public static object Run() => (Create<ITransition>(), Create<BaseControl, IPresentation>());
+            }
+            """, friendContract);
+
+        Assert.Empty(Analyze(compilation));
+    }
+
     static string Factory(string type) => $$"""
         public static class Factory
         {
