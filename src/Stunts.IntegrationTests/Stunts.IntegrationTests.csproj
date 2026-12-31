@@ -36,11 +36,8 @@
 
     <!-- The MVC metapackage still resolves these dependencies below their patched versions. -->
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Core" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Core" Version="2.3.15" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Formatters.Json" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Formatters.Json" Version="2.3.15" />
     <PackageReference Include="Microsoft.AspNetCore.WebUtilities" />
-    <PackageVersion Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
   </ItemGroup>
 
   <ItemGroup Label="net48 Targets" Condition="'$(TargetFramework)' == 'net48'">
