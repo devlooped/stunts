@@ -67,7 +67,26 @@ namespace Stunts.Processors
             "System.Runtime.InteropServices.TypeIdentifierAttribute",
         };
 
-        public static ImmutableArray<AttributeData> MemberAttributes(ISymbol symbol)
+        public static ImmutableArray<AttributeData> MemberAttributes(ISymbol symbol, IAssemblySymbol assembly)
+        {
+            var attributes = MemberAttributes(symbol);
+            if (symbol is not IPropertySymbol property ||
+                InterceptedMembers.Accessors(property, assembly).Setter is not { Parameters.Length: > 0 } setter)
+                return attributes;
+
+            // Metadata stores the write contract on the setter's value parameter.
+            // C# needs it on the property to check assignments and interface implementations.
+            foreach (var attribute in setter.Parameters[setter.Parameters.Length - 1].GetAttributes())
+            {
+                if (attribute.AttributeClass is { Name: "AllowNullAttribute" or "DisallowNullAttribute", ContainingType: null } type &&
+                    type.ContainingNamespace.ToDisplayString() == "System.Diagnostics.CodeAnalysis" &&
+                    !attributes.Any(existing => SymbolEqualityComparer.Default.Equals(existing.AttributeClass, type)))
+                    attributes = attributes.Add(attribute);
+            }
+            return attributes;
+        }
+
+        static ImmutableArray<AttributeData> MemberAttributes(ISymbol symbol)
         {
             var attributes = symbol.GetAttributes();
             if (!symbol.IsOverride || FindObsolete(attributes) != null)
@@ -97,7 +116,7 @@ namespace Stunts.Processors
         public static SyntaxList<AttributeListSyntax> Replicate(ISymbol symbol, AttributeTargets target, IAssemblySymbol assembly, bool includeInherited)
         {
             var lists = new List<AttributeListSyntax>();
-            foreach (var attribute in MemberAttributes(symbol))
+            foreach (var attribute in MemberAttributes(symbol, assembly))
             {
                 if (Replicate(attribute, symbol, target, assembly, includeInherited, targetKind: null) is AttributeListSyntax list)
                     lists.Add(list);

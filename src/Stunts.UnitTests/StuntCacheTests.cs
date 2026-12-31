@@ -183,6 +183,37 @@ namespace Stunts.UnitTests
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
+        public void BothEmittersPreserveDataParameterSetterNullability(bool syntaxPipeline)
+        {
+            var generator = new StuntGenerator();
+            if (syntaxPipeline)
+                generator = generator.WithProcessor(new NoopProcessor());
+
+            var (diagnostics, compilation) = Generate("""
+                using Stunts;
+                using System.Data;
+                public static class Test
+                {
+                    public static IDbDataParameter Create() => Stunt.Of<IDbDataParameter>();
+
+                    static void Check(Stunts.System.Data.IDbDataParameterStunt parameter)
+                    {
+                        string name = parameter.ParameterName;
+                        string column = parameter.SourceColumn;
+                        parameter.ParameterName = null;
+                        parameter.SourceColumn = null;
+                    }
+                }
+                """, generator: generator, nullable: NullableContextOptions.Enable);
+
+            Assert.Empty(diagnostics);
+            Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error ||
+                d.Id is "CS8767" or "CS8600" or "CS8625"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
         public void BothEmittersImplementFriendMembers(bool syntaxPipeline)
         {
             var core = Library("Core", """
