@@ -190,14 +190,18 @@ namespace Stunts
 
                 INamedTypeSymbol? staticAbstractType = null;
                 ISymbol? staticAbstractMember = null;
-                for (var t = 0; t < candidate.Length; t++)
+                if (candidate.Length == 1)
                 {
-                    if (validations[typeIndices[candidate[t]]].StaticAbstract is ISymbol member)
+                    if (validations[typeIndices[candidate[0]]].StaticAbstract is ISymbol member)
                     {
-                        staticAbstractType = candidate[t];
+                        staticAbstractType = candidate[0];
                         staticAbstractMember = member;
-                        break;
                     }
+                }
+                else if (InterfaceImplementation.StaticAbstractMember(candidate) is (INamedTypeSymbol type, ISymbol member))
+                {
+                    staticAbstractType = type;
+                    staticAbstractMember = member;
                 }
                 if (staticAbstractMember != null)
                 {
@@ -855,11 +859,24 @@ namespace Stunts
         static bool HasDefaultMember(INamedTypeSymbol iface)
         {
             var members = iface.GetMembers();
+            var hasStaticExplicit = false;
             for (var i = 0; i < members.Length; i++)
             {
                 var member = members[i];
                 if (!member.IsStatic && !member.IsAbstract && member.Kind is SymbolKind.Method or SymbolKind.Property or SymbolKind.Event)
                     return true;
+                if (member is IMethodSymbol { IsStatic: true } staticMethod && !staticMethod.ExplicitInterfaceImplementations.IsEmpty)
+                    hasStaticExplicit = true;
+            }
+
+            if (hasStaticExplicit)
+            {
+                var bases = iface.AllInterfaces;
+                for (var i = 0; i < bases.Length; i++)
+                {
+                    if (HasDefaultMember(bases[i]))
+                        return true;
+                }
             }
 
             return false;

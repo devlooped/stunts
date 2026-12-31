@@ -805,7 +805,11 @@ and implements, see `src/Stunts.CompiledProxy/readme.md`:
 
 Per-stunt generation runs in `Parallel.For` with isolated exception handling reporting `ST027` so
 one unexpected failure does not block unrelated stunts. `InterfaceImplementation` additionally
-diagnoses `static abstract` interface members (`ST025`) and `file`-local types (`ST026`);
+diagnoses unresolved `static abstract` (and reabstracted or ambiguous `static virtual`) interface
+members (`ST025`) — honoring unambiguous derived-interface implementations across single and
+multi-type stunt targets, while `DefaultImplementation.ConcreteProvider` routes `Default*` helpers
+through a concrete derived interface when a base interface with instance defaults has unresolved
+`static abstract` members — and `file`-local types (`ST026`);
 `Stunts.targets` reports `ST024` if `tools/5.0/Stunts.CompiledProxy.dll` is missing. Every
 `DiagnosticDescriptor` in `StuntDiagnostics` links to its anchor on
 `https://www.devlooped.com/stunts/guide/diagnostics/#st...`. An id no longer reported keeps its row

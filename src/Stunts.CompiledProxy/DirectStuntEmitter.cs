@@ -779,7 +779,7 @@ namespace Stunts
 
                         if (member.DeclaredAccessibility == Accessibility.Public && (member.IsVirtual || member.IsAbstract) &&
                             seenDefaults.Add(member))
-                            defaults.Add((member, winner.Declaring));
+                            defaults.Add((member, DefaultImplementation.ConcreteProvider(winner.Declaring, allIfaces)));
                         continue;
                     }
 
@@ -787,7 +787,7 @@ namespace Stunts
                     {
                         if (member.DeclaredAccessibility == Accessibility.Public && member.IsVirtual &&
                             seenDefaults.Add(member))
-                            defaults.Add((member, iface));
+                            defaults.Add((member, DefaultImplementation.ConcreteProvider(iface, allIfaces)));
                     }
                     else if (seenUnimplemented.Add(member))
                     {

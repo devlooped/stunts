@@ -81,8 +81,9 @@ namespace Stunts.Processors
                 ExpressionSyntax? instance = null;
                 if (provider != null)
                 {
-                    context.DefaultImplementations.Add(provider);
-                    instance = DefaultInstance(context, provider, member.ContainingType);
+                    var resolved = DefaultImplementation.ConcreteProvider(provider, symbol.AllInterfaces);
+                    context.DefaultImplementations.Add(resolved);
+                    instance = DefaultInstance(context, resolved, member.ContainingType);
                 }
 
                 members.Add(Stub(member, false, member.ContainingType, instance, symbol, symbol.ContainingAssembly, languageVersion));
@@ -90,8 +91,9 @@ namespace Stunts.Processors
 
             foreach (var (member, provider) in symbol.GetDefaultImplementedInterfaceMembers(context.CancellationToken))
             {
-                context.DefaultImplementations.Add(provider);
-                var instance = DefaultInstance(context, provider, member.ContainingType);
+                var resolved = DefaultImplementation.ConcreteProvider(provider, symbol.AllInterfaces);
+                context.DefaultImplementations.Add(resolved);
+                var instance = DefaultInstance(context, resolved, member.ContainingType);
                 members.Add(Stub(member, false, Collides(member, generated), instance, symbol, symbol.ContainingAssembly, languageVersion));
             }
 
