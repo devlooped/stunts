@@ -1285,7 +1285,7 @@ the package build, so including it in that build creates a bootstrap/cache-order
 `docs/` is the website, a [Lunet](https://lunet.io) site (`config.scriban`) published to GitHub
 Pages (`https://www.devlooped.com/stunts/`) by `.github/workflows/site.yml` (which also runs a
 PR dry-run build without deploying). `pwsh docs/build.ps1` builds it into `docs/.lunet/build/www`
-and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
+and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`, 1.2.1 or later).
 
 - `docs/readme.md` is the home page and `docs/guide/` the guide, ordered by `docs/guide/menu.yml`.
   A behavior, diagnostic, MSBuild property or package that users see is described there too.
@@ -1301,8 +1301,8 @@ and `pwsh docs/build.ps1 -Serve` serves it (`dotnet tool install -g lunet`).
   whose members are all excluded).
   `docs/.lunet/layouts/_default.api-dotnet-member.sbn-md` adds a `Package` line (mapped from
   `api.dotnet.packages` in `docs/config.scriban`, linking to NuGet) to the Definition section of
-  every API type and member page. It also adds to the Extensions section of a class, struct or interface
-  the extension members of generic types, base types and implemented interfaces, which Lunet misses. It
+  every API type and member page. Lunet lists the extension members of a type on its page, and the layout
+  adds those of the base types and implemented interfaces of a class, struct or interface. It
   looks for them in the namespaces named like the projects of `api.dotnet` (all the extension classes
   are in `Stunts`). Extensions whose receiver is a type parameter (`AddBehavior<TStunt>`) are not listed.
 - `docs/css/stunts.scss` holds the palette, taken from the logo: .NET purple and the violet-to-teal
